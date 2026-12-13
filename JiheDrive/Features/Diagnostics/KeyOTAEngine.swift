@@ -1,0 +1,462 @@
+import Combine
+import CryptoKit
+import Foundation
+import Network
+
+// MARK: - AE5I 仪表 WiFi OTA 协议
+//
+// 移植自 https://github.com/yin-john/AE5I-OTA-Tool
+// 协议逆向自仪表 libapis.so.1.0.0（凌阳 Sunplus Gemini 平台）。
+//
+// 10 字节消息头：00 00 | cmd(大端32) | length(大端32)
+// 流程：VERSION → OTA_START(JSON size/md5/name/type) → OTA_PREPARE
+//       → OTA_PROGRESS × N(4KB) → OTA_END → OTA_VERIFY → 仪表重启刷写
+
+enum OTAWire {
+    static let defaultHost = "192.168.0.1"
+    static let defaultPort: UInt16 = 10086
+    static let headerSize = 10
+    static let chunkSize = 4096
+    static let ssidPrefix = "ZEEHO-"
+    static let wifiPasswords = ["00A0400022", "12345678"]
+
+    enum Cmd: UInt32 {
+        case version = 0x10000001
+        case log = 0x10000002
+        case otaStart = 0x10000003
+        case otaPrepare = 0x10000004
+        case otaProgress = 0x10000005
+        case otaVerify = 0x10000006
+        case otaEnd = 0x10000007
+        case otaCancel = 0x10000043
+
+        var name: String {
+            switch self {
+            case .version: return "VERSION"
+            case .log: return "LOG"
+            case .otaStart: return "OTA_START"
+            case .otaPrepare: return "OTA_PREPARE"
+            case .otaProgress: return "OTA_PROGRESS"
+            case .otaVerify: return "OTA_VERIFY"
+            case .otaEnd: return "OTA_END"
+            case .otaCancel: return "OTA_CANCEL"
+            }
+        }
+    }
+
+    static func packet(_ cmd: Cmd, payload: Data = Data()) -> Data {
+        var out = Data(capacity: headerSize + payload.count)
+        out.append(0x00)
+        out.append(0x00)
+        var command = cmd.rawValue.bigEndian
+        withUnsafeBytes(of: &command) { out.append(contentsOf: $0) }
+        var length = UInt32(payload.count).bigEndian
+        withUnsafeBytes(of: &length) { out.append(contentsOf: $0) }
+        out.append(payload)
+        return out
+    }
+
+    /// 从 10 字节头解析 cmd 与 payload 长度（手写取字节，避免对齐问题）。
+    static func parseHeader(_ head: [UInt8]) -> (cmd: Cmd, length: Int)? {
+        guard head.count >= headerSize else { return nil }
+        let raw = UInt32(head[2]) << 24 | UInt32(head[3]) << 16 | UInt32(head[4]) << 8 | UInt32(head[5])
+        guard let cmd = Cmd(rawValue: raw) else { return nil }
+        let length = Int(UInt32(head[6]) << 24 | UInt32(head[7]) << 16 | UInt32(head[8]) << 8 | UInt32(head[9]))
+        return (cmd, length)
+    }
+}
+
+struct OTAStartInfo: Encodable {
+    let size: UInt64
+    let md5: String
+    let name: String
+    let type: String
+}
+
+enum OTAError: LocalizedError, Equatable {
+    case notConnected
+    case timeout
+    case emptyFile
+    case cancelled
+    case rejected(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notConnected: return "还没有连上仪表 :10086"
+        case .timeout: return "等待仪表响应超时"
+        case .emptyFile: return "固件包是空的"
+        case .cancelled: return "已取消"
+        case .rejected(let text): return text
+        }
+    }
+}
+
+// MARK: - 推送引擎
+
+final class KeyOTAEngine: ObservableObject {
+    enum Phase: Equatable {
+        case idle
+        case connecting
+        case connected
+        case queryingVersion
+        case starting
+        case transferring
+        case ending
+        case verifying
+        case success
+        case failed(String)
+        case cancelled
+
+        var text: String {
+            switch self {
+            case .idle: return "待命"
+            case .connecting: return "正在连接仪表…"
+            case .connected: return "已连接"
+            case .queryingVersion: return "查询仪表版本…"
+            case .starting: return "发送 OTA_START…"
+            case .transferring: return "传输固件…"
+            case .ending: return "发送 OTA_END…"
+            case .verifying: return "仪表校验中…"
+            case .success: return "推送成功"
+            case .failed(let message): return "失败：\(message)"
+            case .cancelled: return "已取消"
+            }
+        }
+
+        var isBusy: Bool {
+            switch self {
+            case .connecting, .connected, .queryingVersion, .starting,
+                 .transferring, .ending, .verifying:
+                return true
+            default:
+                return false
+            }
+        }
+
+        var isTerminal: Bool {
+            switch self {
+            case .success, .failed, .cancelled: return true
+            default: return false
+            }
+        }
+    }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var sentBytes = 0
+    @Published private(set) var totalBytes = 0
+    @Published private(set) var instrumentVersion = "—"
+    @Published private(set) var verifyResponse = "—"
+    @Published private(set) var fileName = ""
+
+    private var connection: NWConnection?
+    private var host = OTAWire.defaultHost
+    private var port = OTAWire.defaultPort
+    private var isCancelled = false
+    private var buffer: [UInt8] = []
+
+    private let queue = DispatchQueue(label: "local.zynpj.ota.wire")
+    private let stateLock = NSLock()
+    private var currentPhase: Phase = .idle
+
+    private var pendingCmd: OTAWire.Cmd?
+    private var pendingBox: ReplyBox?
+
+    // MARK: 对外
+
+    func reset() {
+        guard !phase.isBusy else { return }
+        setPhase(.idle)
+        progress = 0
+        sentBytes = 0
+        totalBytes = 0
+        verifyResponse = "—"
+    }
+
+    func cancel() {
+        isCancelled = true
+        queue.async {
+            if let connection = self.connection {
+                self.sendRaw(OTAWire.packet(.otaCancel)) { _ in }
+                connection.cancel()
+            }
+            self.connection = nil
+            self.failPending(OTAError.cancelled)
+            self.setPhase(.cancelled)
+            DiagnosticsLog.shared.append("ota", "用户取消推送，已发送 OTA_CANCEL", tone: 2)
+        }
+    }
+
+    func push(fileURL: URL, host: String, port: UInt16) async {
+        self.host = host.isEmpty ? OTAWire.defaultHost : host
+        self.port = port
+        isCancelled = false
+        buffer = []
+        progress = 0
+        sentBytes = 0
+        verifyResponse = "—"
+        instrumentVersion = "—"
+
+        do {
+            let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
+            guard !data.isEmpty else { throw OTAError.emptyFile }
+
+            fileName = fileURL.lastPathComponent
+            totalBytes = data.count
+            let md5 = Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            log("固件 \(fileName) · \(DiagFormat.size(data.count)) · MD5 \(md5)")
+
+            try await connect()
+            guard !isCancelled else { throw OTAError.cancelled }
+
+            setPhase(.queryingVersion)
+            do {
+                let version = try await request(.version, timeout: 5, expecting: .version)
+                if let text = String(data: version, encoding: .utf8) {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    DispatchQueue.main.async { self.instrumentVersion = trimmed.isEmpty ? "（空）" : trimmed }
+                    log("仪表版本：\(trimmed)", tone: 1)
+                }
+            } catch {
+                log("版本查询失败（不影响升级）：\(error.localizedDescription)", tone: 2)
+            }
+
+            guard !isCancelled else { throw OTAError.cancelled }
+
+            setPhase(.starting)
+            let info = OTAStartInfo(size: UInt64(data.count), md5: md5, name: fileName, type: "gemini")
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let payload = try encoder.encode(info)
+            log("OTA_START \(String(data: payload, encoding: .utf8) ?? "")")
+
+            _ = try await request(.otaStart, payload: payload, timeout: 15, expecting: .otaPrepare)
+            log("仪表已就绪，开始分片传输（4KB/片）", tone: 1)
+
+            setPhase(.transferring)
+            var sent = 0
+            while sent < data.count {
+                if isCancelled { throw OTAError.cancelled }
+                let end = min(sent + OTAWire.chunkSize, data.count)
+                try await sendChunk(data.subdata(in: sent..<end))
+                sent = end
+                publishProgress(sent, total: data.count)
+            }
+
+            log("文件传输完成，共 \(data.count) 字节", tone: 1)
+
+            setPhase(.ending)
+            let verify = try await request(.otaEnd, timeout: 60, expecting: .otaVerify)
+            setPhase(.verifying)
+
+            let verifyText = String(data: verify, encoding: .utf8) ?? "\(verify.count) 字节"
+            DispatchQueue.main.async { self.verifyResponse = verifyText }
+            log("校验响应：\(verifyText)", tone: 1)
+
+            setPhase(.success)
+            log("推送成功，仪表将自动重启并刷写", tone: 1)
+        } catch {
+            if isCancelled || (error as? OTAError) == .cancelled {
+                setPhase(.cancelled)
+            } else {
+                setPhase(.failed(error.localizedDescription))
+                log("推送失败：\(error.localizedDescription)", tone: 3)
+            }
+        }
+    }
+
+    // MARK: 连接
+
+    private func connect() async throws {
+        setPhase(.connecting)
+        log("连接 \(host):\(port)…")
+
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw OTAError.notConnected }
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        connection = conn
+
+        conn.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.setPhase(.connected)
+                self.log("已连接仪表")
+                self.receiveLoop()
+            case .failed(let error):
+                self.setPhase(.failed("连接失败：\(error.localizedDescription)"))
+                self.log("连接失败：\(error.localizedDescription)", tone: 3)
+            default:
+                break
+            }
+        }
+        conn.start(queue: queue)
+
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            if isCancelled { throw OTAError.cancelled }
+            if case .connected = currentPhaseSnapshot() { return }
+            if case .failed(let message) = currentPhaseSnapshot() { throw OTAError.rejected(message) }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw OTAError.timeout
+    }
+
+    // MARK: 收发
+
+    private func receiveLoop() {
+        connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                self.buffer.append(contentsOf: data)
+                self.processBuffer()
+            }
+            if isComplete || error != nil {
+                self.log("连接已关闭", tone: 2)
+                return
+            }
+            self.receiveLoop()
+        }
+    }
+
+    private func processBuffer() {
+        while buffer.count >= OTAWire.headerSize {
+            guard let (cmd, length) = OTAWire.parseHeader(Array(buffer.prefix(OTAWire.headerSize))) else {
+                buffer.removeFirst()
+                continue
+            }
+            let total = OTAWire.headerSize + length
+            guard buffer.count >= total else { break }
+            let payload = Data(buffer[OTAWire.headerSize..<total])
+            buffer.removeFirst(total)
+            handle(cmd, payload: payload)
+        }
+    }
+
+    private func handle(_ cmd: OTAWire.Cmd, payload: Data) {
+        log("收到 [\(cmd.name)] \(payload.count) 字节")
+
+        switch cmd {
+        case .version:
+            if let text = String(data: payload, encoding: .utf8) {
+                DispatchQueue.main.async { self.instrumentVersion = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            }
+        case .log:
+            if let text = String(data: payload, encoding: .utf8), !text.isEmpty {
+                log("仪表日志：\(text)")
+            }
+        case .otaVerify:
+            if let text = String(data: payload, encoding: .utf8) {
+                DispatchQueue.main.async { self.verifyResponse = text }
+            }
+        default:
+            break
+        }
+
+        if let expected = pendingCmd, expected == cmd, let box = pendingBox {
+            pendingCmd = nil
+            pendingBox = nil
+            box.resume(.success(payload))
+        }
+    }
+
+    private func sendRaw(_ data: Data, completion: @escaping (Error?) -> Void) {
+        guard let connection else {
+            completion(OTAError.notConnected)
+            return
+        }
+        connection.send(content: data, contentContext: .defaultMessage, isComplete: true, completion: .contentProcessed { error in
+            completion(error)
+        })
+    }
+
+    private func request(
+        _ cmd: OTAWire.Cmd,
+        payload: Data = Data(),
+        timeout: TimeInterval,
+        expecting: OTAWire.Cmd
+    ) async throws -> Data {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            let box = ReplyBox(continuation)
+            queue.async {
+                self.pendingCmd = expecting
+                self.pendingBox = box
+                self.sendRaw(OTAWire.packet(cmd, payload: payload)) { error in
+                    if let error { box.resume(.failure(error)) }
+                }
+                self.queue.asyncAfter(deadline: .now() + timeout) {
+                    if self.pendingBox === box {
+                        self.pendingCmd = nil
+                        self.pendingBox = nil
+                    }
+                    box.resume(.failure(OTAError.timeout))
+                }
+            }
+        }
+    }
+
+    private func sendChunk(_ chunk: Data) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                self.sendRaw(OTAWire.packet(.otaProgress, payload: chunk)) { error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume()
+                    }
+                }
+            }
+        }
+    }
+
+    private func failPending(_ error: Error) {
+        let box = pendingBox
+        pendingBox = nil
+        pendingCmd = nil
+        box?.resume(.failure(error))
+    }
+
+    // MARK: 状态
+
+    private func currentPhaseSnapshot() -> Phase {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return currentPhase
+    }
+
+    private func setPhase(_ next: Phase) {
+        stateLock.lock()
+        currentPhase = next
+        stateLock.unlock()
+        DispatchQueue.main.async { self.phase = next }
+    }
+
+    private func publishProgress(_ sent: Int, total: Int) {
+        let percent = total > 0 ? Double(sent) / Double(total) : 0
+        DispatchQueue.main.async {
+            self.sentBytes = sent
+            self.totalBytes = total
+            self.progress = percent
+        }
+    }
+
+    private func log(_ text: String, tone: Int = 0) {
+        DiagnosticsLog.shared.append("ota", text, tone: tone)
+    }
+}
+
+private final class ReplyBox {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Data, Error>?
+
+    init(_ continuation: CheckedContinuation<Data, Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ result: Result<Data, Error>) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(with: result)
+    }
+}

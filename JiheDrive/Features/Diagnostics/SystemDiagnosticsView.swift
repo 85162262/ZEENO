@@ -168,7 +168,7 @@ struct SystemDiagnosticsView: View {
                         KeyOTAPushView()
                     } label: {
                         DiagRow(icon: "arrow.up.circle.fill", title: "Key OTA 推包",
-                                detail: "10086 · HTTP 分发", tone: Theme.brand)
+                                detail: "10086 · OTA_START", tone: Theme.brand)
                     }
 
                     NavigationLink {
@@ -256,7 +256,7 @@ struct SystemDiagnosticsView: View {
 
 private struct PermissionGuideView: View {
     private let items: [DiagPermissionItem] = [
-        DiagPermissionItem(id: "本地网络", detail: "起 HTTP 固件服务、探测 10086 需要它。首次启动服务时系统会弹窗，务必允许。", icon: "wifi", tone: Theme.brand),
+        DiagPermissionItem(id: "本地网络", detail: "连接车机热点、把固件推到 10086 需要它。首次连接时系统会弹窗，务必允许。", icon: "wifi", tone: Theme.brand),
         DiagPermissionItem(id: "蓝牙", detail: "连接 OBD 模块 / 控制器 / 保护板，读取 0x59、0x81 等帧。", icon: "dot.radiowaves.left.and.right", tone: Theme.teal),
         DiagPermissionItem(id: "定位", detail: "iOS 要求蓝牙扫描必须带定位授权，仅用于车辆连接。", icon: "location.fill", tone: Theme.indigo),
         DiagPermissionItem(id: "通知", detail: "后台保活与升级结果提醒。", icon: "bell.badge.fill", tone: Theme.orange)
@@ -316,7 +316,7 @@ private struct PortsStatusView: View {
     @State private var probing = false
 
     private let services: [DiagServiceItem] = [
-        DiagServiceItem(id: 8888, name: "固件分发 HTTP", note: "手机侧监听，仪表来拉包"),
+        DiagServiceItem(id: 10950, name: "AE3 备用口", note: "T507 平台，不适用本车"),
         DiagServiceItem(id: 10086, name: "车机 Key OTA", note: "0x5A48 帧头 / Gemini 刷写入口"),
         DiagServiceItem(id: 8080, name: "车机后台", note: "后门页与调试接口"),
         DiagServiceItem(id: 5555, name: "ADB", note: "cf_emctl 等命令通道"),
@@ -721,138 +721,79 @@ struct FirmwareBackupProbeView: View {
     }
 }
 
-// MARK: - 2. Key OTA 推包
+// MARK: - 2. Key OTA 推包（AE5I-OTA-Tool 协议）
 
 struct KeyOTAPushView: View {
-    @StateObject private var server = MiniHTTPServer()
+    @StateObject private var engine = KeyOTAEngine()
+    @ObservedObject private var log = DiagnosticsLog.shared
 
     @State private var showPicker = false
+    @State private var pickedURL: URL?
+    @State private var pickedSize = 0
     @State private var analysis: FirmwareAnalysis?
-    @State private var payload = Data()
+    @State private var md5 = "—"
     @State private var errorText: String?
-    @State private var portText = "8888"
-    @State private var host = "192.168.0.1"
-    @State private var instrumentOK: Bool?
-    @State private var probeDetail = ""
+    @State private var host = OTAWire.defaultHost
     @State private var showConfirm = false
-    @State private var copied = false
 
-    private var payloadName: String {
-        analysis?.fileName ?? "firmware.bin"
-    }
-
-    private var steps: [OTAStepItem] {
-        var list: [OTAStepItem] = []
-        if let analysis {
-            list.append(OTAStepItem(id: "0", text: "本地暂存包 SHA-256 已计算：\(String(analysis.sha256.prefix(12)))…", state: 1))
-            list.append(OTAStepItem(id: "1", text: analysis.canPush ? "结构与校验通过（\(analysis.verdict)）" : "结构或校验未通过（\(analysis.verdict)）", state: analysis.canPush ? 1 : 2))
-        } else {
-            list.append(OTAStepItem(id: "0", text: "等待选择升级包", state: 0))
-            list.append(OTAStepItem(id: "1", text: "等待结构校验", state: 0))
+    private var phaseColor: Color {
+        switch engine.phase {
+        case .success: return Theme.green
+        case .failed: return Theme.red
+        case .cancelled: return Theme.orange
+        case .idle: return Theme.secondary
+        default: return Theme.brand
         }
-        if server.state.isRunning {
-            list.append(OTAStepItem(id: "2", text: "HTTP 固件服务已就绪", state: 1))
-        } else if case .failed(let message) = server.state {
-            list.append(OTAStepItem(id: "2", text: message, state: 2))
-        } else {
-            list.append(OTAStepItem(id: "2", text: "等待启动 HTTP 固件服务", state: 0))
-        }
-        if instrumentOK == true {
-            list.append(OTAStepItem(id: "3", text: "仪表 10086 已连通，可以触发 OTA", state: 1))
-        } else if instrumentOK == false {
-            list.append(OTAStepItem(id: "3", text: "10086 不可用：\(probeDetail)", state: 2))
-        } else {
-            list.append(OTAStepItem(id: "3", text: "等待确认仪表 10086 连通", state: 0))
-        }
-        list.append(OTAStepItem(id: "4", text: "推送完成后由仪表 VerifyChecksum 并底层刷写", state: 0))
-        return list
     }
 
     var body: some View {
         List {
             Section {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "wifi")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                    Text("先把 iPhone 连到仪表热点：SSID 以 ZEEHO- 开头，密码 00A0400022 或 12345678；仪表地址 \(OTAWire.defaultHost):\(OTAWire.defaultPort)。")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                Text("连接仪表")
+            }
+
+            Section {
                 Button {
                     showPicker = true
                 } label: {
-                    DiagRow(icon: "folder.badge.plus", title: "选择升级包", detail: payload.isEmpty ? "未选择" : DiagFormat.size(payload.count))
-                }
-                if let errorText {
-                    Text(errorText).font(.system(size: 13)).foregroundStyle(Theme.red)
-                }
-            } header: {
-                Text("升级包")
-            } footer: {
-                Text("只接受 Gemini ISP 镜像或音频资源包；T507/SWU 与 MCU S-Record 会被拒。传完会立即触发刷写，刷写中断电可能导致仪表无法启动。")
-            }
-
-            if let analysis {
-                FirmwareAnalysisSections(analysis: analysis)
-            }
-
-            Section {
-                ForEach(steps) { step in
-                    DiagStepRow(index: step.id, text: step.text, state: step.state)
-                }
-            } header: {
-                Text("推包流程")
-            }
-
-            Section {
-                HStack {
-                    Text("服务端口")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.secondary)
-                    TextField("8888", text: $portText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15, design: .monospaced))
-                        .multilineTextAlignment(.trailing)
-                        .keyboardType(.numberPad)
+                    DiagRow(icon: "folder.badge.plus", title: "选择固件包",
+                            detail: pickedURL == nil ? "未选择" : DiagFormat.size(pickedSize))
                 }
 
-                if server.state.isRunning {
-                    Text(server.state.text)
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(Theme.green)
-                        .textSelection(.enabled)
-                    Button {
-                        UIPasteboard.general.string = server.state.text
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
-                    } label: {
-                        DiagRow(icon: "doc.on.doc", title: copied ? "已复制" : "复制拉包地址", tone: Theme.indigo)
-                    }
-                    DiagRow(icon: "arrow.down.circle", title: "仪表请求", detail: "\(server.requestCount) 次")
-                    Text(server.lastRequest)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Theme.secondary)
-                        .textSelection(.enabled)
-                } else {
-                    Text(server.state.text)
+                if let analysis {
+                    DiagRow(icon: "doc.fill", title: "文件名", detail: analysis.fileName)
+                    DiagRow(icon: "tag.fill", title: "类型", detail: analysis.kindText,
+                            tone: analysis.kind == .gemini ? Theme.green : Theme.orange)
+                    DiagRow(icon: "number.square.fill", title: "MD5", detail: md5)
+                    Text(analysis.verdict)
                         .font(.system(size: 13))
-                        .foregroundStyle(Theme.secondary)
+                        .foregroundStyle(analysis.canPush ? Theme.green : Theme.orange)
                 }
 
-                Button {
-                    if server.state.isRunning {
-                        server.stop()
-                    } else {
-                        showConfirm = true
-                    }
-                } label: {
-                    Text(server.state.isRunning ? "停止服务" : "启动推包服务")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(server.state.isRunning ? Theme.red : Theme.brand)
+                if let errorText {
+                    Text(errorText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.red)
                 }
-                .disabled(payload.isEmpty)
             } header: {
-                Text("HTTP 固件分发")
+                Text("固件包")
             } footer: {
-                Text("仪表与手机需要在同一网段（车机热点或 P2P）。服务只读分发文件，支持 Range 断点续传。")
+                Text("支持 Gemini ISP 镜像与音频资源包。包结构只作提示、不阻止推送，最终由仪表 VerifyChecksum 决定。")
             }
 
             Section {
                 HStack {
-                    Text("仪表")
+                    Text("仪表地址")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.secondary)
                     TextField("192.168.0.1", text: $host)
@@ -862,23 +803,94 @@ struct KeyOTAPushView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                 }
-                Button {
-                    probeInstrument()
-                } label: {
-                    DiagRow(icon: "bolt.horizontal.circle", title: "检查 10086", detail: probeDetail.isEmpty ? "未检查" : probeDetail,
-                            tone: Theme.teal)
-                }
+                DiagRow(icon: "number", title: "端口", detail: String(OTAWire.defaultPort))
+                DiagRow(icon: "info.circle", title: "仪表版本", detail: engine.instrumentVersion)
             } header: {
-                Text("仪表连通性")
-            } footer: {
-                Text("请在仪表后门页点击 P2P Update（或 ADB: cf_emctl restart cf_upgrade）后再推包。")
+                Text("仪表")
             }
 
             Section {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(phaseColor)
+                        .frame(width: 8, height: 8)
+                    Text(engine.phase.text)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(engine.phase.isBusy ? Theme.label : phaseColor)
+                    Spacer(minLength: 0)
+                }
+
+                if engine.totalBytes > 0 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ProgressView(value: engine.progress)
+                            .tint(engine.phase == .success ? Theme.green : Theme.brand)
+                        HStack {
+                            Text("\(Int(engine.progress * 100))%")
+                            Spacer(minLength: 8)
+                            Text("\(DiagFormat.size(engine.sentBytes)) / \(DiagFormat.size(engine.totalBytes))")
+                        }
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Theme.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+
+                if engine.phase.isBusy {
+                    Button {
+                        engine.cancel()
+                    } label: {
+                        Text("取消推送")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.red)
+                            .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    Button {
+                        showConfirm = true
+                    } label: {
+                        Text("开始推送")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(pickedURL == nil ? Theme.secondary : Theme.green)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .disabled(pickedURL == nil)
+                }
+            } header: {
+                Text("推送进度")
+            } footer: {
+                Text("流程：VERSION → OTA_START(size/md5/name/type) → OTA_PREPARE → 4KB 分片 → OTA_END → OTA_VERIFY。")
+            }
+
+            Section {
+                DiagRow(icon: "checkmark.seal", title: "校验响应", detail: engine.verifyResponse)
+            } header: {
+                Text("仪表响应")
+            }
+
+            Section {
+                if log.recent("ota", limit: 1).isEmpty {
+                    DiagEmptyHint(text: "还没有 OTA 记录。")
+                }
+                ForEach(log.recent("ota", limit: 10).reversed()) { entry in
+                    HStack(spacing: 8) {
+                        Text(DiagFormat.time(entry.date))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Theme.tertiary)
+                        Text(entry.text)
+                            .font(.system(size: 12))
+                            .foregroundStyle(entry.tone == 3 ? Theme.red : Theme.secondary)
+                        Spacer(minLength: 0)
+                    }
+                }
+            } header: {
+                Text("推送日志")
+            }
+
+            Section {
+                HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Theme.orange)
-                    Text("刷写由仪表完成，本页负责校验、分发与连通确认；中断电有变砖风险。")
+                    Text("传完会立即触发刷写；刷写中断电或断网可能导致仪表无法启动。请保持亮屏、接通电源。")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -890,23 +902,22 @@ struct KeyOTAPushView: View {
         .background(Theme.groupedBackground)
         .navigationTitle("Key OTA 推包")
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.data, .zip, .item], allowsMultipleSelection: false) { result in
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item, .data], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
-                guard let url = urls.first else { return }
-                load(url)
+                if let url = urls.first { load(url) }
             case .failure(let error):
                 errorText = "选取失败：\(error.localizedDescription)"
             }
         }
         .alert("推送升级包到仪表？", isPresented: $showConfirm) {
             Button("取消", role: .cancel) {}
-            Button("启动服务", role: .destructive) { startServer() }
+            Button("开始推送", role: .destructive) { startPush() }
         } message: {
-            Text("仪表将从手机拉取 \(payloadName)（\(DiagFormat.size(payload.count))）。开始后请保持停留在本页并接通电源。")
+            Text("将通过 WiFi 把 \(analysis?.fileName ?? "固件")（\(DiagFormat.size(pickedSize))）写入仪表。传输中断电或断网可能导致仪表无法启动。")
         }
         .onDisappear {
-            if server.state.isRunning { server.stop() }
+            if engine.phase.isBusy { engine.cancel() }
         }
     }
 
@@ -914,35 +925,41 @@ struct KeyOTAPushView: View {
         let secured = url.startAccessingSecurityScopedResource()
         defer { if secured { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            payload = data
+            // 安全作用域在 defer 里释放，之后引擎读不到原地址，先复制进沙盒。
+            let dest = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ota-\(UUID().uuidString)-\(url.lastPathComponent)")
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.copyItem(at: url, to: dest)
+
+            let data = try Data(contentsOf: dest, options: .mappedIfSafe)
+            guard !data.isEmpty else {
+                errorText = "固件包是空的"
+                return
+            }
+
             let result = FirmwareAnalyzer.analyze(data: data, fileName: url.lastPathComponent)
             analysis = result
+            md5 = result.md5
+            pickedSize = data.count
+            pickedURL = dest
             errorText = nil
-            DiagnosticsLog.shared.append("ota", "载入 \(url.lastPathComponent) · \(result.verdict)", tone: result.canPush ? 1 : 2)
+            engine.reset()
+            DiagnosticsLog.shared.append("ota", "载入 \(url.lastPathComponent) · \(result.verdict)")
         } catch {
             errorText = "读取失败：\(error.localizedDescription)"
+            DiagnosticsLog.shared.append("ota", "读取失败：\(error.localizedDescription)", tone: 3)
         }
     }
 
-    private func startServer() {
-        guard let analysis, analysis.canPush else {
-            errorText = "包未通过校验，已拒绝推送"
-            DiagnosticsLog.shared.append("ota", "包未通过校验，已拒绝推送", tone: 3)
+    private func startPush() {
+        guard let url = pickedURL else { return }
+        let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            errorText = "仪表地址不能为空"
             return
         }
-        let port = UInt16(portText.trimmingCharacters(in: .whitespaces)) ?? 8888
-        server.start(port: port, fileName: analysis.fileName, payload: payload)
-    }
-
-    private func probeInstrument() {
-        let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        probeDetail = "检查中…"
-        TCPProbe.probe(host: target, port: 10086) { ok, ms, message in
-            instrumentOK = ok
-            probeDetail = ok ? String(format: "%.0f ms", ms) : message
-            DiagnosticsLog.shared.append("ota", "\(target):10086 \(ok ? "可用" : "不可用") · \(message)", tone: ok ? 1 : 2)
-        }
+        errorText = nil
+        Task { await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort) }
     }
 }
 
@@ -1031,7 +1048,7 @@ struct P2PFirmwareView: View {
     private let steps = [
         "仪表进入后门页，点 P2P Update（或 ADB: cf_emctl restart cf_upgrade）",
         "手机连上车机热点，或保持 Wi-Fi Direct (P2P) 直连",
-        "确认 :10086 可连通，再回「Key OTA 推包」起 HTTP 服务",
+        "确认 :10086 可连通，再回「Key OTA 推包」选固件开始推送",
         "仪表拉包 → VerifyChecksum → 底层刷写，全程接通电源"
     ]
 
