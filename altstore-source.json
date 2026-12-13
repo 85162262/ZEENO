@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.46",
+          "buildVersion": "54",
+          "date": "2026-12-13T14:30:01Z",
+          "localizedDescription": "把 ZEEWHO 安卓版「系统诊断 → 高级工具」的四项功能搬进 App，并按它的信息结构单独开了一页： 我的 → 系统诊断 → 高级工具。 - 「我的」页新增 系统诊断 分组（stethoscope 图标），点进入独立页面。 - 页面结构对齐 ZEEWHO：服务与权限（系统权限 / 保持屏幕常亮 / 核心端口服务 / 协议交互日志 / 软件更新）+ 高级工具（四项）。 - 选择本地固件包，按 G…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.46/ZYNPJ-Jihe-v2.1.46-unsigned.ipa",
+          "size": 17132303,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.45",
           "buildVersion": "53",
           "date": "2026-12-12T15:42:27Z",
