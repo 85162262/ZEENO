@@ -4,9 +4,14 @@
 用法：
   python scripts/build_altstore_source.py            # 生成到仓库根 altstore-source.json
   python scripts/build_altstore_source.py --check    # 只打印，不写文件
+  python scripts/build_altstore_source.py --public   # 不用 gh，走匿名 REST（本地无凭证时）
 
-依赖 gh CLI（已登录，或 CI 里带 GH_TOKEN）。
-只收录带 .ipa 资产的正式 Release；描述取 Release 正文前 600 字。
+依赖 gh CLI（已登录，或 CI 里带 GH_TOKEN）；--public 模式只依赖网络。
+
+每个 version 都带 buildVersion（= IPA 内 CFBundleVersion）。AltStore / SideStore
+按这个字段判断「有没有新版本」，缺失会被当成 0，表现为「永远已是最新」。
+buildVersion 从 tag 对应的 JiheDrive/Info.plist 读取；读不到就告警并以退出码 1 结束，
+不允许生成缺字段的源。
 """
 from __future__ import annotations
 
@@ -15,7 +20,8 @@ import json
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 REPO = "85162262/ZYNPJ-Jihe-Zhixing"
@@ -31,9 +37,24 @@ TINT = "#0A84FF"
 # 这两个包不要再出现在源里。2.1.37 起已修好。
 MIN_VERSION = (2, 1, 37)
 
+_BUILD_CACHE: dict[str, str] = {}
+
 
 def gh(*args: str) -> str:
     return subprocess.run(["gh", *args], capture_output=True, text=True, check=True).stdout
+
+
+def http_get(url: str, timeout: int = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "zynpj-source-builder"})
+    token = None
+    try:
+        token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=False).stdout.strip()
+    except Exception:
+        token = None
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
 
 
 def semver_key(tag: str):
@@ -59,7 +80,29 @@ def summarize(body: str, limit: int = 200) -> str:
     return text[:limit] + ("…" if len(text) > limit else "")
 
 
-def collect() -> list[dict]:
+def build_number(tag: str) -> str | None:
+    """读取该 tag 的 JiheDrive/Info.plist 里的 CFBundleVersion。"""
+    if tag in _BUILD_CACHE:
+        return _BUILD_CACHE[tag]
+    url = f"https://raw.githubusercontent.com/{REPO}/{tag}/JiheDrive/Info.plist"
+    try:
+        text = http_get(url).decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        print(f"  ! {tag}: 取 Info.plist 失败 HTTP {error.code}", file=sys.stderr)
+        return None
+    except Exception as error:  # noqa: BLE001
+        print(f"  ! {tag}: 取 Info.plist 失败 {error}", file=sys.stderr)
+        return None
+    match = re.search(r"<key>CFBundleVersion</key>\s*<string>([0-9]+)</string>", text)
+    if not match:
+        print(f"  ! {tag}: Info.plist 里没有 CFBundleVersion", file=sys.stderr)
+        return None
+    value = match.group(1)
+    _BUILD_CACHE[tag] = value
+    return value
+
+
+def collect_gh() -> list[dict]:
     releases = json.loads(
         gh("release", "list", "--repo", REPO, "--limit", "60",
            "--json", "tagName,publishedAt,isPrerelease,isDraft")
@@ -76,15 +119,46 @@ def collect() -> list[dict]:
         ipa = next((a for a in detail["assets"] if a["name"].endswith(".ipa")), None)
         if not ipa:
             continue
-        body = (detail.get("body") or "").strip()
-        out.append({
-            "version": tag.lstrip("v"),
-            "date": detail.get("publishedAt") or rel["publishedAt"],
-            "localizedDescription": summarize(body) or f"ZYNPJ 极核智行 {tag.lstrip('v')}",
-            "downloadURL": ipa["url"],
-            "size": ipa["size"],
-            "minOSVersion": "16.0",
-        })
+        out.append(_entry(tag, detail.get("publishedAt") or rel["publishedAt"],
+                          detail.get("body") or "", ipa["url"], ipa["size"]))
+    return out
+
+
+def collect_public() -> list[dict]:
+    payload = json.loads(http_get(f"https://api.github.com/repos/{REPO}/releases?per_page=60").decode("utf-8"))
+    out = []
+    for rel in payload:
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        tag = rel.get("tag_name") or ""
+        if not tag.startswith("v"):
+            continue
+        ipa = next((a for a in rel.get("assets", []) if a["name"].endswith(".ipa")), None)
+        if not ipa:
+            continue
+        out.append(_entry(tag, rel.get("published_at") or "", rel.get("body") or "",
+                          ipa["browser_download_url"], ipa["size"]))
+    return out
+
+
+def _entry(tag: str, date: str, body: str, url: str, size: int) -> dict:
+    version = tag.lstrip("v")
+    build = build_number(tag)
+    if build is None:
+        raise SystemExit(f"{tag} 缺少 buildVersion（Info.plist 读不到 CFBundleVersion），拒绝生成源")
+    return {
+        "version": version,
+        "buildVersion": build,
+        "date": date,
+        "localizedDescription": summarize(body) or f"ZYNPJ 极核智行 {version}",
+        "downloadURL": url,
+        "size": size,
+        "minOSVersion": "16.0",
+    }
+
+
+def collect(public: bool) -> list[dict]:
+    out = collect_public() if public else collect_gh()
     out.sort(key=lambda v: semver_key(v["version"]), reverse=True)
     out = [v for v in out if semver_key(v["version"]) >= MIN_VERSION]
     return out
@@ -93,11 +167,17 @@ def collect() -> list[dict]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--public", action="store_true", help="用匿名 REST 代替 gh CLI")
     args = ap.parse_args()
 
-    versions = collect()
+    versions = collect(args.public)
     if not versions:
         print("没有找到带 .ipa 的 Release")
+        return 1
+
+    missing = [v["version"] for v in versions if not v.get("buildVersion")]
+    if missing:
+        print(f"以下版本缺 buildVersion：{missing}")
         return 1
 
     source = {
@@ -108,7 +188,8 @@ def main() -> int:
             "· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n"
             "· 手机端实时预览车机画面，点按画面等于触摸车机\n"
             "· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n"
-            "· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n\n"
+            "· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n"
+            "· 系统诊断：固件备份检测 / Key OTA 推包 / 镜像通道调试 / P2P 升级\n\n"
             "未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。"
         ),
         "iconURL": f"{RAW}/source/icon.png",
@@ -126,7 +207,7 @@ def main() -> int:
                     "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、"
                     "H.264 推流到仪表 1024×600 屏，手机端自带预览与触控回传。\n\n"
                     "另有应用市场（红果短剧 / 小游戏 / 天气 / WorkBuddy 网页）、"
-                    "把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏。"
+                    "把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、系统诊断与 OTA 工具。"
                 ),
                 "iconURL": f"{RAW}/source/icon.png",
                 "tintColor": TINT,
@@ -152,7 +233,7 @@ def main() -> int:
         print(text)
         return 0
     OUT.write_text(text + "\n", encoding="utf-8")
-    print(f"已写入 {OUT}（{len(versions)} 个版本，最新 {versions[0]['version']}）")
+    print(f"已写入 {OUT}（{len(versions)} 个版本，最新 {versions[0]['version']} build {versions[0]['buildVersion']}）")
     print(f"源地址: {RAW}/altstore-source.json")
     return 0
 
