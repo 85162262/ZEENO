@@ -402,6 +402,7 @@ final class ZeehoConnection: @unchecked Sendable {
                                    timeout: TimeInterval) throws {
         let payload = try ZeehoProtocol.json(["control": start ? 1 : 0])
         try socket.write(ZeehoProtocol.control(0x20590, identifier: identifier, payload: payload), timeout: timeout)
+        DiagnosticsLog.shared.append("mirror", "mirrorControl control=\(start ? 1 : 0) identifier=\(identifier)")
     }
 
     private func startHeartbeat(_ socket: ZeehoSocket) {
