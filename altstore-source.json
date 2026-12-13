@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.48",
+          "buildVersion": "56",
+          "date": "2026-12-13T17:00:30Z",
+          "localizedDescription": "- 顶部进度卡：状态文案 + 右侧百分比胶囊 + 进度条 + 已传 / 总大小（未选包时 等待选择升级包、0%、0.0 MB） - 卡片内白色大按钮「选择升级包（ZIP / BIN）」，选完在按钮下方显示文件名 · 大小 · 包类型（Gemini / ZIP） - 「仪表地址（端口 10086）」深色输入框，默认 192.168.0.1 - 开关「传完后发送 OTA 触发刷写」，副标「关闭时只把升…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.48/ZYNPJ-Jihe-v2.1.48-unsigned.ipa",
+          "size": 17196254,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.47",
           "buildVersion": "55",
           "date": "2026-12-13T15:49:28Z",
