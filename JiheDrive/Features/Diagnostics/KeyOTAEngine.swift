@@ -238,12 +238,18 @@ final class KeyOTAEngine: ObservableObject {
 
             setPhase(.transferring)
             var sent = 0
+            let step = max(data.count / 10, 1)
+            var nextMark = step
             while sent < data.count {
                 if isCancelled { throw OTAError.cancelled }
                 let end = min(sent + OTAWire.chunkSize, data.count)
                 try await sendChunk(data.subdata(in: sent..<end))
                 sent = end
                 publishProgress(sent, total: data.count)
+                if sent >= nextMark && sent < data.count {
+                    log("已发送 \(Int(Double(sent) / Double(data.count) * 100))% · \(DiagFormat.size(sent))/\(DiagFormat.size(data.count))")
+                    nextMark += step
+                }
             }
 
             log("文件传输完成，共 \(data.count) 字节", tone: 1)

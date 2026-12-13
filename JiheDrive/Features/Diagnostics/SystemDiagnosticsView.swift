@@ -756,6 +756,7 @@ struct KeyOTAPushView: View {
     @State private var probing = false
     @State private var probeText: String?
     @State private var probeOK = false
+    @State private var copiedLog = false
 
     private var cardTitle: String {
         switch engine.phase {
@@ -788,9 +789,7 @@ struct KeyOTAPushView: View {
             VStack(spacing: 14) {
                 progressCard
                 controlCard
-                if !log.recent("ota", limit: 1).isEmpty {
-                    logCard
-                }
+                logCard
                 if let errorText {
                     Text(errorText)
                         .font(.system(size: 12))
@@ -809,13 +808,18 @@ struct KeyOTAPushView: View {
         .toolbarBackground(OTAPalette.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .preferredColorScheme(.dark)
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                if let url = urls.first { importFile(url) }
-            case .failure(let error):
-                errorText = "选取失败：\(error.localizedDescription)"
-            }
+        // 不用 SwiftUI 的 fileImporter：它固定按「导入副本」模式打开，Chrome 等
+        // File Provider 里的大 .BIN 会被灰掉选不了。改成 UIKit 选择器的原地打开模式，
+        // 选完我们自己复制进沙盒。
+        .sheet(isPresented: $showPicker) {
+            OTAFilePicker(
+                onPick: { url in
+                    showPicker = false
+                    importFile(url)
+                },
+                onCancel: { showPicker = false }
+            )
+            .ignoresSafeArea()
         }
         .alert("推送升级包到仪表？", isPresented: $showConfirm) {
             Button("取消", role: .cancel) {}
@@ -955,7 +959,7 @@ struct KeyOTAPushView: View {
                     Text("传完后发送 OTA 触发刷写")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(OTAPalette.primary)
-                    Text(triggerFlash ? "关闭时只把升级包落盘，不触发刷写" : "当前只落盘：推完不发 OTA_END")
+                    Text("关闭时只把升级包落盘，不触发刷写")
                         .font(.system(size: 12))
                         .foregroundStyle(OTAPalette.secondary)
                 }
@@ -1021,21 +1025,84 @@ struct KeyOTAPushView: View {
         .background(cardBackground)
     }
 
-    private var logCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("推送日志")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(OTAPalette.secondary)
+    private var otaEntries: [DiagnosticsLog.Entry] {
+        log.recent("ota", limit: 200)
+    }
 
-            ForEach(log.recent("ota", limit: 8).reversed()) { entry in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(DiagFormat.time(entry.date))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(OTAPalette.tertiary)
-                    Text(entry.text)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(entry.tone == 3 ? Color(hex: 0xE0716F) : OTAPalette.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+    private var logCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("刷机日志")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(OTAPalette.primary)
+
+                Text("\(otaEntries.count) 条")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(OTAPalette.tertiary)
+
+                Spacer(minLength: 6)
+
+                Button {
+                    copyLog()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: copiedLog ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(copiedLog ? "已复制" : "复制日志")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(copiedLog ? OTAPalette.greenText : OTAPalette.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(copiedLog ? OTAPalette.greenFill : OTAPalette.track)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(otaEntries.isEmpty)
+                .opacity(otaEntries.isEmpty ? 0.45 : 1)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if otaEntries.isEmpty {
+                            Text("暂无日志：选包后先做包解析，推送时逐条记录协议收发。")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(OTAPalette.tertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            ForEach(otaEntries) { entry in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(DiagFormat.time(entry.date))
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .foregroundStyle(OTAPalette.tertiary)
+                                        .frame(width: 86, alignment: .leading)
+                                    Text(entry.text)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(entry.tone == 3 ? Color(hex: 0xE0716F) : (entry.tone == 1 ? OTAPalette.greenText : OTAPalette.secondary))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                }
+                                .id(entry.id)
+                            }
+                        }
+                    }
+                    .padding(10)
+                }
+                .frame(height: 240)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(OTAPalette.field)
+                )
+                .onChange(of: otaEntries.count) { _ in
+                    guard let last = otaEntries.last else { return }
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                }
+                .onAppear {
+                    guard let last = otaEntries.last else { return }
+                    proxy.scrollTo(last.id, anchor: .bottom)
                 }
             }
         }
@@ -1119,6 +1186,74 @@ struct KeyOTAPushView: View {
         errorText = nil
         let flash = triggerFlash
         Task { await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort, triggerFlash: flash) }
+    }
+
+    private func copyLog() {
+        let entries = otaEntries
+        guard !entries.isEmpty else { return }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        var lines: [String] = []
+        lines.append("ZYNPJ \(version) · Key OTA 推包日志")
+        lines.append("仪表 \(host):\(OTAWire.defaultPort) · \(triggerFlash ? "推完触发刷写" : "只落盘不刷写")")
+        if !pickedName.isEmpty {
+            lines.append("文件 \(pickedName) · \(DiagFormat.size(pickedSize))")
+        }
+        if let analysis {
+            lines.append("包类型 \(analysis.kindText) · \(analysis.verdict)")
+        }
+        lines.append("状态 \(engine.phase.text) · \(Int(engine.progress * 100))%")
+        lines.append(String(repeating: "-", count: 36))
+        for entry in entries {
+            lines.append("\(DiagFormat.time(entry.date)) \(entry.text)")
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        copiedLog = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+            copiedLog = false
+        }
+    }
+}
+
+// MARK: - 文件选择（原地打开，兼容 Chrome 等 File Provider 里的 .BIN）
+//
+// SwiftUI 的 fileImporter 走「导入副本」模式，Chrome 下载目录里的 .BIN 会被系统灰掉；
+// UIDocumentPickerViewController 用 asCopy:false 只申请安全作用域访问，
+// 选完由调用方自己复制进沙盒，所以系统不会再按「能不能导入」把文件禁掉。
+
+struct OTAFilePicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let parent: OTAFilePicker
+
+        init(_ parent: OTAFilePicker) {
+            self.parent = parent
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else {
+                parent.onCancel()
+                return
+            }
+            parent.onPick(url)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            parent.onCancel()
+        }
     }
 }
 // MARK: - 3. 镜像通道调试
