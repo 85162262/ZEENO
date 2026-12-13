@@ -1224,10 +1224,23 @@ struct OTAFilePicker: UIViewControllerRepresentable {
     let onPick: (URL) -> Void
     let onCancel: () -> Void
 
+    /// `.bin` 在 iOS 里被系统登记成 MacBinary 归档（com.apple.macbinary-archive），
+    /// 它不继承 public.data，所以只传 public.data / public.item 时系统会把 .bin 灰掉。
+    /// Apple 开发者论坛的结论：把 public.archive 一起要上就能选（.bin 属于归档类）。
+    static var allowedTypes: [UTType] {
+        var types: [UTType] = [.item, .data, .content, .archive, .diskImage]
+        for identifier in ["com.apple.macbinary-archive", "com.apple.disk-image", "public.executable"] {
+            if let type = UTType(identifier) {
+                types.append(type)
+            }
+        }
+        return types
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.item], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: Self.allowedTypes, asCopy: false)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
