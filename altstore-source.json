@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.50",
+          "buildVersion": "58",
+          "date": "2026-12-13T18:11:42Z",
+          "localizedDescription": "不是 asCopy 模式，也不是 UTType 过滤宽窄，是 iOS 给 .bin 指定的类型本身不继承 public.data。 - iOS 的 CoreTypes 把 .bin 登记为 MacBinary 归档（com.apple.macbinary-archive），它继承的是 public.archive，不是 public.data - 所以无论传 public.item 还是 publ…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.50/ZYNPJ-Jihe-v2.1.50-unsigned.ipa",
+          "size": 17218345,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.49",
           "buildVersion": "57",
           "date": "2026-12-13T17:41:17Z",
