@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.47",
+          "buildVersion": "55",
+          "date": "2026-12-13T15:49:28Z",
+          "localizedDescription": "把「Key OTA 推包」从「手机起 HTTP 服务、让仪表来拉包」换成 AE5I-OTA-Tool 的真协议实现：手机主动连仪表 :10086，按 10 字节帧头把固件分片写进去。 参考：https://github.com/yin-john/AE5I-OTA-Tool（协议逆向自仪表 libapis.so.1.0.0，凌阳 Sunplus Gemini 平台）。 连接 192.168.0.1:…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.47/ZYNPJ-Jihe-v2.1.47-unsigned.ipa",
+          "size": 17165489,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.46",
           "buildVersion": "54",
           "date": "2026-12-13T14:30:01Z",
