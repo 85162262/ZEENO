@@ -744,7 +744,7 @@ struct KeyOTAPushView: View {
     private var steps: [OTAStepItem] {
         var list: [OTAStepItem] = []
         if let analysis {
-            list.append(OTAStepItem(id: "0", text: "本地暂存包 SHA-256 已计算：\(String(analysis.sha256.prefix(12))…", state: 1))
+            list.append(OTAStepItem(id: "0", text: "本地暂存包 SHA-256 已计算：\(String(analysis.sha256.prefix(12)))…", state: 1))
             list.append(OTAStepItem(id: "1", text: analysis.canPush ? "结构与校验通过（\(analysis.verdict)）" : "结构或校验未通过（\(analysis.verdict)）", state: analysis.canPush ? 1 : 2))
         } else {
             list.append(OTAStepItem(id: "0", text: "等待选择升级包", state: 0))
