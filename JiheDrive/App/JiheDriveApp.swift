@@ -27,6 +27,11 @@ struct JiheDriveApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .onOpenURL { url in
+                    // 微信/QQ 分享进来的固件包（.bin/.zip）不在「文件」App 里，
+                    // 只能从分享菜单「用其他应用打开」直达这里。
+                    OTAImportInbox.shared.receive(url)
+                }
         }
     }
 }

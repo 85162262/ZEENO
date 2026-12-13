@@ -104,6 +104,8 @@ final class KeyOTAEngine: ObservableObject {
         case ending
         case verifying
         case success
+        /// 只推包不刷写：分片传完后没有发 OTA_END
+        case staged
         case failed(String)
         case cancelled
 
@@ -118,6 +120,7 @@ final class KeyOTAEngine: ObservableObject {
             case .ending: return "发送 OTA_END…"
             case .verifying: return "仪表校验中…"
             case .success: return "推送成功"
+            case .staged: return "已推送 · 未触发刷写"
             case .failed(let message): return "失败：\(message)"
             case .cancelled: return "已取消"
             }
@@ -135,7 +138,7 @@ final class KeyOTAEngine: ObservableObject {
 
         var isTerminal: Bool {
             switch self {
-            case .success, .failed, .cancelled: return true
+            case .success, .staged, .failed, .cancelled: return true
             default: return false
             }
         }
@@ -187,7 +190,7 @@ final class KeyOTAEngine: ObservableObject {
         }
     }
 
-    func push(fileURL: URL, host: String, port: UInt16) async {
+    func push(fileURL: URL, host: String, port: UInt16, triggerFlash: Bool = true) async {
         self.host = host.isEmpty ? OTAWire.defaultHost : host
         self.port = port
         isCancelled = false
@@ -244,6 +247,17 @@ final class KeyOTAEngine: ObservableObject {
             }
 
             log("文件传输完成，共 \(data.count) 字节", tone: 1)
+
+            if !triggerFlash {
+                // 只落盘：不发 OTA_END，仪表不会进入校验/刷写；主动收掉 TCP 会话。
+                queue.async {
+                    self.connection?.cancel()
+                    self.connection = nil
+                }
+                setPhase(.staged)
+                log("已关闭连接，未发送 OTA_END：升级包留在仪表，不会自动刷写", tone: 2)
+                return
+            }
 
             setPhase(.ending)
             let verify = try await request(.otaEnd, timeout: 60, expecting: .otaVerify)
@@ -458,5 +472,48 @@ private final class ReplyBox {
         guard let continuation else { return }
         self.continuation = nil
         continuation.resume(with: result)
+    }
+}
+
+// MARK: - 分享菜单 / 文件 App 导入的固件收件箱
+//
+// 微信、QQ 收到的 .bin/.zip 不在「文件」App 里，iOS 的文件选择器根本看不到。
+// 在 Info.plist 声明 CFBundleDocumentTypes 后，分享菜单里可以直接「用极核智行打开」，
+// 走 onOpenURL 落到这里，Key OTA 页拿到后自动填入并解析。
+
+final class OTAImportInbox: ObservableObject {
+    static let shared = OTAImportInbox()
+
+    @Published private(set) var pendingURL: URL?
+    @Published private(set) var pendingName: String?
+
+    private init() {}
+
+    func receive(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inbox-\(UUID().uuidString)-\(url.lastPathComponent)")
+        do {
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.copyItem(at: url, to: dest)
+            DispatchQueue.main.async {
+                self.pendingURL = dest
+                self.pendingName = url.lastPathComponent
+            }
+            DiagnosticsLog.shared.append("ota", "外部导入固件 \(url.lastPathComponent) · \(DiagFormat.size((try? Data(contentsOf: dest).count) ?? 0))", tone: 1)
+        } catch {
+            DiagnosticsLog.shared.append("ota", "外部导入失败：\(error.localizedDescription)", tone: 3)
+        }
+    }
+
+    @discardableResult
+    func consume() -> URL? {
+        defer {
+            pendingURL = nil
+            pendingName = nil
+        }
+        return pendingURL
     }
 }

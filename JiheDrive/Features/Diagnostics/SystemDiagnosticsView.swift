@@ -723,189 +723,96 @@ struct FirmwareBackupProbeView: View {
 
 // MARK: - 2. Key OTA 推包（AE5I-OTA-Tool 协议）
 
+private enum OTAPalette {
+    static let background = Color(hex: 0x080D14)
+    static let card = Color(hex: 0x101722)
+    static let stroke = Color(hex: 0x1F2937)
+    static let field = Color(hex: 0x171F2B)
+    static let track = Color(hex: 0x222C3B)
+    static let primary = Color(hex: 0xF2F5FA)
+    static let secondary = Color(hex: 0x8B96A8)
+    static let tertiary = Color(hex: 0x5B6675)
+    static let greenFill = Color(hex: 0x173D2B)
+    static let greenText = Color(hex: 0x5BC08D)
+    static let whiteButton = Color(hex: 0xF3F5F9)
+    static let ink = Color(hex: 0x0A0F16)
+    static let progress = Color(hex: 0x47B881)
+}
+
 struct KeyOTAPushView: View {
     @StateObject private var engine = KeyOTAEngine()
     @ObservedObject private var log = DiagnosticsLog.shared
+    @ObservedObject private var inbox = OTAImportInbox.shared
 
     @State private var showPicker = false
     @State private var pickedURL: URL?
+    @State private var pickedName = ""
     @State private var pickedSize = 0
     @State private var analysis: FirmwareAnalysis?
-    @State private var md5 = "—"
     @State private var errorText: String?
     @State private var host = OTAWire.defaultHost
+    @State private var triggerFlash = true
     @State private var showConfirm = false
+    @State private var probing = false
+    @State private var probeText: String?
+    @State private var probeOK = false
 
-    private var phaseColor: Color {
+    private var cardTitle: String {
         switch engine.phase {
-        case .success: return Theme.green
-        case .failed: return Theme.red
-        case .cancelled: return Theme.orange
-        case .idle: return Theme.secondary
-        default: return Theme.brand
+        case .idle:
+            return pickedURL == nil ? "等待选择升级包" : "已选择 \(pickedName)"
+        case .success:
+            return "推送成功"
+        case .failed:
+            return "推送失败"
+        case .cancelled:
+            return "已取消"
+        default:
+            return engine.phase.text
         }
     }
 
+    private var percentText: String {
+        "\(Int(engine.progress * 100))%"
+    }
+
+    private var sizeText: String {
+        if engine.totalBytes > 0 {
+            return String(format: "%.1f / %.1f MB", Double(engine.sentBytes) / 1_048_576, Double(engine.totalBytes) / 1_048_576)
+        }
+        return String(format: "%.1f MB", Double(pickedSize) / 1_048_576)
+    }
+
     var body: some View {
-        List {
-            Section {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "wifi")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
-                    Text("先把 iPhone 连到仪表热点：SSID 以 ZEEHO- 开头，密码 00A0400022 或 12345678；仪表地址 \(OTAWire.defaultHost):\(OTAWire.defaultPort)。")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                progressCard
+                controlCard
+                if !log.recent("ota", limit: 1).isEmpty {
+                    logCard
                 }
-            } header: {
-                Text("连接仪表")
-            }
-
-            Section {
-                Button {
-                    showPicker = true
-                } label: {
-                    DiagRow(icon: "folder.badge.plus", title: "选择固件包",
-                            detail: pickedURL == nil ? "未选择" : DiagFormat.size(pickedSize))
-                }
-
-                if let analysis {
-                    DiagRow(icon: "doc.fill", title: "文件名", detail: analysis.fileName)
-                    DiagRow(icon: "tag.fill", title: "类型", detail: analysis.kindText,
-                            tone: analysis.kind == .gemini ? Theme.green : Theme.orange)
-                    DiagRow(icon: "number.square.fill", title: "MD5", detail: md5)
-                    Text(analysis.verdict)
-                        .font(.system(size: 13))
-                        .foregroundStyle(analysis.canPush ? Theme.green : Theme.orange)
-                }
-
                 if let errorText {
                     Text(errorText)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.red)
-                }
-            } header: {
-                Text("固件包")
-            } footer: {
-                Text("支持 Gemini ISP 镜像与音频资源包。包结构只作提示、不阻止推送，最终由仪表 VerifyChecksum 决定。")
-            }
-
-            Section {
-                HStack {
-                    Text("仪表地址")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.secondary)
-                    TextField("192.168.0.1", text: $host)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 15, design: .monospaced))
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                }
-                DiagRow(icon: "number", title: "端口", detail: String(OTAWire.defaultPort))
-                DiagRow(icon: "info.circle", title: "仪表版本", detail: engine.instrumentVersion)
-            } header: {
-                Text("仪表")
-            }
-
-            Section {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(phaseColor)
-                        .frame(width: 8, height: 8)
-                    Text(engine.phase.text)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(engine.phase.isBusy ? Theme.label : phaseColor)
-                    Spacer(minLength: 0)
-                }
-
-                if engine.totalBytes > 0 {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ProgressView(value: engine.progress)
-                            .tint(engine.phase == .success ? Theme.green : Theme.brand)
-                        HStack {
-                            Text("\(Int(engine.progress * 100))%")
-                            Spacer(minLength: 8)
-                            Text("\(DiagFormat.size(engine.sentBytes)) / \(DiagFormat.size(engine.totalBytes))")
-                        }
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Theme.secondary)
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                if engine.phase.isBusy {
-                    Button {
-                        engine.cancel()
-                    } label: {
-                        Text("取消推送")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Theme.red)
-                            .frame(maxWidth: .infinity)
-                    }
-                } else {
-                    Button {
-                        showConfirm = true
-                    } label: {
-                        Text("开始推送")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(pickedURL == nil ? Theme.secondary : Theme.green)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .disabled(pickedURL == nil)
-                }
-            } header: {
-                Text("推送进度")
-            } footer: {
-                Text("流程：VERSION → OTA_START(size/md5/name/type) → OTA_PREPARE → 4KB 分片 → OTA_END → OTA_VERIFY。")
-            }
-
-            Section {
-                DiagRow(icon: "checkmark.seal", title: "校验响应", detail: engine.verifyResponse)
-            } header: {
-                Text("仪表响应")
-            }
-
-            Section {
-                if log.recent("ota", limit: 1).isEmpty {
-                    DiagEmptyHint(text: "还没有 OTA 记录。")
-                }
-                ForEach(log.recent("ota", limit: 10).reversed()) { entry in
-                    HStack(spacing: 8) {
-                        Text(DiagFormat.time(entry.date))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Theme.tertiary)
-                        Text(entry.text)
-                            .font(.system(size: 12))
-                            .foregroundStyle(entry.tone == 3 ? Theme.red : Theme.secondary)
-                        Spacer(minLength: 0)
-                    }
-                }
-            } header: {
-                Text("推送日志")
-            }
-
-            Section {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Theme.orange)
-                    Text("传完会立即触发刷写；刷写中断电或断网可能导致仪表无法启动。请保持亮屏、接通电源。")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(hex: 0xF07178))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 40)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.groupedBackground)
+        .background(OTAPalette.background.ignoresSafeArea())
         .navigationTitle("Key OTA 推包")
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item, .data], allowsMultipleSelection: false) { result in
+        .toolbarBackground(OTAPalette.background, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .preferredColorScheme(.dark)
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
-                if let url = urls.first { load(url) }
+                if let url = urls.first { importFile(url) }
             case .failure(let error):
                 errorText = "选取失败：\(error.localizedDescription)"
             }
@@ -914,14 +821,247 @@ struct KeyOTAPushView: View {
             Button("取消", role: .cancel) {}
             Button("开始推送", role: .destructive) { startPush() }
         } message: {
-            Text("将通过 WiFi 把 \(analysis?.fileName ?? "固件")（\(DiagFormat.size(pickedSize))）写入仪表。传输中断电或断网可能导致仪表无法启动。")
+            Text(triggerFlash
+                 ? "将通过 WiFi 把 \(pickedName)（\(DiagFormat.size(pickedSize))）写入仪表，传完立即校验并刷写。"
+                 : "只推送不触发刷写：\(pickedName)（\(DiagFormat.size(pickedSize))）会传到仪表暂存，不会自动校验。")
+        }
+        .onAppear {
+            consumeInbox()
+        }
+        .onChange(of: inbox.pendingURL) { _ in
+            consumeInbox()
         }
         .onDisappear {
             if engine.phase.isBusy { engine.cancel() }
         }
     }
 
-    private func load(_ url: URL) {
+    // MARK: 卡片
+
+    private var progressCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(cardTitle)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(OTAPalette.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 6)
+                Text(percentText)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(OTAPalette.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule(style: .continuous).fill(OTAPalette.track))
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(OTAPalette.track)
+                        .frame(height: 5)
+                    Capsule(style: .continuous)
+                        .fill(OTAPalette.progress)
+                        .frame(width: max(0, min(1, engine.progress)) * geo.size.width, height: 5)
+                }
+            }
+            .frame(height: 5)
+
+            Text(sizeText)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(OTAPalette.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private var controlCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                showPicker = true
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("选择升级包（ZIP / BIN）")
+                        .font(.system(size: 16, weight: .semibold))
+                }
+                .foregroundStyle(OTAPalette.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(OTAPalette.whiteButton)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(engine.phase.isBusy)
+            .opacity(engine.phase.isBusy ? 0.5 : 1)
+
+            if !pickedName.isEmpty {
+                HStack(spacing: 6) {
+                    Text(pickedName)
+                        .lineLimit(1)
+                    Text("·")
+                    Text(DiagFormat.size(pickedSize))
+                    if let analysis {
+                        Text("·")
+                        Text(analysis.kindText)
+                    }
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(OTAPalette.tertiary)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("仪表地址（端口 10086）")
+                    .font(.system(size: 13))
+                    .foregroundStyle(OTAPalette.secondary)
+
+                TextField("192.168.0.1", text: $host)
+                    .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    .foregroundStyle(OTAPalette.primary)
+                    .tint(OTAPalette.greenText)
+                    .padding(.horizontal, 14)
+                    .frame(height: 48)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(OTAPalette.field)
+                    )
+                    .disabled(engine.phase.isBusy)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.numbersAndPunctuation)
+
+                if let probeText {
+                    Text(probeText)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(probeOK ? OTAPalette.greenText : Color(hex: 0xE0A458))
+                }
+            }
+
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(OTAPalette.track)
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(triggerFlash ? OTAPalette.greenText : OTAPalette.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("传完后发送 OTA 触发刷写")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(OTAPalette.primary)
+                    Text(triggerFlash ? "关闭时只把升级包落盘，不触发刷写" : "当前只落盘：推完不发 OTA_END")
+                        .font(.system(size: 12))
+                        .foregroundStyle(OTAPalette.secondary)
+                }
+
+                Spacer(minLength: 4)
+
+                Toggle("", isOn: $triggerFlash)
+                    .labelsHidden()
+                    .tint(OTAPalette.greenText)
+                    .disabled(engine.phase.isBusy)
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    probePort()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(probing ? "探测中" : "探测端口")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(OTAPalette.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(OTAPalette.whiteButton)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(probing || engine.phase.isBusy)
+                .opacity(probing ? 0.55 : 1)
+
+                Button {
+                    if engine.phase.isBusy {
+                        engine.cancel()
+                    } else {
+                        showConfirm = true
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: engine.phase.isBusy ? "stop.fill" : "arrow.up")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text(engine.phase.isBusy ? "取消推送" : "开始推送")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(engine.phase.isBusy ? Color(hex: 0xE0716F) : OTAPalette.greenText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(engine.phase.isBusy ? Color(hex: 0x3A1D22) : OTAPalette.greenFill)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!engine.phase.isBusy && pickedURL == nil)
+                .opacity(!engine.phase.isBusy && pickedURL == nil ? 0.45 : 1)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private var logCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("推送日志")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(OTAPalette.secondary)
+
+            ForEach(log.recent("ota", limit: 8).reversed()) { entry in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(DiagFormat.time(entry.date))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(OTAPalette.tertiary)
+                    Text(entry.text)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(entry.tone == 3 ? Color(hex: 0xE0716F) : OTAPalette.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(OTAPalette.card)
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(OTAPalette.stroke, lineWidth: 1)
+            )
+    }
+
+    // MARK: 动作
+
+    private func consumeInbox() {
+        guard let url = inbox.pendingURL else { return }
+        _ = inbox.consume()
+        preparePickedURL(url, copiedName: url.lastPathComponent)
+    }
+
+    private func importFile(_ url: URL) {
         let secured = url.startAccessingSecurityScopedResource()
         defer { if secured { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -930,24 +1070,42 @@ struct KeyOTAPushView: View {
                 .appendingPathComponent("ota-\(UUID().uuidString)-\(url.lastPathComponent)")
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.copyItem(at: url, to: dest)
+            preparePickedURL(dest, copiedName: url.lastPathComponent)
+        } catch {
+            errorText = "读取失败：\(error.localizedDescription)"
+            DiagnosticsLog.shared.append("ota", "读取失败：\(error.localizedDescription)", tone: 3)
+        }
+    }
 
-            let data = try Data(contentsOf: dest, options: .mappedIfSafe)
+    private func preparePickedURL(_ url: URL, copiedName: String) {
+        do {
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
             guard !data.isEmpty else {
                 errorText = "固件包是空的"
                 return
             }
-
-            let result = FirmwareAnalyzer.analyze(data: data, fileName: url.lastPathComponent)
+            let result = FirmwareAnalyzer.analyze(data: data, fileName: copiedName)
             analysis = result
-            md5 = result.md5
+            pickedName = copiedName
             pickedSize = data.count
-            pickedURL = dest
+            pickedURL = url
             errorText = nil
             engine.reset()
-            DiagnosticsLog.shared.append("ota", "载入 \(url.lastPathComponent) · \(result.verdict)")
+            DiagnosticsLog.shared.append("ota", "载入 \(copiedName) · \(result.verdict)")
         } catch {
             errorText = "读取失败：\(error.localizedDescription)"
-            DiagnosticsLog.shared.append("ota", "读取失败：\(error.localizedDescription)", tone: 3)
+        }
+    }
+
+    private func probePort() {
+        probing = true
+        probeText = nil
+        let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        TCPProbe.probe(host: target, port: OTAWire.defaultPort) { ok, ms, message in
+            probing = false
+            probeOK = ok
+            probeText = ok ? String(format: "10086 可连通 · %.0f ms", ms) : "10086 不可达 · \(message)"
+            DiagnosticsLog.shared.append("ota", "探测 \(target):10086 \(ok ? "可连通" : "不可达") · \(message)", tone: ok ? 1 : 2)
         }
     }
 
@@ -959,10 +1117,10 @@ struct KeyOTAPushView: View {
             return
         }
         errorText = nil
-        Task { await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort) }
+        let flash = triggerFlash
+        Task { await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort, triggerFlash: flash) }
     }
 }
-
 // MARK: - 3. 镜像通道调试
 
 struct MirrorChannelDebugView: View {
