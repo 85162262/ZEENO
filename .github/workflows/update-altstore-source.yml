@@ -44,11 +44,16 @@ jobs:
               sys.exit(0)
           newest = tag.lstrip("v")
           src = json.load(open("altstore-source.json"))
-          have = [v["version"] for v in src["apps"][0]["versions"]]
+          versions = src["apps"][0]["versions"]
+          have = [v["version"] for v in versions]
           if newest not in have:
               print(f"最新 Release {tag} 不在源里，现有：{have}")
               sys.exit(1)
-          print(f"源已包含最新版本 {newest}，共 {len(have)} 个：{have}")
+          missing = [v["version"] for v in versions if not v.get("buildVersion")]
+          if missing:
+              print(f"以下版本缺 buildVersion，AltStore 会认为已是最新：{missing}")
+              sys.exit(1)
+          print(f"源已包含最新版本 {newest}（build {versions[0]['buildVersion']}），共 {len(have)} 个：{have}")
           PY
 
       - name: Commit if changed

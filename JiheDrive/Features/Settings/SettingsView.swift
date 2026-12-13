@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var showDashboardWallpaper = false
     @State private var showSigninDetail = false
     @State private var showCoffee = false
+    @State private var showDiagnostics = false
     @StateObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
@@ -36,12 +37,15 @@ struct SettingsView: View {
                 SectionHeader("个性化")
                 personalSection.staggerIn(4)
 
+                SectionHeader("系统诊断")
+                diagnosticsSection.staggerIn(5)
+
                 SectionHeader("支持")
-                coffeeSection.staggerIn(5)
+                coffeeSection.staggerIn(6)
 
                 logoutButton
                     .padding(.top, 24)
-                    .staggerIn(6)
+                    .staggerIn(7)
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
@@ -90,6 +94,26 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showCoffee) {
             DeveloperSupportSheet()
+        }
+        .sheet(isPresented: $showDiagnostics) {
+            SystemDiagnosticsView()
+                .sheetChrome()
+        }
+    }
+
+    // MARK: - 系统诊断
+
+    private var diagnosticsSection: some View {
+        AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
+            VStack(spacing: 0) {
+                row(
+                    icon: "stethoscope",
+                    title: "系统诊断",
+                    detail: "高级工具"
+                ) {
+                    showDiagnostics = true
+                }
+            }
         }
     }
 
