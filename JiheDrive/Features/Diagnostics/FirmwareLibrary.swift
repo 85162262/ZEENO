@@ -99,15 +99,26 @@ final class FirmwareLibrary: ObservableObject {
                 }
                 dest = candidate
 
-                var coordinationError: NSError?
-                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+                // asCopy:true 的 import 模式已经把文件复制进 App 容器（tmp/Inbox），
+                // 同一个卷直接 move，省掉第二次 128 MB 复制；外部 File Provider 才走协调读。
+                let isLocalCopy = url.path.hasPrefix(NSHomeDirectory())
+                if isLocalCopy {
                     do {
-                        try fm.copyItem(at: coordinated, to: candidate)
+                        try fm.moveItem(at: url, to: candidate)
                     } catch {
                         copyError = error
                     }
+                } else {
+                    var coordinationError: NSError?
+                    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+                        do {
+                            try fm.copyItem(at: coordinated, to: candidate)
+                        } catch {
+                            copyError = error
+                        }
+                    }
+                    if let coordinationError { copyError = coordinationError }
                 }
-                if let coordinationError { copyError = coordinationError }
             } catch {
                 copyError = error
             }

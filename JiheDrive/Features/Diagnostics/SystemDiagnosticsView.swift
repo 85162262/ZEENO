@@ -1516,33 +1516,18 @@ struct OTAFilePicker: UIViewControllerRepresentable {
     let onPick: (URL) -> Void
     let onCancel: () -> Void
 
-    /// `.bin` 在 iOS 里被系统登记成 MacBinary 归档（com.apple.macbinary-archive），
-    /// 它不继承 public.data，所以只传 public.data / public.item 时系统会把 .bin 灰掉。
-    /// Apple 开发者论坛的结论：把 public.archive 一起要上就能选（.bin 属于归档类）。
-    static var allowedTypes: [UTType] {
-        // .bin 在不同系统/不同 App 里会被登记成不同 UTI（com.apple.macbinary-archive、
-        // public.executable、甚至动态 dyn.*）。只写死一种，系统按“首选 UTI”过滤时就会灰。
-        // 这里把系统里该扩展名登记过的所有 UTI 全取出来，再并上根类型 public.item。
-        var identifiers = Set<String>()
-        for ext in ["bin", "BIN", "zip", "ZIP", "img", "hex", "pac", "rom", "fw"] {
-            for type in UTType.types(tag: ext, tagClass: .filenameExtension, conformingTo: nil) {
-                identifiers.insert(type.identifier)
-            }
-        }
-        for type in [UTType.item, .data, .content, .archive, .diskImage, .executable, .database, .package] {
-            identifiers.insert(type.identifier)
-        }
-        for identifier in ["com.apple.macbinary-archive", "com.apple.disk-image",
-                           "public.executable", "public.data", "public.item", "public.content"] {
-            identifiers.insert(identifier)
-        }
-        return identifiers.compactMap { UTType($0) }
-    }
+    /// ZEEWHO 的 iOS 端是 Flutter `file_picker_darwin`，它用的是 import 模式：
+    /// `UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)`。
+    /// import 模式下系统先把文件复制进 App 的 tmp 再交给我们，File Provider 是否支持
+    /// 原地打开、文件首选 UTI 是否匹配都不再参与过滤，所以 Chrome 根目录的 BIN 也能点。
+    /// 我们之前用 `asCopy: false`（open-in-place），系统要向 Chrome 的 File Provider 申请
+    /// 安全作用域 URL，拿不到就直接灰选——这就是“同一个文件 ZEEWHO 能开、我们不能”的原因。
+    static var allowedTypes: [UTType] { [.item] }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: Self.allowedTypes, asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: Self.allowedTypes, asCopy: true)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
