@@ -292,7 +292,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "ZYNPJ 极核智行"
+        title = "ZEENO"
         bms.onLog = { [weak self] in self?.log($0) }
         bms.startIfConfigured()
         navigationItem.largeTitleDisplayMode = .never
@@ -3175,7 +3175,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     /// 2.1.29：解卡命令集中放一处，界面复制与失败提示共用。
     static let unstickCommands = """
-    # ZYNPJ CarPlay 解卡（0x4301 已发、0x4302 未到、7000 连接不来时）
+    # ZEENO CarPlay 解卡（0x4301 已发、0x4302 未到、7000 连接不来时）
     # 1) 最快：重启桌面与 CarPlay UI，几秒生效
     killall -9 SpringBoard
     # 2) 上面无效：用户态重启（Dopamine/roothide 下保留越狱，约 20 秒）
@@ -3192,7 +3192,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let build = info?["CFBundleVersion"] as? String ?? "?"
         let device = UIDevice.current
         var out: [String] = []
-        out.append("ZYNPJ 极核智行 · CarPlay 诊断报告")
+        out.append("ZEENO · CarPlay 诊断报告")
         out.append("生成时间：\(Self.logTimeFormatter.string(from: Date()))（Asia/Shanghai）")
         out.append("版本：\(version) / build \(build)")
         out.append("系统：\(device.systemName) \(device.systemVersion) · \(device.model)")
@@ -3208,7 +3208,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     @objc private func exportCarPlayDiagnostics() {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let name = "ZYNPJ-CarPlay-\(formatter.string(from: Date())).txt"
+        let name = "ZEENO-CarPlay-\(formatter.string(from: Date())).txt"
         let text = carPlayDiagnosticsText()
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory

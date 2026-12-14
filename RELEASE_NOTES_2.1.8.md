@@ -1,4 +1,4 @@
-# ZYNPJ 极核智行 2.1.8 实验版（CarPlay 核心回退到 2.0.0）
+# ZEENO 2.1.8 实验版（CarPlay 核心回退到 2.0.0）
 
 > 2.0.0 的日志已证明这套本机 iAP2 路径能正常建立 CarPlay：`收到控制连接` → pair-setup → pair-verify → auth-setup → SETUP → H.264。
 > 2.1.5/2.1.6 为了“修 iOS 16”改掉的 0x4301 字段和 Bonjour，反而把能用的路径改坏了。

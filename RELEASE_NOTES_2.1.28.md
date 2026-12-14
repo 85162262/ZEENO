@@ -1,4 +1,4 @@
-# ZYNPJ 极核智行 2.1.28（build 35）— 补全方案第 5 步 + 导出 CarPlay 握手日志
+# ZEENO 2.1.28（build 35）— 补全方案第 5 步 + 导出 CarPlay 握手日志
 
 2.1.27 把方案第 1~4 步和「控制连接超时诊断」做完了，这一版补上剩下的两块：
 
@@ -53,7 +53,7 @@ python3 check-2.1.28.py ZYNPJ-Jihe-v2-unsigned.ipa
 
 - 符号：`refreshListenerIfNeeded`、`onRefreshListener`、`carPlayDiagnosticsText`、`exportCarPlayDiagnostics`
 - 文案：`CarPlay 会话重建：确认 RTSP 控制监听`、`RTSP 监听器重建后端口变为`、
-  `导出 CarPlay 诊断报告`、`ZYNPJ 极核智行 · CarPlay 诊断报告`
+  `导出 CarPlay 诊断报告`、`ZEENO · CarPlay 诊断报告`
 - 版本 2.1.28 / 35
 
 实车：

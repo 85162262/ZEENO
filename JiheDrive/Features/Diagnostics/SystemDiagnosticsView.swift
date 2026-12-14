@@ -216,7 +216,7 @@ struct SystemDiagnosticsView: View {
 
         Task {
             do {
-                var request = URLRequest(url: URL(string: "https://api.github.com/repos/85162262/ZYNPJ-Jihe-Zhixing/releases/latest")!)
+                var request = URLRequest(url: URL(string: "https://api.github.com/repos/85162262/ZEENO/releases/latest")!)
                 request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
                 request.timeoutInterval = 12
                 let (data, _) = try await URLSession.shared.data(for: request)
@@ -286,7 +286,7 @@ private struct PermissionGuideView: View {
             } header: {
                 Text("授权清单")
             } footer: {
-                Text("拒绝本地网络权限时，HTTP 固件服务会停在「系统未放行本地网络」，仪表无法拉包；去 设置 → 极核智行 里打开即可。")
+                Text("拒绝本地网络权限时，HTTP 固件服务会停在「系统未放行本地网络」，仪表无法拉包；去 设置 → ZEENO 里打开即可。")
             }
 
             Section {
@@ -1066,7 +1066,7 @@ struct KeyOTAPushView: View {
             .buttonStyle(.plain)
             .disabled(engine.phase.isBusy || preparing)
 
-            Text("Chrome 里 .BIN 被灰选？压成 ZIP 再选（App 自动解出 GEMINI_PACK.BIN，ZEEWHO 同款通道）；或把包拷进「文件 → 我的 iPhone → ZYNPJ 极核智行 → OTA」，直接从固件库选。")
+            Text("Chrome 里 .BIN 被灰选？压成 ZIP 再选（App 自动解出 GEMINI_PACK.BIN，ZEEWHO 同款通道）；或把包拷进「文件 → 我的 iPhone → ZEENO → OTA」，直接从固件库选。")
                 .font(.system(size: 11))
                 .foregroundStyle(OTAPalette.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1556,7 +1556,7 @@ struct KeyOTAPushView: View {
         guard !entries.isEmpty else { return }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         var lines: [String] = []
-        lines.append("ZYNPJ \(version) · Key OTA 推包日志")
+        lines.append("ZEENO \(version) · Key OTA 推包日志")
         lines.append("仪表 \(host):\(OTAWire.defaultPort) · \(triggerFlash ? "推完触发刷写" : "只落盘不刷写")")
         if !pickedName.isEmpty {
             lines.append("文件 \(pickedName) · \(DiagFormat.size(pickedSize))")
@@ -1776,7 +1776,7 @@ struct FirmwareLibraryView: View {
                         Text("固件库是空的")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(OTAPalette.primary)
-                        Text("把 GEMINI_PACK.BIN / .zip 拷进\n「文件 → 我的 iPhone → ZYNPJ 极核智行 → OTA」，\n回来点右上角刷新即可。")
+                        Text("把 GEMINI_PACK.BIN / .zip 拷进\n「文件 → 我的 iPhone → ZEENO → OTA」，\n回来点右上角刷新即可。")
                             .font(.system(size: 12))
                             .foregroundStyle(OTAPalette.secondary)
                             .multilineTextAlignment(.center)
@@ -1818,7 +1818,7 @@ struct FirmwareLibraryView: View {
                                 }
                             }
                         } footer: {
-                            Text("路径：文件 App → 我的 iPhone → ZYNPJ 极核智行 → OTA。放进来的 .BIN 不会经过系统文件选择器，所以不存在灰选。")
+                            Text("路径：文件 App → 我的 iPhone → ZEENO → OTA。放进来的 .BIN 不会经过系统文件选择器，所以不存在灰选。")
                                 .font(.system(size: 10))
                                 .foregroundStyle(OTAPalette.tertiary)
                         }

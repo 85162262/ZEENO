@@ -1,10 +1,10 @@
-name: Release ZYNPJ IPA
+name: Release ZEENO IPA
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Build run ID containing ZYNPJ-Jihe-v2-unsigned-ipa
+        description: Build run ID containing ZEENO-v2-unsigned-ipa
         required: true
       tag:
         description: Release tag, for example v2.0.2
@@ -36,15 +36,15 @@ jobs:
           rm -rf dist
           gh run download "${{ inputs.run_id }}" \
             --repo "${{ github.repository }}" \
-            --name ZYNPJ-Jihe-v2-unsigned-ipa \
+            --name ZEENO-v2-unsigned-ipa \
             -D dist
           IPA=$(find dist -name '*.ipa' -type f | head -1)
           test -n "$IPA"
           TAG="${{ inputs.tag }}"
           VERSION="${TAG#v}"
-          cp "$IPA" "ZYNPJ-Jihe-${VERSION}-unsigned.ipa"
-          sha256sum "ZYNPJ-Jihe-${VERSION}-unsigned.ipa" | tee SHA256.txt
-          ls -lh "ZYNPJ-Jihe-${VERSION}-unsigned.ipa"
+          cp "$IPA" "ZEENO-${VERSION}-unsigned.ipa"
+          sha256sum "ZEENO-${VERSION}-unsigned.ipa" | tee SHA256.txt
+          ls -lh "ZEENO-${VERSION}-unsigned.ipa"
 
       - name: Create release
         env:
@@ -56,9 +56,9 @@ jobs:
           PRERELEASE=""
           if [ "${{ inputs.prerelease }}" = "true" ]; then PRERELEASE="--prerelease"; fi
           gh release create "$TAG" \
-            "ZYNPJ-Jihe-${VERSION}-unsigned.ipa" \
+            "ZEENO-${VERSION}-unsigned.ipa" \
             --repo "${{ github.repository }}" \
             --target "${{ inputs.commit }}" \
-            --title "ZYNPJ 极核智行 ${TAG}" \
+            --title "ZEENO ${TAG}" \
             --notes-file RELEASE_NOTES_2.1.0.md \
             $PRERELEASE

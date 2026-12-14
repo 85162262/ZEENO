@@ -1,4 +1,4 @@
-# ZYNPJ 极核智行 2.1.27（build 34）— CarPlay iAP2 会话恢复重做
+# ZEENO 2.1.27（build 34）— CarPlay iAP2 会话恢复重做
 
 构建：CI run `47880301284`（`build-zyjpj.yml` @ `perf/2.1.9-power`，commit `2d2c413`），
 IPA 16,771,289 B，SHA-256 `5B6D88DE69F8655CE4CF164B6C6DA483A795CC34C6460E1FF3A26F22183DC8CD`。

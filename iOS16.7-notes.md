@@ -1,4 +1,4 @@
-# 极核智行（JiheDrive）iOS 16.7 适配说明
+# ZEENO（JiheDrive）iOS 16.7 适配说明
 
 把上游 `chenyulong1130/jihe-drive-ios`（最低 iOS 17）降到 **iOS 16.7** 部署目标，目标机 iOS 16.7.2 可直接安装运行。
 

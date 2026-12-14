@@ -3,7 +3,7 @@ import Foundation
 
 /// 本机固件库：App 沙盒里的 Documents/OTA。
 /// 这条路不经过系统文件选择器，所以 .BIN 永远不会被灰选：
-/// 用户在「文件」App 里把包拷进「我的 iPhone → ZYNPJ 极核智行 → OTA」即可。
+/// 用户在「文件」App 里把包拷进「我的 iPhone → ZEENO → OTA」即可。
 final class FirmwareLibrary: ObservableObject {
     static let shared = FirmwareLibrary()
 

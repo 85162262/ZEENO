@@ -1,4 +1,4 @@
-name: Build ZYNPJ merged IPA
+name: Build ZEENO merged IPA
 
 on:
   workflow_dispatch:
@@ -164,7 +164,7 @@ jobs:
             /usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$p" || true
           done
 
-          zip -qry out/ZYNPJ-Jihe-v2-unsigned.ipa Payload
+          zip -qry out/ZEENO-v2-unsigned.ipa Payload
           ls -lh out/
 
       - name: Upload build log on failure
@@ -179,6 +179,6 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: ZYNPJ-Jihe-v2-unsigned-ipa
-          path: out/ZYNPJ-Jihe-v2-unsigned.ipa
+          name: ZEENO-v2-unsigned-ipa
+          path: out/ZEENO-v2-unsigned.ipa
           retention-days: 30

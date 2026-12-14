@@ -1,4 +1,4 @@
-# ZYNPJ 极核智行 · 2.1.45（巡航设定显示修正）
+# ZEENO · 2.1.45（巡航设定显示修正）
 
 极核（ZEEHO）AE5i Pro 车主的自用 iOS 客户端。外壳沿用阿龙 `along-zhuan-yong` 的四 Tab，第二页整体替换为 ZYNPG 的同机 CarPlay 接收与极核仪表推流，保留 BMS 电池页，并把红果 Go 核心静态链接进主二进制。
 
@@ -13,7 +13,7 @@
 在 **AltStore Classic、SideStore 或 TrollApps** 的「源 / Sources」里添加下面的地址，之后就能在 App 里一键安装、并直接收到新版本：
 
 ```
-https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/altstore-source.json
+https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 ```
 
 - 源里只保留 **2.1.37 起**的正式版。2.1.35 / 2.1.36 的 Widget 扩展 `Info.plist` 缺 `CFBundleExecutable` 与 `CFBundlePackageType`，TrollStore 的 `ldid -s` 递归签名会在 `.appex` 上直接失败并报 **175（Failed to sign the app）**，这两个包已从源里剔除。
@@ -25,16 +25,16 @@ https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/altstore-sour
 | 项目 | 内容 |
 |---|---|
 | 当前版本 | **2.1.57 (build 65) · 稳定** |
-| 安装包 | [Releases · v2.1.57](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.57) |
-| IPA | `ZYNPJ-Jihe-v2.1.57-unsigned.ipa`（另有 `.tipa` 同包） |
+| 安装包 | [Releases · v2.1.57](https://github.com/85162262/ZEENO/releases/tag/v2.1.57) |
+| IPA | `ZEENO-v2.1.57-unsigned.ipa`（另有 `.tipa` 同包） |
 | 大小 | 17,493,416 字节 |
 | SHA-256 | `63EB5BB4D49EB48841C334C549719C947338CD044005A7D6DC7E480E968E0E3C` |
-| 验收基线 | [v2.1.30](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
-| 上一稳定版 | [v2.1.15](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
+| 验收基线 | [v2.1.30](https://github.com/85162262/ZEENO/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
+| 上一稳定版 | [v2.1.15](https://github.com/85162262/ZEENO/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` |
 | 小组件 | `local.zynpj.jihe.widget`，iOS 16.2 起 |
-| 显示名 | `ZYNPJ 极核智行` |
+| 显示名 | `ZEENO` |
 | 实车验证 | 2026-12-08，iPhone + 极核 AE5i Pro：2.1.34 脏台账冷启动，蓝牙触发到首帧 **3.85 秒**（2.1.30 是 11–12 秒），1024×600 H.264 出画，锁屏 `-12903` 冻结帧 85 ms 恢复 |
 
 IPA 为无签名包，需要 TrollStore、Sideloadly、AltStore 等工具自签安装。免费证书通常 7 天有效。
@@ -390,19 +390,19 @@ CarPlay 核心回退到 2.0.0 可用路径，保留 2.1.x 的 UI、应用市场�
 
 ### CI
 
-`.github/workflows/build-zyjpj.yml` 仅支持手动触发：
+`.github/workflows/build-zeeno.yml` 仅支持手动触发：
 
 1. checkout；
 2. clone `hongguo-tv`，应用 `HongguoCorePatch/ios_export.go`，修正 `media_cache_lease_*.go` 的 iOS build tag；
 3. Go 1.25 编译 `Frameworks/HongguoCore.a`；
 4. `xcodegen generate`；
 5. `xcodebuild` Release，`CODE_SIGNING_ALLOWED=NO`；
-6. 打包 `Payload/JiheDrive.app` 为 `ZYNPJ-Jihe-v2-unsigned.ipa` 并上传 artifact。
+6. 打包 `Payload/JiheDrive.app` 为 `ZEENO-v2-unsigned.ipa` 并上传 artifact。
 
 手动触发（`main` 已是 2.1.35 源码，可直接构建；早期试验线在 `perf/2.1.9-power`）：
 
 ```bash
-gh workflow run build-zyjpj.yml --repo 85162262/ZYNPJ-Jihe-Zhixing --ref main
+gh workflow run build-zeeno.yml --repo 85162262/ZEENO --ref main
 ```
 
 ### 本地构建
@@ -424,7 +424,7 @@ xcodebuild -project JiheDrive.xcodeproj -scheme JiheDrive \
 # 4. 打包
 mkdir -p Payload out
 cp -R build/Build/Products/Release-iphoneos/JiheDrive.app Payload/
-zip -qry out/ZYNPJ-Jihe-v2-unsigned.ipa Payload
+zip -qry out/ZEENO-v2-unsigned.ipa Payload
 ```
 
 `Frameworks/HongguoCore.a` 不入库；本地直接构建前必须自备，否则 `-force_load` 会失败。

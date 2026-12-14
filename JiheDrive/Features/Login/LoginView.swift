@@ -118,22 +118,14 @@ struct LoginView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Theme.surface)
-                    .frame(width: 86, height: 86)
-                    .shadow(color: Theme.cardShadow, radius: 22, y: 6)
-                Circle()
-                    .fill(Theme.brand.opacity(0.12))
-                    .frame(width: 62, height: 62)
-                Image(systemName: "bolt.car.fill")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(Theme.brand)
-            }
-            Text("极核智行")
-                .font(.system(size: 28, weight: .bold))
+        VStack(spacing: 14) {
+            Image("BrandMark")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 176)
                 .foregroundStyle(Theme.label)
+                .accessibilityLabel("ZEENO")
             Text("验证手机号，或粘贴 Token 进入")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.secondary)

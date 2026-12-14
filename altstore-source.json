@@ -1,22 +1,22 @@
 {
-  "name": "ZYNPJ 极核智行",
+  "name": "ZEENO",
   "subtitle": "极核 AE5i Pro · CarPlay 投屏与仪表推流",
-  "description": "ZYNPJ 极核智行是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n· 手机端实时预览车机画面，点按画面等于触摸车机\n· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n· 系统诊断：固件备份检测 / Key OTA 推包 / 镜像通道调试 / P2P 升级\n\n未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。",
-  "iconURL": "https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/source/icon.png",
-  "headerURL": "https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/source/header.png",
-  "website": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing",
+  "description": "ZEENO是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n· 手机端实时预览车机画面，点按画面等于触摸车机\n· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n· 系统诊断：固件备份检测 / Key OTA 推包 / 镜像通道调试 / P2P 升级\n\n未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。",
+  "iconURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/header.png",
+  "website": "https://github.com/85162262/ZEENO",
   "tintColor": "#0A84FF",
   "featuredApps": [
     "local.zynpj.jihe"
   ],
   "apps": [
     {
-      "name": "ZYNPJ 极核智行",
+      "name": "ZEENO",
       "bundleIdentifier": "local.zynpj.jihe",
-      "developerName": "ZYNPJ",
+      "developerName": "ZEENO",
       "subtitle": "CarPlay 投屏 · 仪表推流",
       "localizedDescription": "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、H.264 推流到仪表 1024×600 屏，手机端自带预览与触控回传。\n\n另有应用市场（红果短剧 / 小游戏 / 天气 / WorkBuddy 网页）、把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、系统诊断与 OTA 工具。",
-      "iconURL": "https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/source/icon.png",
+      "iconURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/icon.png",
       "tintColor": "#0A84FF",
       "category": "utilities",
       "screenshots": [],
@@ -26,7 +26,7 @@
           "buildVersion": "65",
           "date": "2026-12-14T05:39:27Z",
           "localizedDescription": "2.1.56 把 V299_V2 / ZEEHO 从 3/8 修到 7/8，最后一条是镜像表第 5 条 opt.。它是合法的零长度分区，官方脚本按空数据算 MD5（d41d8cd98f00b204e9800998ecf8427e），2.1.56 的 length > 0 守卫把它误判成“区间越界”。2.1.57 允许 length=0，19/19 恢复命中。 GEMINI_PACK_AE5i_1.…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.57/ZYNPJ-Jihe-v2.1.57-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.57/ZYNPJ-Jihe-v2.1.57-unsigned.ipa",
           "size": 17493416,
           "minOSVersion": "16.0"
         },
@@ -35,7 +35,7 @@
           "buildVersion": "64",
           "date": "2026-12-14T04:34:00Z",
           "localizedDescription": "2.1.55 的 8 条 AE5 出包校验把 uImage 大端字段、镜像表长度偏移、文件总长常量 三处读错，导致合法的 ZEEHO 包被误判为 3/8。2.1.56 按官方 check_gemini_pack.py 的字节口径逐项修正，合法包恢复 8/8，坏包仍按原标准拦截。 - expectedFileSize = 128_094_208，expectedTotalField = 0x07A2…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.56/ZYNPJ-Jihe-v2.1.56-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.56/ZYNPJ-Jihe-v2.1.56-unsigned.ipa",
           "size": 17492430,
           "minOSVersion": "16.0"
         },
@@ -44,7 +44,7 @@
           "buildVersion": "63",
           "date": "2026-12-14T03:59:02Z",
           "localizedDescription": "选择 BIN 固件时直接跑《AE5 固件出包交付标准》的 8 条硬门禁：任一条不通过，Key OTA 的「开始推送」和 P2P 的「启动文件服务器 / 通知车机」全部锁死。不是提示，是门禁。 上一版 2.1.54 解决了 ZEEWHO 能打开 Chrome 根目录 BIN、我们不能的问题（asCopy: true import 模式）。但「能选」不等于「能推」：V299 那种 48 inode /…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.55/ZYNPJ-Jihe-v2.1.55-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.55/ZYNPJ-Jihe-v2.1.55-unsigned.ipa",
           "size": 17493263,
           "minOSVersion": "16.0"
         },
@@ -53,7 +53,7 @@
           "buildVersion": "62",
           "date": "2026-12-14T02:54:24Z",
           "localizedDescription": "这次是真正的 ZEEWHO 同款：把文件选择器从 asCopy: false（原地打开）改成 asCopy: true（导入模式）+ public.item。import 模式由系统先把文件复制进 App 沙盒，Chrome 根目录的 128 MB GEMINI_PACK_.BIN 不再灰选。 拆 ZEEWHO 0.0.16 的 IPA 可以确认： - Payload/Runner.app/fil…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.54/ZYNPJ-Jihe-v2.1.54-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.54/ZYNPJ-Jihe-v2.1.54-unsigned.ipa",
           "size": 17445511,
           "minOSVersion": "16.0"
         },
@@ -61,8 +61,8 @@
           "version": "2.1.53",
           "buildVersion": "61",
           "date": "2026-12-14T02:21:52Z",
-          "localizedDescription": "这次只解决一件事：Chrome / 文件 App 里那批 128 MB 的 GEMINI_PACK_.BIN 能进 App 了。三条路同时打通——文件选择器不再按单一 .bin 类型过滤、分享面板能把 ZYNPJ 列出来、文件夹可以整个授权后列出里面的 BIN；128 MB 复制全部挪到后台，不再卡住界面。 1. .bin 没有唯一 UTI 系统里同一个扩展名可能登记成 com.apple.mac…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.53/ZYNPJ-Jihe-v2.1.53-unsigned.ipa",
+          "localizedDescription": "这次只解决一件事：Chrome / 文件 App 里那批 128 MB 的 GEMINI_PACK_.BIN 能进 App 了。三条路同时打通——文件选择器不再按单一 .bin 类型过滤、分享面板能把 ZEENO 列出来、文件夹可以整个授权后列出里面的 BIN；128 MB 复制全部挪到后台，不再卡住界面。 1. .bin 没有唯一 UTI 系统里同一个扩展名可能登记成 com.apple.mac…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.53/ZYNPJ-Jihe-v2.1.53-unsigned.ipa",
           "size": 17454166,
           "minOSVersion": "16.0"
         },
@@ -71,7 +71,7 @@
           "buildVersion": "60",
           "date": "2026-12-14T01:46:30Z",
           "localizedDescription": "按 ZEEWHO 0.0.16 的实际行为，重做「系统诊断 → 高级工具」四项与「车辆数据」三 tab：备份检测只做入口判定、镜像通道可看真实收发、P2P 内置固件 HTTP 服务器、车辆数据补上设备头图与 1/3 连接阶段。 原版不做 NAND Dump，只探测候选入口并给权限结论。本版按同一口径： - 探测 23 Telnet、5555 ADB、10086 Key OTA、8080 HTTP、…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.52/ZYNPJ-Jihe-v2.1.52-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.52/ZYNPJ-Jihe-v2.1.52-unsigned.ipa",
           "size": 17424931,
           "minOSVersion": "16.0"
         },
@@ -80,7 +80,7 @@
           "buildVersion": "59",
           "date": "2026-12-14T00:49:32Z",
           "localizedDescription": ".bin 在 Chrome/文件里被系统灰选的问题，不再和选择器硬碰：压成 ZIP 选（官方同款通道），或者把包拷进 App 自己的 OTA 文件夹，从「本机固件库」直接选。 从 ZEEWHO-0.0.16.ipa（Flutter，Dart AOT）+ 同版本 Android APK 里读出的行为： - 只认 GEMINI 包头的 GEMINI_PACK.BIN，包头必须有 MD5SUM 校验区（…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.51/ZYNPJ-Jihe-v2.1.51-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.51/ZYNPJ-Jihe-v2.1.51-unsigned.ipa",
           "size": 17290687,
           "minOSVersion": "16.0"
         },
@@ -89,7 +89,7 @@
           "buildVersion": "58",
           "date": "2026-12-13T18:11:42Z",
           "localizedDescription": "不是 asCopy 模式，也不是 UTType 过滤宽窄，是 iOS 给 .bin 指定的类型本身不继承 public.data。 - iOS 的 CoreTypes 把 .bin 登记为 MacBinary 归档（com.apple.macbinary-archive），它继承的是 public.archive，不是 public.data - 所以无论传 public.item 还是 publ…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.50/ZYNPJ-Jihe-v2.1.50-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.50/ZYNPJ-Jihe-v2.1.50-unsigned.ipa",
           "size": 17218345,
           "minOSVersion": "16.0"
         },
@@ -98,7 +98,7 @@
           "buildVersion": "57",
           "date": "2026-12-13T17:41:17Z",
           "localizedDescription": "上一版把类型放宽到 UTType.item 后，Chrome 下载目录里那三个 GEMINI_PACK_.BIN 在系统文件选择器里仍是灰的，点不动。 原因不是 UTType 过滤，而是 SwiftUI fileImporter 固定走 UIDocumentPicker 的「导入副本」模式（asCopy: true）。这种模式下，File Provider（Chrome、第三方网盘）必须声明「支持…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.49/ZYNPJ-Jihe-v2.1.49-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.49/ZYNPJ-Jihe-v2.1.49-unsigned.ipa",
           "size": 17217543,
           "minOSVersion": "16.0"
         },
@@ -107,7 +107,7 @@
           "buildVersion": "56",
           "date": "2026-12-13T17:00:30Z",
           "localizedDescription": "- 顶部进度卡：状态文案 + 右侧百分比胶囊 + 进度条 + 已传 / 总大小（未选包时 等待选择升级包、0%、0.0 MB） - 卡片内白色大按钮「选择升级包（ZIP / BIN）」，选完在按钮下方显示文件名 · 大小 · 包类型（Gemini / ZIP） - 「仪表地址（端口 10086）」深色输入框，默认 192.168.0.1 - 开关「传完后发送 OTA 触发刷写」，副标「关闭时只把升…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.48/ZYNPJ-Jihe-v2.1.48-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.48/ZYNPJ-Jihe-v2.1.48-unsigned.ipa",
           "size": 17196254,
           "minOSVersion": "16.0"
         },
@@ -116,7 +116,7 @@
           "buildVersion": "55",
           "date": "2026-12-13T15:49:28Z",
           "localizedDescription": "把「Key OTA 推包」从「手机起 HTTP 服务、让仪表来拉包」换成 AE5I-OTA-Tool 的真协议实现：手机主动连仪表 :10086，按 10 字节帧头把固件分片写进去。 参考：https://github.com/yin-john/AE5I-OTA-Tool（协议逆向自仪表 libapis.so.1.0.0，凌阳 Sunplus Gemini 平台）。 连接 192.168.0.1:…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.47/ZYNPJ-Jihe-v2.1.47-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.47/ZYNPJ-Jihe-v2.1.47-unsigned.ipa",
           "size": 17165489,
           "minOSVersion": "16.0"
         },
@@ -125,7 +125,7 @@
           "buildVersion": "54",
           "date": "2026-12-13T14:30:01Z",
           "localizedDescription": "把 ZEEWHO 安卓版「系统诊断 → 高级工具」的四项功能搬进 App，并按它的信息结构单独开了一页： 我的 → 系统诊断 → 高级工具。 - 「我的」页新增 系统诊断 分组（stethoscope 图标），点进入独立页面。 - 页面结构对齐 ZEEWHO：服务与权限（系统权限 / 保持屏幕常亮 / 核心端口服务 / 协议交互日志 / 软件更新）+ 高级工具（四项）。 - 选择本地固件包，按 G…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.46/ZYNPJ-Jihe-v2.1.46-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.46/ZYNPJ-Jihe-v2.1.46-unsigned.ipa",
           "size": 17132303,
           "minOSVersion": "16.0"
         },
@@ -134,7 +134,7 @@
           "buildVersion": "53",
           "date": "2026-12-12T15:42:27Z",
           "localizedDescription": "这个字节是控制器里的巡航设定 / 记忆值，单位 1 km/h，0xFF 表示无效。AE5 出厂默认 10 km/h，所以停车、没开巡航，它也一直报 10。 判断依据： - 与 cruiseBtn（0x59[25] & 0x08）同帧上报，位置在巡航参数区 - 量纲是整数 km/h，不是 [0:1] 实速那种 0.1 精度 - 停车 / 脚撑放下 / 重连都不变，是持久化设定 - 该格改名 「巡航设…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.45/ZYNPJ-Jihe-v2.1.45-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.45/ZYNPJ-Jihe-v2.1.45-unsigned.ipa",
           "size": 16942014,
           "minOSVersion": "16.0"
         },
@@ -143,7 +143,7 @@
           "buildVersion": "52",
           "date": "2026-12-12T14:19:35Z",
           "localizedDescription": "不是协议偏移错，是「车速该信谁」判错了。0x59[0:1] 控制器实速停车时确实是 0，但旧代码两处都不认 0： 1. rs > 0 ? rs : cruiseTarget —— 实速为 0 时回落到 0x59[28] 巡航目标，那格残留上次设定值（常是 10） 2. ds > 0 —— 0x81[4:5]=0xFFFF 表示「保持上一帧」，dashSpeedKmh 是历史值，被当成当前车速一直沿…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.44/ZYNPJ-Jihe-v2.1.44-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.44/ZYNPJ-Jihe-v2.1.44-unsigned.ipa",
           "size": 16940746,
           "minOSVersion": "16.0"
         },
@@ -152,7 +152,7 @@
           "buildVersion": "51",
           "date": "2026-12-12T13:40:10Z",
           "localizedDescription": "2.1.42 结构对、皮肤不对：浅灰页面 + 白卡片、字号偏小。这版逐项对齐原版——纯白页面底 + #F2F2F7 浅灰字段块、分组标题 17pt 半粗主色、字段值 21pt 半粗、四摘要 21pt、分段控件改浅灰槽 + 白胶囊轻阴影。分组顺序照原版：实时车况 → 电池组 → 里程与状态 → 故障与原始。 - 补 [20]原值：协议层给 0x81 仪表帧加 rawByte20（p[20]） - 电…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.43/ZYNPJ-Jihe-v2.1.43-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.43/ZYNPJ-Jihe-v2.1.43-unsigned.ipa",
           "size": 16939709,
           "minOSVersion": "16.0"
         },
@@ -161,7 +161,7 @@
           "buildVersion": "50",
           "date": "2026-12-12T13:11:11Z",
           "localizedDescription": "车辆页动作栏下面新增一张入口卡（车辆数据 · OBD 模块 · 控制器 · 保护板），右侧小圆点就是 485 链路的实时状态：绿=连着、灰=未连/未绑定。点进去是全屏页，顶部三段切换： 数据取自 OBD 管理器新增的 currentVehicleState()：解码后的整份 ZeehoVehicleState 与 telemetry 在同一把锁里写入，页面 0.5 秒取一次，不会读到半帧。页面上都…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.42/ZYNPJ-Jihe-v2.1.42-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.42/ZYNPJ-Jihe-v2.1.42-unsigned.ipa",
           "size": 16942494,
           "minOSVersion": "16.0"
         },
@@ -170,7 +170,7 @@
           "buildVersion": "49",
           "date": "2026-12-12T12:15:34Z",
           "localizedDescription": "不是手机、TrollStore 或 ldid 的问题，是包的问题。 TrollStore 装 .tipa 时会跑两次 ldid： ldid -s 会递归签名 App 里所有嵌套 bundle，正则匹配 PlugIns/.appex 与 Frameworks/.framework，逐个读该 bundle 的 Info.plist 取 CFBundleExecutable；取不到就打印这句话并 exi…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.41/ZYNPJ-Jihe-v2.1.41-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.41/ZYNPJ-Jihe-v2.1.41-unsigned.ipa",
           "size": 16840980,
           "minOSVersion": "16.0"
         },
@@ -179,7 +179,7 @@
           "buildVersion": "48",
           "date": "2026-12-12T11:48:14Z",
           "localizedDescription": "原因：应用市场的 1024×600 画面是 App 自己画的，不是 CarPlay 的画面。手机预览上的点按原先一律走 sendTouch → CarPlay HID 通道，而进市场时这条通道是暂停的（sendTouch 里还有一道 AppScreenHost.isActive 的护栏把点击直接丢掉），所以点哪都没反应。 2.1.40 起按界面几何命中： - 应用市场：点哪一行就选中并打开（Car…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.40/ZYNPJ-Jihe-v2.1.40-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.40/ZYNPJ-Jihe-v2.1.40-unsigned.ipa",
           "size": 16840998,
           "minOSVersion": "16.0"
         },
@@ -188,7 +188,7 @@
           "buildVersion": "47",
           "date": "2026-12-12T10:01:31Z",
           "localizedDescription": "基线 = 2.1.38（build 46）。这版只动首页排版，CarPlay 会话、触控、应用市场的逻辑一行没改。 截图里那块黑底 GMAN 动画横幅（HeroVideoBannerView，固定 164pt 高）删除： - 不再加进视图层级，resume() / pause() 调用一并移除，少一个一直跑的视频播放器； - 省下来的位置直接交给 2.1.38 的「CarPlay 画面」卡片：现在…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.39/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.39/ZYNPJ-Jihe-v2-unsigned.ipa",
           "size": 16835349,
           "minOSVersion": "16.0"
         },
@@ -197,7 +197,7 @@
           "buildVersion": "46",
           "date": "2026-12-12T09:27:55Z",
           "localizedDescription": "基线 = 2.1.37（build 45）。本版加三件事：CarPlay 画面在手机上显示、这块画面能直接点、画面上带「进应用市场」按钮。 之前是「无本机渲染」：CarPlay 的 H.264 由 ZeehoOutput 的主屏解码槽（mainSlot，type 110）解成 CVPixelBuffer 后直接重编码推给极核仪表，手机上什么都不显示。这一版把同一份解码结果多接一路出来： - 首页新…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.38/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.38/ZYNPJ-Jihe-v2-unsigned.ipa",
           "size": 16836490,
           "minOSVersion": "16.0"
         },
@@ -206,7 +206,7 @@
           "buildVersion": "44",
           "date": "2026-12-08T09:46:22Z",
           "localizedDescription": "基线 = 2.1.36。本版只修两件事：导出日志闪退、融合地图加载不出来（含「改用高德」）。 17:23:49 那份 JiheDrive-2026-12-08-172349.ips 不是代码崩溃，是 watchdog 杀进程： termination: 0x8BADF00D  scene-update watchdog transgression exhausted real (wall cloc…",
-          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.37/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.37/ZYNPJ-Jihe-v2-unsigned.ipa",
           "size": 16811426,
           "minOSVersion": "16.0"
         }

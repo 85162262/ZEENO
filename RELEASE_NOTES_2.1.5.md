@@ -1,4 +1,4 @@
-# ZYNPJ 极核智行 2.1.5 实验版（iOS 16 CarPlay 7000 专项）
+# ZEENO 2.1.5 实验版（iOS 16 CarPlay 7000 专项）
 
 > 仅本地实验，不发布 GitHub Release。2.1.5 (11) 针对 iOS 16 的 `0x4301 → 7000` 建链失败做三处修改。
 

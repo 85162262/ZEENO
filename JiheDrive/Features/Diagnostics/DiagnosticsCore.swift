@@ -28,7 +28,7 @@ final class DiagnosticsLog: ObservableObject {
 
     func append(_ channel: String, _ text: String, tone: Int = 0) {
         let entry = Entry(id: UUID(), date: Date(), channel: channel, text: text, tone: tone)
-        NSLog("[ZYNPJ][%@] %@", channel, text)
+        NSLog("[ZEENO][%@] %@", channel, text)
         DispatchQueue.main.async {
             self.entries.append(entry)
             if self.entries.count > self.limit {

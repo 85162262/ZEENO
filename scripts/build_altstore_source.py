@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-REPO = "85162262/ZYNPJ-Jihe-Zhixing"
+REPO = "85162262/ZEENO"
 BRANCH = "main"
 RAW = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}"
 OUT = Path(__file__).resolve().parent.parent / "altstore-source.json"
@@ -150,7 +150,7 @@ def _entry(tag: str, date: str, body: str, url: str, size: int) -> dict:
         "version": version,
         "buildVersion": build,
         "date": date,
-        "localizedDescription": summarize(body) or f"ZYNPJ 极核智行 {version}",
+        "localizedDescription": summarize(body) or f"ZEENO {version}",
         "downloadURL": url,
         "size": size,
         "minOSVersion": "16.0",
@@ -181,10 +181,10 @@ def main() -> int:
         return 1
 
     source = {
-        "name": "ZYNPJ 极核智行",
+        "name": "ZEENO",
         "subtitle": "极核 AE5i Pro · CarPlay 投屏与仪表推流",
         "description": (
-            "ZYNPJ 极核智行是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n"
+            "ZEENO是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n"
             "· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n"
             "· 手机端实时预览车机画面，点按画面等于触摸车机\n"
             "· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n"
@@ -199,9 +199,9 @@ def main() -> int:
         "featuredApps": [BUNDLE_ID],
         "apps": [
             {
-                "name": "ZYNPJ 极核智行",
+                "name": "ZEENO",
                 "bundleIdentifier": BUNDLE_ID,
-                "developerName": "ZYNPJ",
+                "developerName": "ZEENO",
                 "subtitle": "CarPlay 投屏 · 仪表推流",
                 "localizedDescription": (
                     "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、"

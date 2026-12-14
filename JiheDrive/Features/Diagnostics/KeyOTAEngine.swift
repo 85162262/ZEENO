@@ -540,7 +540,7 @@ private final class ReplyBox {
 // MARK: - 分享菜单 / 文件 App 导入的固件收件箱
 //
 // 微信、QQ 收到的 .bin/.zip 不在「文件」App 里，iOS 的文件选择器根本看不到。
-// 在 Info.plist 声明 CFBundleDocumentTypes 后，分享菜单里可以直接「用极核智行打开」，
+// 在 Info.plist 声明 CFBundleDocumentTypes 后，分享菜单里可以直接「用ZEENO打开」，
 // 走 onOpenURL 落到这里，Key OTA 页拿到后自动填入并解析。
 
 final class OTAImportInbox: ObservableObject {
