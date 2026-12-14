@@ -22,33 +22,6 @@
       "screenshots": [],
       "versions": [
         {
-          "version": "2.1.59",
-          "buildVersion": "67",
-          "date": "2026-12-14T15:34:59Z",
-          "localizedDescription": "只换图标，代码与功能一处没动。 源图是 1024×1024 的黑白标识，处理方式：灰度算 alpha → 裁到墨迹外框（854×818）→ LANCZOS 缩到目标宽度 → 白底合成。图标不带 alpha、不留透明像素，避免 App Store Connect / AltStore 报图标格式问题。 - 显示名 ZEENO、小组件 ZEENO CarPlay - Bundle ID local.z…",
-          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.59/ZEENO-v2.1.59-unsigned.ipa",
-          "size": 15022862,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "2.1.57",
-          "buildVersion": "65",
-          "date": "2026-12-14T05:39:27Z",
-          "localizedDescription": "2.1.56 把 V299_V2 / ZEEHO 从 3/8 修到 7/8，最后一条是镜像表第 5 条 opt.。它是合法的零长度分区，官方脚本按空数据算 MD5（d41d8cd98f00b204e9800998ecf8427e），2.1.56 的 length > 0 守卫把它误判成“区间越界”。2.1.57 允许 length=0，19/19 恢复命中。 GEMINI_PACK_AE5i_1.…",
-          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.57/ZYNPJ-Jihe-v2.1.57-unsigned.ipa",
-          "size": 17493416,
-          "minOSVersion": "16.0"
-        },
-        {
-          "version": "2.1.56",
-          "buildVersion": "64",
-          "date": "2026-12-14T04:34:00Z",
-          "localizedDescription": "2.1.55 的 8 条 AE5 出包校验把 uImage 大端字段、镜像表长度偏移、文件总长常量 三处读错，导致合法的 ZEEHO 包被误判为 3/8。2.1.56 按官方 check_gemini_pack.py 的字节口径逐项修正，合法包恢复 8/8，坏包仍按原标准拦截。 - expectedFileSize = 128_094_208，expectedTotalField = 0x07A2…",
-          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.56/ZYNPJ-Jihe-v2.1.56-unsigned.ipa",
-          "size": 17492430,
-          "minOSVersion": "16.0"
-        },
-        {
           "version": "2.1.55",
           "buildVersion": "63",
           "date": "2026-12-14T03:59:02Z",
@@ -217,6 +190,60 @@
           "localizedDescription": "基线 = 2.1.36。本版只修两件事：导出日志闪退、融合地图加载不出来（含「改用高德」）。 17:23:49 那份 JiheDrive-2026-12-08-172349.ips 不是代码崩溃，是 watchdog 杀进程： termination: 0x8BADF00D  scene-update watchdog transgression exhausted real (wall cloc…",
           "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.37/ZYNPJ-Jihe-v2-unsigned.ipa",
           "size": 16811426,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.1.36",
+          "buildVersion": "43",
+          "date": "2026-12-08T09:14:56Z",
+          "localizedDescription": "基线 = 2.1.35（60 FPS 实验档），本版只动红果短剧这一条链路：不改投屏、不改帧率档位、不碰副屏 111。 仪表上的红果（应用市场）从某次重启后开始： - 一直「无法联网」； - 「正在获取登录二维码…」之后 8 ms 就报 二维码获取失败：无法连接服务器。； - 短信验证码同样失败，只留一句「验证码发送失败」； - 但设置页仍显示「核心运行中 · 端口 64242」。 1. 无法连接…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.36/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "size": 16809435,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.1.35",
+          "buildVersion": "42",
+          "date": "2026-12-08T08:00:01Z",
+          "localizedDescription": "以 2.1.30 验收基线 + 2.1.33 诊断/外观延后 + 2.1.34 接旧账 2.5 s 为基础，本版只动「投屏帧率」一个设置项。 - 「投屏帧率」恢复四档：60 FPS（实验·发热高） / 30 FPS（推荐·均衡）/ 25 FPS（稳·省电）/ 20 FPS（最省电）；默认仍是 30。 - 选中 60 会先弹确认框，写明采集、解码、重编码翻倍，2.1.22 在该档出过锁屏关 1092…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.35/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "size": 16796426,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.1.30",
+          "buildVersion": "37",
+          "date": "2026-12-08T02:39:53Z",
+          "localizedDescription": "- 未签名 IPA，需 TrollStore 或自签工具安装；bundle id local.zynpj.jihe，最低 iOS 16。 - 首次启动到「设置」填好车机 Wi-Fi（ZEEHO-fc55ed）的密码并保存为绑定网络。 - 已经连在车机 Wi-Fi 上时，仍可能弹一次「加入 ZEEHO-fc55ed」系统弹窗（2.1.31 已改为先宽限确认再决定弹，未实车验证）。 - 手动加入热点后…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.30/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "size": 16793761,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.1.15",
+          "buildVersion": "21",
+          "date": "2026-12-06T10:15:08Z",
+          "localizedDescription": "这次修掉的是「每次必须重启手机才能连上 CarPlay」的老毛病。 根因：上一次 CarPlay 会话结束后，iPhone 的 carplayd 会保留残留会话。新的 0x4301 请求发出去后，7000 控制连接永远不建立，只能重启手机清掉守护进程内存。 2.1.15 的处理 - 8 秒内没等到 7000 控制连接，自动向系统发送 0x4303 结束旧会话（仅在上一次确实建立过会话时发送） - …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.15/ZYNPJ-Jihe-2.1.15-unsigned.ipa",
+          "size": 16717000,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.1.8",
+          "buildVersion": "14",
+          "date": "2026-12-06T01:27:59Z",
+          "localizedDescription": "CarPlay 已恢复正常投屏。 这一版把 CarPlay 核心完整回退到 2.0.0 的可用路径，同时保留 2.1.x 的 UI、版本号、应用市场、BMS、红果等改动。 - 0x4301 回退到 2.0.0 的可用布局：group 0 地址 + group 1（SSID/密码/信道/IPv4）+ param 4 空 + param 5 509.11 - 传输端点回退到 transportType…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.8/ZYNPJ-Jihe-v2-unsigned.ipa",
+          "size": 16710232,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "2.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-05T09:23:16Z",
+          "localizedDescription": "首个把「阿龙四 Tab 外壳 + ZYNPG CarPlay 接收/极核仪表推流 + BMS + 红果 Go 核心」合进同一份主二进制的稳定版。 2026-12-05 在 iPhone + 极核 AE5i Pro 实车验证：1024×600 H.264 60 FPS 主屏 110 成功投到仪表。副屏 111 能完成连接与 showUI，但 HEVC 解码仍在完善，失败后会自动回退 110。 - 3…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.0.0/ZYNPJ-Jihe-2.0.0-unsigned.ipa",
+          "size": 16685879,
           "minOSVersion": "16.0"
         }
       ],
