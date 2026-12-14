@@ -22,15 +22,6 @@
       "screenshots": [],
       "versions": [
         {
-          "version": "2.1.58",
-          "buildVersion": "66",
-          "date": "2026-12-14T15:02:50Z",
-          "localizedDescription": "这一版不改功能，只换牌子：App 名、图标、仓库、软件源全部从 ZYNPJ 极核智行 切到 ZEENO。Bundle ID 仍是 local.zynpj.jihe，所以是原 App 的覆盖升级，不会变成新 App、不丢数据、旧版能直接升上来。 - Bundle ID：local.zynpj.jihe / local.zynpj.jihe.widget。改了等于新 App——装上去是两个图标、设置清…",
-          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.58/ZEENO-v2.1.58-unsigned.ipa",
-          "size": 15018304,
-          "minOSVersion": "16.0"
-        },
-        {
           "version": "2.1.57",
           "buildVersion": "65",
           "date": "2026-12-14T05:39:27Z",
