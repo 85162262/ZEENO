@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.51",
+          "buildVersion": "59",
+          "date": "2026-12-14T00:49:32Z",
+          "localizedDescription": ".bin 在 Chrome/文件里被系统灰选的问题，不再和选择器硬碰：压成 ZIP 选（官方同款通道），或者把包拷进 App 自己的 OTA 文件夹，从「本机固件库」直接选。 从 ZEEWHO-0.0.16.ipa（Flutter，Dart AOT）+ 同版本 Android APK 里读出的行为： - 只认 GEMINI 包头的 GEMINI_PACK.BIN，包头必须有 MD5SUM 校验区（…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.51/ZYNPJ-Jihe-v2.1.51-unsigned.ipa",
+          "size": 17290687,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.50",
           "buildVersion": "58",
           "date": "2026-12-13T18:11:42Z",
