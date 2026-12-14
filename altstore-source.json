@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.58",
+          "buildVersion": "66",
+          "date": "2026-12-14T15:02:50Z",
+          "localizedDescription": "这一版不改功能，只换牌子：App 名、图标、仓库、软件源全部从 ZYNPJ 极核智行 切到 ZEENO。Bundle ID 仍是 local.zynpj.jihe，所以是原 App 的覆盖升级，不会变成新 App、不丢数据、旧版能直接升上来。 - Bundle ID：local.zynpj.jihe / local.zynpj.jihe.widget。改了等于新 App——装上去是两个图标、设置清…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.58/ZEENO-v2.1.58-unsigned.ipa",
+          "size": 15018304,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.57",
           "buildVersion": "65",
           "date": "2026-12-14T05:39:27Z",
@@ -61,7 +70,7 @@
           "version": "2.1.53",
           "buildVersion": "61",
           "date": "2026-12-14T02:21:52Z",
-          "localizedDescription": "这次只解决一件事：Chrome / 文件 App 里那批 128 MB 的 GEMINI_PACK_.BIN 能进 App 了。三条路同时打通——文件选择器不再按单一 .bin 类型过滤、分享面板能把 ZEENO 列出来、文件夹可以整个授权后列出里面的 BIN；128 MB 复制全部挪到后台，不再卡住界面。 1. .bin 没有唯一 UTI 系统里同一个扩展名可能登记成 com.apple.mac…",
+          "localizedDescription": "这次只解决一件事：Chrome / 文件 App 里那批 128 MB 的 GEMINI_PACK_.BIN 能进 App 了。三条路同时打通——文件选择器不再按单一 .bin 类型过滤、分享面板能把 ZYNPJ 列出来、文件夹可以整个授权后列出里面的 BIN；128 MB 复制全部挪到后台，不再卡住界面。 1. .bin 没有唯一 UTI 系统里同一个扩展名可能登记成 com.apple.mac…",
           "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.53/ZYNPJ-Jihe-v2.1.53-unsigned.ipa",
           "size": 17454166,
           "minOSVersion": "16.0"
