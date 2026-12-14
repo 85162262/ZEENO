@@ -225,7 +225,10 @@ struct FirmwareAnalysis {
 }
 
 enum FirmwareAnalyzer {
-    private static let magicGemini = Data("Gemini_ISP_image".utf8)
+    /// 旧版单分区 ISP 镜像的魔数
+    private static let magicISP = Data("Gemini_ISP_image".utf8)
+    /// GEMINI_PACK.BIN 的包头魔数（ZEEWHO 0.0.16 的原文：文件头魔数不是 GEMINI）
+    private static let magicGeminiPack = Data("GEMINI".utf8)
     private static let markerMD5 = Data("MD5SUM".utf8)
 
     static func analyze(url: URL) throws -> FirmwareAnalysis {
@@ -241,6 +244,7 @@ enum FirmwareAnalyzer {
         result.md5 = md5Hex(data)
 
         let head = Array(data.prefix(1_048_576))
+        let startsWithGeminiPack = data.count >= 6 && Data(data.prefix(6)) == magicGeminiPack
 
         // 1) 容器类型
         if data.count >= 4, head[0] == 0x50, head[1] == 0x4B, head[2] == 0x03, head[3] == 0x04 {
@@ -249,7 +253,8 @@ enum FirmwareAnalyzer {
         } else if let text = String(data: data.prefix(2048), encoding: .utf8),
                   text.hasPrefix("S0") || text.hasPrefix("S1") || text.hasPrefix("S2") {
             result.kind = .sRecord
-        } else if findIndex(head, magicGemini) != nil
+        } else if startsWithGeminiPack
+                    || findIndex(head, magicISP) != nil
                     || fileName.uppercased().contains("ISP_UPDT") {
             result.kind = .gemini
         } else if findIndex(head, Data("T507".utf8)) != nil
@@ -300,14 +305,24 @@ enum FirmwareAnalyzer {
         }
 
         if result.kind == .gemini {
-            let magicOK = findIndex(head, magicGemini) != nil
-            findings.append(.init(title: "魔数", detail: magicOK ? "Gemini_ISP_image 命中" : "文件名为 ISP_UPDT 但魔数缺失，结构异常", ok: magicOK))
+            if startsWithGeminiPack {
+                findings.append(.init(title: "魔数", detail: "GEMINI 包头命中（GEMINI_PACK.BIN）", ok: true))
+            } else {
+                let magicOK = findIndex(head, magicISP) != nil
+                findings.append(.init(title: "魔数", detail: magicOK ? "Gemini_ISP_image 命中（旧版单分区镜像）" : "文件名为 ISP_UPDT 但魔数缺失，结构异常", ok: magicOK))
+            }
         }
 
         if let declared = result.md5Declared, let match = result.md5Matches {
-            findings.append(.init(title: "MD5SUM", detail: "包头 \(declared)", ok: match))
-            if !match {
-                findings.append(.init(title: "MD5 校验", detail: "实际 \(result.md5)，与包头不一致", ok: false))
+            if startsWithGeminiPack && !match {
+                // GEMINI_PACK.BIN 的包头 MD5SUM 是分区级校验表，不是整包 MD5，不能据此拒包。
+                result.md5Matches = nil
+                findings.append(.init(title: "MD5SUM", detail: "包头找到校验区（分区级）· 整包 MD5 \(result.md5)", ok: true))
+            } else {
+                findings.append(.init(title: "MD5SUM", detail: "包头 \(declared)", ok: match))
+                if !match {
+                    findings.append(.init(title: "MD5 校验", detail: "实际 \(result.md5)，与包头不一致", ok: false))
+                }
             }
         } else if result.kind == .gemini {
             findings.append(.init(title: "MD5SUM", detail: "包头未找到 MD5SUM 标记，车机将拒绝刷写", ok: false))

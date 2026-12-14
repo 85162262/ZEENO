@@ -16,6 +16,8 @@ struct JiheDriveApp: App {
             defaults.set(true, forKey: "didAdoptFastDisconnect219")
         }
         ResourceCache.bootstrap()
+        // 固件库目录必须在启动时建好，否则「文件」App 里看不到 App 的 OTA 文件夹。
+        FirmwareLibrary.shared.bootstrap()
         UNUserNotificationCenter.current().delegate = NotificationGate.shared
         // 之前开启过 BMS 的用户，冷启动直接开始连接保护板；不再依赖进入电池页手动点。
         BMSBootstrapper.startIfConfigured()
