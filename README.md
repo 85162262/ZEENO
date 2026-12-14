@@ -24,11 +24,11 @@ https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/altstore-sour
 
 | 项目 | 内容 |
 |---|---|
-| 当前版本 | **2.1.53 (build 61) · 稳定** |
-| 安装包 | [Releases · v2.1.53](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.53) |
-| IPA | `ZYNPJ-Jihe-v2.1.53-unsigned.ipa`（另有 `.tipa` 同包） |
-| 大小 | 17,454,166 字节 |
-| SHA-256 | `422742908F5DEC7C27C1D1929B136F29FF59215FDFCCB30122658D3F6B55B723` |
+| 当前版本 | **2.1.54 (build 62) · 稳定** |
+| 安装包 | [Releases · v2.1.54](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.54) |
+| IPA | `ZYNPJ-Jihe-v2.1.54-unsigned.ipa`（另有 `.tipa` 同包） |
+| 大小 | 17,445,511 字节 |
+| SHA-256 | `378E0B8E344403972045AB44A20579564210AA0214AE747F0B0D26DD08A981C4` |
 | 验收基线 | [v2.1.30](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
 | 上一稳定版 | [v2.1.15](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
@@ -78,7 +78,11 @@ IPA 为无签名包，需要 TrollStore、Sideloadly、AltStore 等工具自签�
 
 ## 更新日志
 
-### 2.1.53（build 61，2026-12-14，当前 Latest）
+### 2.1.54（build 62，2026-12-14，当前 Latest）
+
+找到 ZEEWHO 能开 Chrome 根目录 BIN 的真正原因：它的 iOS 端是 Flutter `file_picker_darwin`，用 `UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)` 的 import 模式，系统先把文件复制进 App 沙盒；我们之前一直用 `asCopy: false` 的 open-in-place，要向 Chrome 的 File Provider 申请安全作用域 URL，拿不到就灰选，换多少 UTI 都没用。本版改成同款 import 模式，并在 `ingestAsync` 中把 App 容器内的 import 副本直接 move，省掉第二次 128 MB 复制。构建 run `49199809194`，17,445,511 B，66 项校验全 PASS。
+
+### 2.1.53（build 61，2026-12-14）
 
 只修 `.BIN` 打不开：选择器用 `UTType.types(tag:tagClass:)` 枚举系统里 `bin/BIN/zip/ZIP/img/hex/pac/rom/fw` 登记过的全部 UTI（不再只认 `com.apple.macbinary-archive` 一种），并声明 `public.item` / `public.content` 与 `CFBundleTypeExtensions`，让分享面板能列出本 App；Key OTA 页新增「BIN 灰选时：按文件夹导入」，选 `AE5i_救砖包` 这类子文件夹后列出全部固件包；128 MB 复制从主线程改到后台（`FirmwareLibrary.ingestAsync` / `OTAImportInbox.receive`），导入有进度提示。构建 run `49195531851`，17,454,166 B，65 项校验全 PASS。
 
