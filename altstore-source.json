@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.59",
+          "buildVersion": "67",
+          "date": "2026-12-14T15:34:59Z",
+          "localizedDescription": "只换图标，代码与功能一处没动。 源图是 1024×1024 的黑白标识，处理方式：灰度算 alpha → 裁到墨迹外框（854×818）→ LANCZOS 缩到目标宽度 → 白底合成。图标不带 alpha、不留透明像素，避免 App Store Connect / AltStore 报图标格式问题。 - 显示名 ZEENO、小组件 ZEENO CarPlay - Bundle ID local.z…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v2.1.59/ZEENO-v2.1.59-unsigned.ipa",
+          "size": 15022862,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.57",
           "buildVersion": "65",
           "date": "2026-12-14T05:39:27Z",
