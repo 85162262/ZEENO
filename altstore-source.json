@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.56",
+          "buildVersion": "64",
+          "date": "2026-12-14T04:34:00Z",
+          "localizedDescription": "2.1.55 的 8 条 AE5 出包校验把 uImage 大端字段、镜像表长度偏移、文件总长常量 三处读错，导致合法的 ZEEHO 包被误判为 3/8。2.1.56 按官方 check_gemini_pack.py 的字节口径逐项修正，合法包恢复 8/8，坏包仍按原标准拦截。 - expectedFileSize = 128_094_208，expectedTotalField = 0x07A2…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.56/ZYNPJ-Jihe-v2.1.56-unsigned.ipa",
+          "size": 17492430,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.55",
           "buildVersion": "63",
           "date": "2026-12-14T03:59:02Z",
