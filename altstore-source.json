@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.55",
+          "buildVersion": "63",
+          "date": "2026-12-14T03:59:02Z",
+          "localizedDescription": "选择 BIN 固件时直接跑《AE5 固件出包交付标准》的 8 条硬门禁：任一条不通过，Key OTA 的「开始推送」和 P2P 的「启动文件服务器 / 通知车机」全部锁死。不是提示，是门禁。 上一版 2.1.54 解决了 ZEEWHO 能打开 Chrome 根目录 BIN、我们不能的问题（asCopy: true import 模式）。但「能选」不等于「能推」：V299 那种 48 inode /…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.55/ZYNPJ-Jihe-v2.1.55-unsigned.ipa",
+          "size": 17493263,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.54",
           "buildVersion": "62",
           "date": "2026-12-14T02:54:24Z",
