@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "2.1.57",
+          "buildVersion": "65",
+          "date": "2026-12-14T05:39:27Z",
+          "localizedDescription": "2.1.56 把 V299_V2 / ZEEHO 从 3/8 修到 7/8，最后一条是镜像表第 5 条 opt.。它是合法的零长度分区，官方脚本按空数据算 MD5（d41d8cd98f00b204e9800998ecf8427e），2.1.56 的 length > 0 守卫把它误判成“区间越界”。2.1.57 允许 length=0，19/19 恢复命中。 GEMINI_PACK_AE5i_1.…",
+          "downloadURL": "https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/download/v2.1.57/ZYNPJ-Jihe-v2.1.57-unsigned.ipa",
+          "size": 17493416,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "2.1.56",
           "buildVersion": "64",
           "date": "2026-12-14T04:34:00Z",
