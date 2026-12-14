@@ -1,18 +1,16 @@
-# ZEENO · 2.1.59（新名字 + 新图标）
+# ZEENO · 1.0
 
 极核（ZEEHO）AE5i Pro 车主的自用 iOS 客户端。外壳沿用阿龙 `along-zhuan-yong` 的四 Tab，第二页整体替换为 ZYNPG 的同机 CarPlay 接收与极核仪表推流，保留 BMS 电池页，并把红果 Go 核心静态链接进主二进制。
 
-2.1.x 这条线做了四件事：把「上车自动投屏」打通（蓝牙自动唤醒、快捷指令、打开即投屏），把投屏功耗和发热压下来（主屏 30 FPS + 极核重编码 30 FPS），用 2.1.27 – 2.1.30 把「上一次会话没收干净也能自己接回来」做完——**不重启手机、车机断电重开，直接连上并出画面**，最后用 2.1.33 – 2.1.35 把冷启动从 11–12 秒压到 **3.9 秒**，并把 60 FPS 作为实验档放回选项。
+功能面在 2.1.x 阶段已经跑通：上车自动投屏（蓝牙自动唤醒、快捷指令、打开即投屏）、功耗与发热压到主屏 30 FPS、上次会话没收干净也能不重启手机自己接回、冷启动 3.85 秒、60 FPS 作为实验档可选。
 
-> 非官方客户端。极核接口、CarPlay/iAP2 与投屏协议都可能随系统或车辆固件变更；本项目仅供个人自用，请勿商用或分发。
->
-> **2.1.30 是这条 CarPlay 恢复链路的验收基线。** 2.1.33 – 2.1.35 不改恢复时序本身：只加诊断、把外观命令延后到首帧、缩短接旧账等待、放出 60 FPS 实验档。60 FPS 档不是推荐值（原因见下面「已知问题」）。
+> 非官方客户端。极核接口、CarPlay/iAP2 与投屏协议都可能随系统或车辆固件变更；本项目仅供个人自用，请勿商用或分发。60 FPS 档不是推荐值（原因见「已知问题」）。
 
-## 2.1.58 换牌
+## 关于 1.0
 
-App 名、图标、仓库、软件源统一改成 **ZEENO**：桌面显示名与 `CFBundleName` 为 `ZEENO`，小组件为 `ZEENO CarPlay`，图标换成新 ZEE/WHO 标识，登录页头部接入 BrandMark 品牌图，仓库地址变为 `github.com/85162262/ZEENO`。
+版本号重新起头：仓库里之前的 **28 个 Release（`v2.0.0` – `v2.1.59`）连同标签已全部删除**，现在 Release 与软件源里只有这一个 **1.0**。代码就是 2.1.59 那一份，功能没有回退。
 
-**Bundle ID 仍然是 `local.zynpj.jihe`**，`zynpj.*` 的 UserDefaults key 与队列标签也按原样保留——换掉这些等于变成一个新 App：两个图标、设置清零、软件源断更。2.1.57 及以前 Release 里的 IPA 仍叫 `ZYNPJ-Jihe-...ipa`，那是服务器上的真实文件名，文案改掉会让旧版本下载 404。
+**Bundle ID 仍然是 `local.zynpj.jihe`**，`zynpj.*` 的 UserDefaults key 与队列标签也按原样保留——换掉这些等于变成一个新 App：两个图标、设置清零、软件源断更。所以从 2.1.x 升过来是覆盖安装，登录态、固件库、诊断设置都保留；但版本号从 2.1 降到 1.0，AltStore 会判为降级，直接覆盖会被拒，**先在手机上卸载旧版再装 1.0**（TrollStore 里直接 Install IPA 覆盖同一 Bundle ID 也行）。
 
 ## 订阅软件源（推荐，自动推送更新）
 
@@ -22,26 +20,25 @@ App 名、图标、仓库、软件源统一改成 **ZEENO**：桌面显示名与
 https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 ```
 
-- 源里只保留 **2.1.37 起**的正式版。2.1.35 / 2.1.36 的 Widget 扩展 `Info.plist` 缺 `CFBundleExecutable` 与 `CFBundlePackageType`，TrollStore 的 `ldid -s` 递归签名会在 `.appex` 上直接失败并报 **175（Failed to sign the app）**，这两个包已从源里剔除。
+- 源里现在只有 **1.0** 一条（`MIN_VERSION = 1.0.0`）。历史版本已随 Release 一并删除，不会再出现在源的版本列表里。
 - 源的图标、横幅在 `source/`，内容由 `scripts/build_altstore_source.py` 从 GitHub Release 自动生成；发版后 `.github/workflows/update-altstore-source.yml` 会自动提交更新，不需要手工改版本。
-- 如果你只想拿安装包，直接看下面的 Release 列表即可，两种方式装出来是同一个 IPA。
+- 只想要安装包的话，直接看下面的 Release 即可，两种方式装出来是同一个 IPA。
 
 ## 版本与下载
 
 | 项目 | 内容 |
 |---|---|
-| 当前版本 | **2.1.59 (build 67) · 稳定** |
-| 安装包 | [Releases · v2.1.57](https://github.com/85162262/ZEENO/releases/tag/v2.1.59) |
-| IPA | `ZEENO-v2.1.59-unsigned.ipa`（另有 `.tipa` 同包） |
-| 大小 | 15,022,862 字节 |
-| SHA-256 | `507B21553B3FA72A901B4ADC32D93CE5A02305F7EDEC946EB213E3173A73F07A` |
-| 验收基线 | [v2.1.30](https://github.com/85162262/ZEENO/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
-| 上一稳定版 | [v2.1.15](https://github.com/85162262/ZEENO/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
+| 当前版本 | **1.0（build 1）· 首个正式版** |
+| 安装包 | [Releases · v1.0](https://github.com/85162262/ZEENO/releases/tag/v1.0) |
+| IPA | `ZEENO-v1.0.0-unsigned.ipa`（另有 `.tipa` 同包） |
+| 大小 | 15,022,866 字节 |
+| SHA-256 | `EF784364874127F62DED7D2DAE880C50700E9FEE06980E2469447F1FC7F6E8C8` |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` |
 | 小组件 | `local.zynpj.jihe.widget`，iOS 16.2 起 |
-| 显示名 | `ZEENO` |
-| 实车验证 | 2026-12-08，iPhone + 极核 AE5i Pro：2.1.34 脏台账冷启动，蓝牙触发到首帧 **3.85 秒**（2.1.30 是 11–12 秒），1024×600 H.264 出画，锁屏 `-12903` 冻结帧 85 ms 恢复 |
+| 显示名 | `ZEENO`（小组件 `ZEENO CarPlay`） |
+| 图标 | ZE / NO 方块字标识，1024 白底黑标 |
+| 实车验证 | 2026-12-08，iPhone + 极核 AE5i Pro：脏台账冷启动，蓝牙触发到首帧 **3.85 秒**，1024×600 H.264 出画，锁屏 `-12903` 冻结帧 85 ms 恢复 |
 
 IPA 为无签名包，需要 TrollStore、Sideloadly、AltStore 等工具自签安装。免费证书通常 7 天有效。
 
