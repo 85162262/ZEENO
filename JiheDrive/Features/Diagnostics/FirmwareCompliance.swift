@@ -37,7 +37,10 @@ struct FirmwareComplianceResult {
 
 enum AE5FirmwareCompliance {
     // 与 check_gemini_pack.py 完全一致的常量
-    static let expectedSize = 0x07A28C00
+    // 注意：文件总长 128,094,208（0x07A29000），而 0x0D8 的总长字段是
+    // 总长减去包头 0x400 = 128,093,184（0x07A28C00）；两者不是同一个数。
+    static let expectedFileSize = 128_094_208
+    static let expectedTotalField = 0x07A28C00
     static let totalSizeFieldOffset = 0x0D8
     static let headerMD5Offset = 0x0EA
     static let scriptOffset = 0x07A11400
@@ -83,7 +86,7 @@ enum AE5FirmwareCompliance {
     static func isApplicable(data: Data, fileName: String) -> Bool {
         if data.count >= 6, Data(data.prefix(6)) == Data("GEMINI".utf8) { return true }
         let upper = fileName.uppercased()
-        return upper.contains("GEMINI_PACK") || data.count == expectedSize
+        return upper.contains("GEMINI_PACK") || data.count == expectedFileSize
     }
 
     static func validate(data: Data, fileName: String) -> FirmwareComplianceResult {
@@ -93,16 +96,16 @@ enum AE5FirmwareCompliance {
         // 1. 魔数 + 总长
         do {
             let magicOK = data.count >= 6 && Data(data.prefix(6)) == Data("GEMINI".utf8)
-            let sizeOK = data.count == expectedSize
+            let sizeOK = data.count == expectedFileSize
             let declared = u32(data, totalSizeFieldOffset) ?? 0
-            let fieldOK = declared == UInt32(expectedSize)
+            let fieldOK = declared == UInt32(expectedTotalField)
             let detail: String
             if magicOK && sizeOK && fieldOK {
                 detail = "GEMINI · \(data.count) B · 0x0D8=0x\(String(format: "%08X", declared))"
             } else {
                 var parts: [String] = []
                 if !magicOK { parts.append("文件头不是 GEMINI") }
-                if !sizeOK { parts.append("总长 \(data.count) B，要求 \(expectedSize) B") }
+                if !sizeOK { parts.append("总长 \(data.count) B，要求 \(expectedFileSize) B") }
                 if !fieldOK { parts.append("0x0D8=0x\(String(format: "%08X", declared))，要求 0x07A28C00") }
                 detail = parts.joined(separator: "；")
             }
@@ -134,13 +137,13 @@ enum AE5FirmwareCompliance {
             if data.count < scriptOffset + 64 {
                 rules.append(.init(id: 3, title: "脚本 dataCRC", detail: "脚本头越界", passed: false))
             } else {
-                let payloadSize = Int(u32(data, scriptOffset + 12) ?? 0)
+                let payloadSize = Int(u32be(data, scriptOffset + 12) ?? 0)
                 let payloadStart = scriptOffset + 64
                 let payloadEnd = payloadStart + payloadSize
                 if payloadSize <= 0 || payloadEnd > data.count {
                     rules.append(.init(id: 3, title: "脚本 dataCRC", detail: "载荷长度 \(payloadSize) 越界", passed: false))
                 } else {
-                    let expected = u32(data, scriptOffset + 24) ?? 0
+                    let expected = u32be(data, scriptOffset + 24) ?? 0
                     let actual = crc32([UInt8](data[payloadStart..<payloadEnd]))
                     let ok = expected == actual
                     rules.append(.init(id: 3, title: "脚本 dataCRC",
@@ -157,7 +160,7 @@ enum AE5FirmwareCompliance {
                 rules.append(.init(id: 4, title: "脚本 headerCRC", detail: "脚本头越界", passed: false))
             } else {
                 var header = [UInt8](data[scriptOffset..<(scriptOffset + 64)])
-                let expected = u32(header, 4) ?? 0
+                let expected = u32be(header, 4) ?? 0
                 header[4] = 0; header[5] = 0; header[6] = 0; header[7] = 0
                 let actual = crc32(header)
                 let ok = expected == actual
@@ -178,13 +181,13 @@ enum AE5FirmwareCompliance {
                     failures.append("#\(index + 1) 记录越界")
                     continue
                 }
-                let name = trimmedASCII(data, record, length: 32)
+                let name = trimmedASCII(data, record, length: 16)
                 guard let declared = asciiHex(data, record + 32, length: 32) else {
                     failures.append("#\(index + 1) MD5 字段非法")
                     continue
                 }
                 let offset = Int(u32(data, record + 68) ?? 0)
-                let length = Int(u32(data, record + 76) ?? 0)
+                let length = Int(u32(data, record + 72) ?? 0)
                 let start = 1024 + offset
                 guard start >= 0, length > 0, start + length <= data.count else {
                     failures.append("#\(index + 1) \(name) 区间越界")
@@ -206,7 +209,7 @@ enum AE5FirmwareCompliance {
 
         // 6. 分区块 MD5 出现在脚本载荷
         do {
-            let payloadSize = Int(u32(data, scriptOffset + 12) ?? 0)
+            let payloadSize = Int(u32be(data, scriptOffset + 12) ?? 0)
             let payloadStart = scriptOffset + 64
             let payloadEnd = payloadStart + payloadSize
             if payloadSize <= 0 || payloadEnd > data.count {
@@ -423,6 +426,15 @@ enum AE5FirmwareCompliance {
             | (UInt32(data[offset + 3]) << 24)
     }
 
+    /// uImage 头和部分表项是大端；与 `struct.unpack('>I')` 对齐。
+    private static func u32be(_ data: Data, _ offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= data.count else { return nil }
+        return (UInt32(data[offset]) << 24)
+            | (UInt32(data[offset + 1]) << 16)
+            | (UInt32(data[offset + 2]) << 8)
+            | UInt32(data[offset + 3])
+    }
+
     private static func u64(_ data: Data, _ offset: Int) -> UInt64? {
         guard offset >= 0, offset + 8 <= data.count else { return nil }
         var value: UInt64 = 0
@@ -443,6 +455,14 @@ enum AE5FirmwareCompliance {
             | (UInt32(bytes[offset + 1]) << 8)
             | (UInt32(bytes[offset + 2]) << 16)
             | (UInt32(bytes[offset + 3]) << 24)
+    }
+
+    private static func u32be(_ bytes: [UInt8], _ offset: Int) -> UInt32? {
+        guard offset >= 0, offset + 4 <= bytes.count else { return nil }
+        return (UInt32(bytes[offset]) << 24)
+            | (UInt32(bytes[offset + 1]) << 16)
+            | (UInt32(bytes[offset + 2]) << 8)
+            | UInt32(bytes[offset + 3])
     }
 
     private static func u64(_ bytes: [UInt8], _ offset: Int) -> UInt64? {
