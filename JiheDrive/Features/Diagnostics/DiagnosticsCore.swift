@@ -220,6 +220,8 @@ struct FirmwareAnalysis {
     var verdict: String = "未知"
     var canPush: Bool = false
     var isAudioBundle: Bool = false
+    /// AE5 GEMINI_PACK 的 8 条出包标准；非 AE5 包为 nil。
+    var compliance: FirmwareComplianceResult?
 
     var kindText: String { kind.rawValue }
 }
@@ -280,6 +282,12 @@ enum FirmwareAnalyzer {
 
         result.isAudioBundle = result.kind == .zip && zipLooksLikeAudio(result.zipEntries)
 
+        // AE5 出包交付标准：只对 GEMINI_PACK 套 8 条硬门禁。放在后台解析里跑，
+        // 选包界面不会因 128 MB 的 MD5/CRC 计算卡住。
+        if AE5FirmwareCompliance.isApplicable(data: data, fileName: fileName) {
+            result.compliance = AE5FirmwareCompliance.validate(data: data, fileName: fileName)
+        }
+
         // 4) 逐项结论
         var findings: [FirmwareAnalysis.Finding] = []
 
@@ -339,6 +347,9 @@ enum FirmwareAnalyzer {
         let blocking = findings.contains { !$0.ok && $0.title != "分区索引" }
         if blocking {
             result.verdict = "拒绝：结构或校验不通过"
+            result.canPush = false
+        } else if let compliance = result.compliance, !compliance.passed {
+            result.verdict = "拒绝：AE5 出包标准 \(compliance.passedCount)/8"
             result.canPush = false
         } else if result.md5Matches == false {
             result.verdict = "拒绝：MD5 不一致"

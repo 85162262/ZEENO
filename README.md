@@ -24,11 +24,11 @@ https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/altstore-sour
 
 | 项目 | 内容 |
 |---|---|
-| 当前版本 | **2.1.54 (build 62) · 稳定** |
-| 安装包 | [Releases · v2.1.54](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.54) |
-| IPA | `ZYNPJ-Jihe-v2.1.54-unsigned.ipa`（另有 `.tipa` 同包） |
-| 大小 | 17,445,511 字节 |
-| SHA-256 | `378E0B8E344403972045AB44A20579564210AA0214AE747F0B0D26DD08A981C4` |
+| 当前版本 | **2.1.55 (build 63) · 稳定** |
+| 安装包 | [Releases · v2.1.55](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.55) |
+| IPA | `ZYNPJ-Jihe-v2.1.55-unsigned.ipa`（另有 `.tipa` 同包） |
+| 大小 | 17,493,263 字节 |
+| SHA-256 | `AF08D09D2D794D8D5008D237AE497CFBA895268626A0DFED79ECB4A0BAE21CA7` |
 | 验收基线 | [v2.1.30](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
 | 上一稳定版 | [v2.1.15](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
@@ -78,7 +78,11 @@ IPA 为无签名包，需要 TrollStore、Sideloadly、AltStore 等工具自签�
 
 ## 更新日志
 
-### 2.1.54（build 62，2026-12-14，当前 Latest）
+### 2.1.55（build 63，2026-12-14，当前 Latest）
+
+选择 BIN 时直接执行《AE5 固件出包交付标准》8 条硬门禁：文件头/总长、包头 MD5、uImage 双 CRC、19 条镜像表、16 个分区块 MD5、spapp 超级块、spapp 24 条软链接。任一条不过，Key OTA 的「开始推送」与 P2P 的「启动文件服务器 / 通知车机」全部锁死。软链接统计不依赖 unsquashfs，内置 minilzo 2.10 原生扫描 inode 表（type 3/10）。真实样本：fixed / V299_V2 8/8 通过；V299 5/8、V299_FIX 6/8 被拦。构建 run `49206321056`，17,493,263 B，82 项校验全 PASS。
+
+### 2.1.54（build 62，2026-12-14）
 
 找到 ZEEWHO 能开 Chrome 根目录 BIN 的真正原因：它的 iOS 端是 Flutter `file_picker_darwin`，用 `UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)` 的 import 模式，系统先把文件复制进 App 沙盒；我们之前一直用 `asCopy: false` 的 open-in-place，要向 Chrome 的 File Provider 申请安全作用域 URL，拿不到就灰选，换多少 UTI 都没用。本版改成同款 import 模式，并在 `ingestAsync` 中把 App 容器内的 import 副本直接 move，省掉第二次 128 MB 复制。构建 run `49199809194`，17,445,511 B，66 项校验全 PASS。
 
@@ -476,3 +480,5 @@ project.yml                XcodeGen 工程定义
 ## 免责
 
 本项目是非官方自用客户端，与极核/ZEEHO 官方无关。车辆控制、投屏、BMS 读取均可能因车型、固件、iOS 版本不同而失效；使用前请确认车辆周围安全，不要在骑行中操作手机。所有账号、证书、Wi-Fi 密码与行驶数据仅保存在本机，除极核云服务、高德天气/充电站、红果内容与 WorkBuddy AI 网关等必要请求外不上传。
+
+

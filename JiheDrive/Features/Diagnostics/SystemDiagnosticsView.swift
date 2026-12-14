@@ -818,6 +818,15 @@ struct KeyOTAPushView: View {
         return String(format: "%.1f MB", Double(pickedSize) / 1_048_576)
     }
 
+    /// 8 条 AE5 出包标准任一不通过就锁死推送按钮；选中非 AE5 包时不受影响。
+    private var complianceLocked: Bool {
+        analysis?.compliance?.passed == false
+    }
+
+    private var pushDisabled: Bool {
+        pickedURL == nil || preparing || complianceLocked
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
@@ -1162,6 +1171,8 @@ struct KeyOTAPushView: View {
                 Button {
                     if engine.phase.isBusy {
                         engine.cancel()
+                    } else if complianceLocked {
+                        errorText = "AE5 出包标准未通过（\(analysis?.compliance?.passedCount ?? 0)/8），已禁止推送"
                     } else {
                         showConfirm = true
                     }
@@ -1181,8 +1192,8 @@ struct KeyOTAPushView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(!engine.phase.isBusy && (pickedURL == nil || preparing))
-                .opacity(!engine.phase.isBusy && (pickedURL == nil || preparing) ? 0.45 : 1)
+                .disabled(!engine.phase.isBusy && pushDisabled)
+                .opacity(!engine.phase.isBusy && pushDisabled ? 0.45 : 1)
             }
         }
         .padding(16)
@@ -1219,7 +1230,7 @@ struct KeyOTAPushView: View {
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(OTAPalette.tertiary)
                 Spacer(minLength: 6)
-                Text(analysis.canPush ? "可推送" : "需确认")
+                Text(analysis.canPush ? "可推送" : (analysis.compliance != nil ? "已锁定" : "需确认"))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(analysis.canPush ? OTAPalette.greenText : Color(hex: 0xE0A458))
             }
@@ -1238,6 +1249,61 @@ struct KeyOTAPushView: View {
                             .foregroundStyle(OTAPalette.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                }
+            }
+
+            if let compliance = analysis.compliance {
+                Rectangle()
+                    .fill(OTAPalette.stroke)
+                    .frame(height: 1)
+                    .padding(.vertical, 3)
+
+                HStack(spacing: 8) {
+                    Text("AE5 出包标准")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(OTAPalette.primary)
+                    Spacer(minLength: 4)
+                    Text(compliance.summary)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(compliance.passed ? OTAPalette.greenText : Color(hex: 0xE0716F))
+                }
+
+                ForEach(compliance.rules) { rule in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text("\(rule.id)")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(OTAPalette.tertiary)
+                            .frame(width: 14, alignment: .trailing)
+                        Image(systemName: rule.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(rule.passed ? OTAPalette.greenText : Color(hex: 0xE0716F))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rule.title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(OTAPalette.primary)
+                            Text(rule.detail)
+                                .font(.system(size: 10, design: .monospaced))
+                                .foregroundStyle(OTAPalette.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+
+                if !compliance.passed {
+                    HStack(alignment: .top, spacing: 7) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("8 条标准未全过，推送按钮已锁定。请回到出包工具重新生成，不要绕过门禁刷写。")
+                            .font(.system(size: 10))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Color(hex: 0xE0716F))
+                    .padding(9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color(hex: 0x2A1519))
+                    )
                 }
             }
 
@@ -1470,6 +1536,11 @@ struct KeyOTAPushView: View {
 
     private func startPush() {
         guard let url = pickedURL else { return }
+        if let compliance = analysis?.compliance, !compliance.passed {
+            errorText = "AE5 出包标准未通过（\(compliance.passedCount)/8）：\(compliance.failedTitles.joined(separator: "、"))；已阻止推送"
+            DiagnosticsLog.shared.append("ota", "门禁拦截：AE5 出包标准 \(compliance.summary)", tone: 3)
+            return
+        }
         let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else {
             errorText = "仪表地址不能为空"
@@ -2026,6 +2097,8 @@ struct P2PFirmwareView: View {
     @State private var pickedURL: URL?
     @State private var pickedName = ""
     @State private var pickedSize = 0
+    @State private var compliance: FirmwareComplianceResult?
+    @State private var checkingCompliance = false
     @State private var startError: String?
     @State private var picking = false
     @State private var notifyCommand = "10690"
@@ -2038,6 +2111,10 @@ struct P2PFirmwareView: View {
         "观察「仪表请求」列表：车机拉清单、拉包即代表链路通",
         "仪表 VerifyChecksum 后底层刷写，全程接通电源、勿断 Wi-Fi"
     ]
+
+    private var complianceLocked: Bool {
+        compliance?.passed == false
+    }
 
     var body: some View {
         List {
@@ -2078,6 +2155,39 @@ struct P2PFirmwareView: View {
                         Text("正在导入并写入本机固件库…")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.secondary)
+                    }
+                }
+                if checkingCompliance {
+                    HStack(spacing: 8) {
+                        ProgressView().scaleEffect(0.8)
+                        Text("正在校验 AE5 出包标准 8 条…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                if let compliance {
+                    DiagRow(icon: compliance.passed ? "checkmark.seal.fill" : "xmark.octagon.fill",
+                            title: "AE5 出包标准",
+                            detail: compliance.summary,
+                            tone: compliance.passed ? Theme.green : Theme.red)
+                    ForEach(compliance.rules) { rule in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(rule.id)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.secondary)
+                                .frame(width: 18, alignment: .trailing)
+                            Image(systemName: rule.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(rule.passed ? Theme.green : Theme.red)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rule.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(rule.detail)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                 }
                 if let startError {
@@ -2141,11 +2251,19 @@ struct P2PFirmwareView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.brand)
                     }
-                    .disabled(pickedURL == nil)
+                    .disabled(pickedURL == nil || checkingCompliance || complianceLocked)
                     if pickedURL == nil {
                         Text("先选固件包。")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.secondary)
+                    } else if checkingCompliance {
+                        Text("AE5 标准校验中，暂不允许启动文件服务器。")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.secondary)
+                    } else if complianceLocked {
+                        Text("AE5 出包标准未通过，已禁止对车机提供升级包。")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.red)
                     }
                 }
             } header: {
@@ -2195,7 +2313,7 @@ struct P2PFirmwareView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(hub.attached ? Theme.brand : Theme.secondary)
                 }
-                .disabled(!hub.attached)
+                .disabled(!hub.attached || checkingCompliance || complianceLocked)
                 if let notifyHint {
                     Text(notifyHint)
                         .font(.system(size: 13))
@@ -2297,6 +2415,7 @@ struct P2PFirmwareView: View {
                 pickedName = item.name
                 pickedSize = item.size
                 startError = nil
+                evaluateCompliance(item.url)
             } onClose: {
                 showLibrary = false
             }
@@ -2306,10 +2425,13 @@ struct P2PFirmwareView: View {
     private func importFile(_ url: URL) {
         startError = nil
         picking = true
+        compliance = nil
+        checkingCompliance = true
         pickedName = url.lastPathComponent
         FirmwareLibrary.shared.ingestAsync(url) { stored in
             picking = false
             guard let stored else {
+                checkingCompliance = false
                 startError = "读取失败：无法写入本机固件库"
                 DiagnosticsLog.shared.append("p2p", "读取失败：无法写入本机固件库", tone: 3)
                 return
@@ -2320,12 +2442,56 @@ struct P2PFirmwareView: View {
             pickedName = stored.lastPathComponent
             pickedSize = size
             startError = nil
+            evaluateCompliance(stored)
             DiagnosticsLog.shared.append("p2p", "已导入固件 \(stored.lastPathComponent)（\(size) 字节）", tone: 1)
+        }
+    }
+
+    private func evaluateCompliance(_ url: URL) {
+        compliance = nil
+        checkingCompliance = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                let result = AE5FirmwareCompliance.isApplicable(data: data, fileName: url.lastPathComponent)
+                    ? AE5FirmwareCompliance.validate(data: data, fileName: url.lastPathComponent)
+                    : nil
+                DispatchQueue.main.async {
+                    guard pickedURL == url else { return }
+                    compliance = result
+                    checkingCompliance = false
+                    if let result {
+                        let message = result.passed
+                            ? "AE5 出包标准 \(result.summary)"
+                            : "AE5 出包标准 \(result.summary)：\(result.failedTitles.joined(separator: "、"))"
+                        DiagnosticsLog.shared.append("p2p", message, tone: result.passed ? 1 : 3)
+                    } else {
+                        DiagnosticsLog.shared.append("p2p", "非 AE5 GEMINI_PACK，不套 8 条出包标准", tone: 2)
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard pickedURL == url else { return }
+                    checkingCompliance = false
+                    compliance = nil
+                    startError = "AE5 标准校验失败：\(error.localizedDescription)"
+                    DiagnosticsLog.shared.append("p2p", "AE5 标准校验失败：\(error.localizedDescription)", tone: 3)
+                }
+            }
         }
     }
 
     private func startServer() {
         guard let pickedURL else { return }
+        if checkingCompliance {
+            startError = "AE5 标准校验中，请稍候再启动文件服务器"
+            return
+        }
+        if let compliance, !compliance.passed {
+            startError = "AE5 出包标准未通过（\(compliance.passedCount)/8）：\(compliance.failedTitles.joined(separator: "、"))；已禁止启动文件服务器"
+            DiagnosticsLog.shared.append("p2p", "门禁拦截：AE5 出包标准 \(compliance.summary)", tone: 3)
+            return
+        }
         let port = UInt16(portText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 8080
         do {
             try server.start(fileURL: pickedURL, port: port)
@@ -2337,6 +2503,15 @@ struct P2PFirmwareView: View {
     }
 
     private func notifyCar() {
+        if checkingCompliance {
+            notifyHint = "AE5 标准校验中，暂不通知车机"
+            return
+        }
+        if let compliance, !compliance.passed {
+            notifyHint = "AE5 出包标准未通过（\(compliance.passedCount)/8），已阻止通知车机"
+            DiagnosticsLog.shared.append("p2p", "门禁拦截：AE5 出包标准 \(compliance.summary)", tone: 3)
+            return
+        }
         let trimmed = notifyCommand.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "0x", with: "")
             .replacingOccurrences(of: "0X", with: "")
