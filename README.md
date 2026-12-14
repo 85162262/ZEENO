@@ -1,4 +1,4 @@
-# ZEENO · 2.1.45（巡航设定显示修正）
+# ZEENO · 2.1.58（换牌：新名字 + 新图标）
 
 极核（ZEEHO）AE5i Pro 车主的自用 iOS 客户端。外壳沿用阿龙 `along-zhuan-yong` 的四 Tab，第二页整体替换为 ZYNPG 的同机 CarPlay 接收与极核仪表推流，保留 BMS 电池页，并把红果 Go 核心静态链接进主二进制。
 
@@ -7,6 +7,12 @@
 > 非官方客户端。极核接口、CarPlay/iAP2 与投屏协议都可能随系统或车辆固件变更；本项目仅供个人自用，请勿商用或分发。
 >
 > **2.1.30 是这条 CarPlay 恢复链路的验收基线。** 2.1.33 – 2.1.35 不改恢复时序本身：只加诊断、把外观命令延后到首帧、缩短接旧账等待、放出 60 FPS 实验档。60 FPS 档不是推荐值（原因见下面「已知问题」）。
+
+## 2.1.58 换牌
+
+App 名、图标、仓库、软件源统一改成 **ZEENO**：桌面显示名与 `CFBundleName` 为 `ZEENO`，小组件为 `ZEENO CarPlay`，图标换成新 ZEE/WHO 标识，登录页头部接入 BrandMark 品牌图，仓库地址变为 `github.com/85162262/ZEENO`。
+
+**Bundle ID 仍然是 `local.zynpj.jihe`**，`zynpj.*` 的 UserDefaults key 与队列标签也按原样保留——换掉这些等于变成一个新 App：两个图标、设置清零、软件源断更。2.1.57 及以前 Release 里的 IPA 仍叫 `ZYNPJ-Jihe-...ipa`，那是服务器上的真实文件名，文案改掉会让旧版本下载 404。
 
 ## 订阅软件源（推荐，自动推送更新）
 
@@ -24,11 +30,11 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 | 项目 | 内容 |
 |---|---|
-| 当前版本 | **2.1.57 (build 65) · 稳定** |
-| 安装包 | [Releases · v2.1.57](https://github.com/85162262/ZEENO/releases/tag/v2.1.57) |
-| IPA | `ZEENO-v2.1.57-unsigned.ipa`（另有 `.tipa` 同包） |
-| 大小 | 17,493,416 字节 |
-| SHA-256 | `63EB5BB4D49EB48841C334C549719C947338CD044005A7D6DC7E480E968E0E3C` |
+| 当前版本 | **2.1.58 (build 66) · 稳定** |
+| 安装包 | [Releases · v2.1.57](https://github.com/85162262/ZEENO/releases/tag/v2.1.58) |
+| IPA | `ZEENO-v2.1.58-unsigned.ipa`（另有 `.tipa` 同包） |
+| 大小 | 15,018,304 字节 |
+| SHA-256 | `223129F5141086DFF74054247FACE4D2A7608F1BD9E2B5173ADD797E26774FDD` |
 | 验收基线 | [v2.1.30](https://github.com/85162262/ZEENO/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
 | 上一稳定版 | [v2.1.15](https://github.com/85162262/ZEENO/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
