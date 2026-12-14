@@ -35,7 +35,7 @@ TINT = "#0A84FF"
 # 2.1.35 / 2.1.36 的 Widget 扩展 Info.plist 缺 CFBundleExecutable 与
 # CFBundlePackageType，TrollStore 走 ldid -s 递归签名会在 .appex 上失败（报 175），
 # 这两个包不要再出现在源里。2.1.37 起已修好。
-MIN_VERSION = (2, 1, 37)
+MIN_VERSION = (1, 0, 0)
 
 _BUILD_CACHE: dict[str, str] = {}
 
