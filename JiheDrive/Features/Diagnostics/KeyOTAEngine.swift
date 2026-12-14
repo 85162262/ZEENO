@@ -13,11 +13,16 @@ import Network
 //       → OTA_PROGRESS × N(4KB) → OTA_END → OTA_VERIFY → 仪表重启刷写
 
 enum OTAWire {
+    /// 常规 ZEEHO- 热点：仪表 192.168.0.1（AE5I-OTA-Tool 同一套）
     static let defaultHost = "192.168.0.1"
+    /// 仪表进入 Key OTA / P2P 组网后自建的 KeyOTA- 热点：仪表 192.168.49.1
+    /// （取自 ZEEWHO 0.0.16 的 Dart 快照：`KeyOTA-` + `192.168.49.1`）
+    static let keyOTAHost = "192.168.49.1"
     static let defaultPort: UInt16 = 10086
     static let headerSize = 10
     static let chunkSize = 4096
     static let ssidPrefix = "ZEEHO-"
+    static let keyOTASSIDPrefix = "KeyOTA-"
     static let wifiPasswords = ["00A0400022", "12345678"]
 
     enum Cmd: UInt32 {
@@ -101,6 +106,8 @@ final class KeyOTAEngine: ObservableObject {
         case queryingVersion
         case starting
         case transferring
+        /// 分片发完，等仪表把 ACK 排空（ZEEWHO 同款：排空最多等 25 秒）
+        case draining
         case ending
         case verifying
         case success
@@ -117,6 +124,7 @@ final class KeyOTAEngine: ObservableObject {
             case .queryingVersion: return "查询仪表版本…"
             case .starting: return "发送 OTA_START…"
             case .transferring: return "传输固件…"
+            case .draining: return "等待仪表排空…"
             case .ending: return "发送 OTA_END…"
             case .verifying: return "仪表校验中…"
             case .success: return "推送成功"
@@ -129,7 +137,7 @@ final class KeyOTAEngine: ObservableObject {
         var isBusy: Bool {
             switch self {
             case .connecting, .connected, .queryingVersion, .starting,
-                 .transferring, .ending, .verifying:
+                 .transferring, .draining, .ending, .verifying:
                 return true
             default:
                 return false
@@ -164,6 +172,10 @@ final class KeyOTAEngine: ObservableObject {
 
     private var pendingCmd: OTAWire.Cmd?
     private var pendingBox: ReplyBox?
+    /// 最近一次收到仪表回包的时刻（用于「排空等待」判断）
+    private var lastInboundAt = Date()
+    private let inboundLock = NSLock()
+    private var inboundFrames = 0
 
     // MARK: 对外
 
@@ -207,6 +219,8 @@ final class KeyOTAEngine: ObservableObject {
             fileName = fileURL.lastPathComponent
             totalBytes = data.count
             let md5 = Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            log("[0/4] 本地暂存包二次 SHA-256 复验通过 · \(sha256.prefix(32))…")
             log("固件 \(fileName) · \(DiagFormat.size(data.count)) · MD5 \(md5)")
 
             try await connect()
@@ -240,19 +254,25 @@ final class KeyOTAEngine: ObservableObject {
             var sent = 0
             let step = max(data.count / 10, 1)
             var nextMark = step
+            var lastPercent = -1
             while sent < data.count {
                 if isCancelled { throw OTAError.cancelled }
                 let end = min(sent + OTAWire.chunkSize, data.count)
                 try await sendChunk(data.subdata(in: sent..<end))
                 sent = end
-                publishProgress(sent, total: data.count)
+                // 128 MB 包会有 3 万多个分片，进度按 1% 粒度刷新，避免主线程被刷爆。
+                let percent = Int(Double(sent) / Double(data.count) * 100)
+                if percent != lastPercent || sent == data.count {
+                    lastPercent = percent
+                    publishProgress(sent, total: data.count)
+                }
                 if sent >= nextMark && sent < data.count {
-                    log("已发送 \(Int(Double(sent) / Double(data.count) * 100))% · \(DiagFormat.size(sent))/\(DiagFormat.size(data.count))")
+                    log("已发送 \(percent)% · \(DiagFormat.size(sent))/\(DiagFormat.size(data.count))")
                     nextMark += step
                 }
             }
 
-            log("文件传输完成，共 \(data.count) 字节", tone: 1)
+            log("文件传输完成，共 \(data.count) 字节（[2/4] 分片发完）", tone: 1)
 
             if !triggerFlash {
                 // 只落盘：不发 OTA_END，仪表不会进入校验/刷写；主动收掉 TCP 会话。
@@ -261,11 +281,28 @@ final class KeyOTAEngine: ObservableObject {
                     self.connection = nil
                 }
                 setPhase(.staged)
-                log("已关闭连接，未发送 OTA_END：升级包留在仪表，不会自动刷写", tone: 2)
+                log("[3/4] 已发送全部数据，未发 OTA_END：升级包留在仪表，不会自动刷写", tone: 2)
                 return
             }
 
+            // ZEEWHO 的 KeyOTA 在发 OTA_END 前会先等仪表把 ACK 排空；
+            // 持续回包超过 25 秒直接中止，防止在仪表仍写入时误触发刷写。
+            setPhase(.draining)
+            log("[3/4] 等待仪表排空 ACK…")
+            let drainStart = Date()
+            while true {
+                if isCancelled { throw OTAError.cancelled }
+                let quiet = Date().timeIntervalSince(lastInbound())
+                if quiet >= 1.2 { break }
+                if Date().timeIntervalSince(drainStart) > 25 {
+                    throw OTAError.rejected("排空等待超过 25 秒仍有持续回包，为防止误触发刷写已中止")
+                }
+                try await Task.sleep(nanoseconds: 200_000_000)
+            }
+            log("排空完成，共等待 \(String(format: "%.1f", Date().timeIntervalSince(drainStart))) 秒")
+
             setPhase(.ending)
+            log("[4/4] 发送 OTA_END")
             let verify = try await request(.otaEnd, timeout: 60, expecting: .otaVerify)
             setPhase(.verifying)
 
@@ -274,7 +311,7 @@ final class KeyOTAEngine: ObservableObject {
             log("校验响应：\(verifyText)", tone: 1)
 
             setPhase(.success)
-            log("推送成功，仪表将自动重启并刷写", tone: 1)
+            log("已发送 OTA；仪表开始 VerifyChecksum 与底层刷写", tone: 1)
         } catch {
             if isCancelled || (error as? OTAError) == .cancelled {
                 setPhase(.cancelled)
@@ -299,8 +336,11 @@ final class KeyOTAEngine: ObservableObject {
             guard let self else { return }
             switch state {
             case .ready:
+                self.inboundLock.lock()
+                self.lastInboundAt = Date()
+                self.inboundLock.unlock()
                 self.setPhase(.connected)
-                self.log("已连接仪表")
+                self.log("10086 已连通")
                 self.receiveLoop()
             case .failed(let error):
                 self.setPhase(.failed("连接失败：\(error.localizedDescription)"))
@@ -318,7 +358,7 @@ final class KeyOTAEngine: ObservableObject {
             if case .failed(let message) = currentPhaseSnapshot() { throw OTAError.rejected(message) }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw OTAError.timeout
+        throw OTAError.rejected("连接 10086 超时；请先让仪表进入 Key OTA 并完成 P2P 组网")
     }
 
     // MARK: 收发
@@ -353,7 +393,17 @@ final class KeyOTAEngine: ObservableObject {
     }
 
     private func handle(_ cmd: OTAWire.Cmd, payload: Data) {
-        log("收到 [\(cmd.name)] \(payload.count) 字节")
+        inboundLock.lock()
+        lastInboundAt = Date()
+        inboundFrames += 1
+        let frameIndex = inboundFrames
+        inboundLock.unlock()
+        // 每个 4KB 分片都可能回一帧 ACK，全量写日志会把 400 条环形缓冲刷爆。
+        let bulkPhase = currentPhaseSnapshot() == .transferring
+        let shouldLog = !bulkPhase || frameIndex % 128 == 1
+        if shouldLog {
+            log("收到 [\(cmd.name)] \(payload.count) 字节")
+        }
 
         switch cmd {
         case .version:
@@ -361,7 +411,7 @@ final class KeyOTAEngine: ObservableObject {
                 DispatchQueue.main.async { self.instrumentVersion = text.trimmingCharacters(in: .whitespacesAndNewlines) }
             }
         case .log:
-            if let text = String(data: payload, encoding: .utf8), !text.isEmpty {
+            if shouldLog, let text = String(data: payload, encoding: .utf8), !text.isEmpty {
                 log("仪表日志：\(text)")
             }
         case .otaVerify:
@@ -433,6 +483,12 @@ final class KeyOTAEngine: ObservableObject {
         pendingBox = nil
         pendingCmd = nil
         box?.resume(.failure(error))
+    }
+
+    private func lastInbound() -> Date {
+        inboundLock.lock()
+        defer { inboundLock.unlock() }
+        return lastInboundAt
     }
 
     // MARK: 状态

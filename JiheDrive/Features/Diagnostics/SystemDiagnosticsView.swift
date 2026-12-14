@@ -743,12 +743,18 @@ struct KeyOTAPushView: View {
     @StateObject private var engine = KeyOTAEngine()
     @ObservedObject private var log = DiagnosticsLog.shared
     @ObservedObject private var inbox = OTAImportInbox.shared
+    @ObservedObject private var library = FirmwareLibrary.shared
 
     @State private var showPicker = false
+    @State private var showLibrary = false
+    @State private var showDownload = false
+    @State private var downloadLink = ""
+    @State private var downloading = false
     @State private var pickedURL: URL?
     @State private var pickedName = ""
     @State private var pickedSize = 0
     @State private var analysis: FirmwareAnalysis?
+    @State private var preparing = false
     @State private var errorText: String?
     @State private var host = OTAWire.defaultHost
     @State private var triggerFlash = true
@@ -759,6 +765,7 @@ struct KeyOTAPushView: View {
     @State private var copiedLog = false
 
     private var cardTitle: String {
+        if preparing { return "正在解压 / 校验固件包…" }
         switch engine.phase {
         case .idle:
             return pickedURL == nil ? "等待选择升级包" : "已选择 \(pickedName)"
@@ -789,6 +796,7 @@ struct KeyOTAPushView: View {
             VStack(spacing: 14) {
                 progressCard
                 controlCard
+                if let analysis { packageCard(analysis) }
                 logCard
                 if let errorText {
                     Text(errorText)
@@ -820,6 +828,29 @@ struct KeyOTAPushView: View {
                 onCancel: { showPicker = false }
             )
             .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showLibrary) {
+            FirmwareLibraryView(
+                onPick: { item in
+                    showLibrary = false
+                    preparePickedURL(item.url, displayName: item.name)
+                },
+                onClose: { showLibrary = false }
+            )
+        }
+        .alert("从链接下载固件", isPresented: $showDownload) {
+            TextField("https://…/GEMINI_PACK.BIN", text: $downloadLink)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("取消", role: .cancel) {}
+            Button {
+                downloadFirmware()
+            } label: {
+                Text(downloading ? "下载中…" : "下载")
+            }
+            .disabled(downloading)
+        } message: {
+            Text("下载到本机固件库，完成后自动选中；适合把 BIN 放在网盘/直链的场景。")
         }
         .alert("推送升级包到仪表？", isPresented: $showConfirm) {
             Button("取消", role: .cancel) {}
@@ -900,8 +931,56 @@ struct KeyOTAPushView: View {
                 )
             }
             .buttonStyle(.plain)
-            .disabled(engine.phase.isBusy)
-            .opacity(engine.phase.isBusy ? 0.5 : 1)
+            .disabled(engine.phase.isBusy || preparing)
+            .opacity(engine.phase.isBusy || preparing ? 0.5 : 1)
+
+            HStack(spacing: 10) {
+                Button {
+                    library.refresh()
+                    showLibrary = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "internaldrive")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("本机固件库（\(library.items.count)）")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(OTAPalette.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(OTAPalette.field)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(engine.phase.isBusy)
+
+                Button {
+                    showDownload = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(downloading ? "下载中" : "从链接下载")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(OTAPalette.primary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(OTAPalette.field)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(engine.phase.isBusy || downloading)
+            }
+
+            Text("Chrome 里 .BIN 被灰选？压成 ZIP 再选（App 自动解出 GEMINI_PACK.BIN，ZEEWHO 同款通道）；或把包拷进「文件 → 我的 iPhone → ZYNPJ 极核智行 → OTA」，直接从固件库选。")
+                .font(.system(size: 11))
+                .foregroundStyle(OTAPalette.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if !pickedName.isEmpty {
                 HStack(spacing: 6) {
@@ -942,6 +1021,12 @@ struct KeyOTAPushView: View {
                     Text(probeText)
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(probeOK ? OTAPalette.greenText : Color(hex: 0xE0A458))
+                }
+
+                HStack(spacing: 8) {
+                    hostPreset("ZEEHO 192.168.0.1", value: OTAWire.defaultHost)
+                    hostPreset("KeyOTA 192.168.49.1", value: OTAWire.keyOTAHost)
+                    Spacer(minLength: 0)
                 }
             }
 
@@ -1016,11 +1101,72 @@ struct KeyOTAPushView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(!engine.phase.isBusy && pickedURL == nil)
-                .opacity(!engine.phase.isBusy && pickedURL == nil ? 0.45 : 1)
+                .disabled(!engine.phase.isBusy && (pickedURL == nil || preparing))
+                .opacity(!engine.phase.isBusy && (pickedURL == nil || preparing) ? 0.45 : 1)
             }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private func hostPreset(_ title: String, value: String) -> some View {
+        Button {
+            host = value
+            probeText = nil
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(host == value ? OTAPalette.greenText : OTAPalette.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(host == value ? OTAPalette.greenFill : OTAPalette.track)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(engine.phase.isBusy)
+    }
+
+    private func packageCard(_ analysis: FirmwareAnalysis) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Text("固件包结构")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(OTAPalette.primary)
+                Text(analysis.kindText)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(OTAPalette.tertiary)
+                Spacer(minLength: 6)
+                Text(analysis.canPush ? "可推送" : "需确认")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(analysis.canPush ? OTAPalette.greenText : Color(hex: 0xE0A458))
+            }
+
+            ForEach(Array(analysis.findings.prefix(5))) { finding in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: finding.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(finding.ok ? OTAPalette.greenText : Color(hex: 0xE0A458))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(finding.title)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(OTAPalette.primary)
+                        Text(finding.detail)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(OTAPalette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            Text("整包 MD5 \(String(analysis.md5.prefix(16)))… · SHA-256 \(String(analysis.sha256.prefix(16)))…")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(OTAPalette.tertiary)
+                .textSelection(.enabled)
+        }
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(cardBackground)
     }
@@ -1125,42 +1271,101 @@ struct KeyOTAPushView: View {
     private func consumeInbox() {
         guard let url = inbox.pendingURL else { return }
         _ = inbox.consume()
-        preparePickedURL(url, copiedName: url.lastPathComponent)
+        if let stored = FirmwareLibrary.shared.ingest(url) {
+            preparePickedURL(stored, displayName: stored.lastPathComponent)
+        } else {
+            preparePickedURL(url, displayName: url.lastPathComponent)
+        }
     }
 
     private func importFile(_ url: URL) {
         let secured = url.startAccessingSecurityScopedResource()
         defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        do {
-            // 安全作用域在 defer 里释放，之后引擎读不到原地址，先复制进沙盒。
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("ota-\(UUID().uuidString)-\(url.lastPathComponent)")
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.copyItem(at: url, to: dest)
-            preparePickedURL(dest, copiedName: url.lastPathComponent)
-        } catch {
-            errorText = "读取失败：\(error.localizedDescription)"
-            DiagnosticsLog.shared.append("ota", "读取失败：\(error.localizedDescription)", tone: 3)
+        // 先存进本机固件库：下次不用再碰系统选择器（Chrome 里的 .BIN 会被灰选）。
+        guard let stored = FirmwareLibrary.shared.ingest(url) else {
+            errorText = "读取失败：无法写入本机固件库"
+            return
+        }
+        preparePickedURL(stored, displayName: stored.lastPathComponent)
+    }
+
+    private func downloadFirmware() {
+        guard !downloadLink.isEmpty else { return }
+        downloading = true
+        FirmwareLibrary.shared.download(from: downloadLink) { result in
+            downloading = false
+            switch result {
+            case .success(let item):
+                errorText = nil
+                preparePickedURL(item.url, displayName: item.name)
+            case .failure(let error):
+                errorText = "下载失败：\(error.localizedDescription)"
+                DiagnosticsLog.shared.append("ota", "下载失败：\(error.localizedDescription)", tone: 3)
+            }
         }
     }
 
-    private func preparePickedURL(_ url: URL, copiedName: String) {
-        do {
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            guard !data.isEmpty else {
-                errorText = "固件包是空的"
-                return
+    private func preparePickedURL(_ url: URL, displayName: String) {
+        preparing = true
+        errorText = nil
+        // 128 MB 的包要算 MD5/SHA-256，ZIP 还要解压，全部放到后台，避免卡死主线程。
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                guard !data.isEmpty else {
+                    DispatchQueue.main.async {
+                        self.preparing = false
+                        self.errorText = "固件包是空的"
+                    }
+                    return
+                }
+
+                var effectiveData = data
+                var effectiveURL = url
+                var effectiveName = displayName
+
+                // ZIP 通道：ZEEWHO 同样接受「含 GEMINI_PACK.BIN 的 ZIP」。
+                // 这条路绕开了 .BIN 在 Files/Chrome 里被系统灰选的问题（.zip 永远可选）。
+                if MiniZip.isZip(data) {
+                    let names = MiniZip.entries(data)?.map { $0.name } ?? []
+                    if let bin = MiniZip.geminiPackage(in: data) {
+                        let temp = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("GEMINI_PACK.BIN")
+                        try? FileManager.default.removeItem(at: temp)
+                        try bin.write(to: temp, options: .atomic)
+                        effectiveData = bin
+                        effectiveURL = temp
+                        effectiveName = "GEMINI_PACK.BIN（来自 \(displayName)）"
+                        DiagnosticsLog.shared.append("ota", "ZIP 通道：已从 \(displayName) 解出 GEMINI_PACK.BIN · \(DiagFormat.size(bin.count))", tone: 1)
+                    } else if names.contains(where: { $0.uppercased().contains("GEMINI_PACK.BIN") }) {
+                        DispatchQueue.main.async {
+                            self.preparing = false
+                            self.errorText = "ZIP 里找到了 GEMINI_PACK.BIN，但解压失败（可能是 ZIP64 或加密包）"
+                        }
+                        DiagnosticsLog.shared.append("ota", "ZIP 解压失败：\(displayName)", tone: 3)
+                        return
+                    } else {
+                        DiagnosticsLog.shared.append("ota", "ZIP 里没有 GEMINI_PACK.BIN，按音频/资源包继续检查", tone: 2)
+                    }
+                }
+
+                let result = FirmwareAnalyzer.analyze(data: effectiveData, fileName: effectiveName)
+                DispatchQueue.main.async {
+                    self.preparing = false
+                    self.analysis = result
+                    self.pickedName = effectiveName
+                    self.pickedSize = effectiveData.count
+                    self.pickedURL = effectiveURL
+                    self.errorText = result.canPush ? nil : result.verdict
+                    self.engine.reset()
+                    DiagnosticsLog.shared.append("ota", "载入 \(effectiveName) · \(result.verdict)")
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.preparing = false
+                    self.errorText = "读取失败：\(error.localizedDescription)"
+                }
             }
-            let result = FirmwareAnalyzer.analyze(data: data, fileName: copiedName)
-            analysis = result
-            pickedName = copiedName
-            pickedSize = data.count
-            pickedURL = url
-            errorText = nil
-            engine.reset()
-            DiagnosticsLog.shared.append("ota", "载入 \(copiedName) · \(result.verdict)")
-        } catch {
-            errorText = "读取失败：\(error.localizedDescription)"
         }
     }
 
@@ -1269,6 +1474,106 @@ struct OTAFilePicker: UIViewControllerRepresentable {
         }
     }
 }
+// MARK: - 本机固件库（不经过系统选择器，永远不会灰选）
+struct FirmwareLibraryView: View {
+    let onPick: (FirmwareLibrary.Item) -> Void
+    let onClose: () -> Void
+
+    @ObservedObject private var library = FirmwareLibrary.shared
+
+    private var dateFormatter: DateFormatter {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if library.items.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "tray")
+                            .font(.system(size: 30, weight: .regular))
+                            .foregroundStyle(OTAPalette.secondary)
+                        Text("固件库是空的")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(OTAPalette.primary)
+                        Text("把 GEMINI_PACK.BIN / .zip 拷进\n「文件 → 我的 iPhone → ZYNPJ 极核智行 → OTA」，\n回来点右上角刷新即可。")
+                            .font(.system(size: 12))
+                            .foregroundStyle(OTAPalette.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        Section {
+                            ForEach(library.items) { item in
+                                Button {
+                                    onPick(item)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: item.name.lowercased().hasSuffix(".zip") ? "doc.zipper" : "memorychip")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(OTAPalette.greenText)
+                                            .frame(width: 26)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(item.name)
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(OTAPalette.primary)
+                                                .lineLimit(1)
+                                            Text("\(item.sizeText) · \(dateFormatter.string(from: item.date))")
+                                                .font(.system(size: 10, design: .monospaced))
+                                                .foregroundStyle(OTAPalette.tertiary)
+                                        }
+                                        Spacer(minLength: 4)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(OTAPalette.tertiary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .listRowBackground(OTAPalette.card)
+                                .swipeActions {
+                                    Button("删除", role: .destructive) {
+                                        library.delete(item)
+                                    }
+                                }
+                            }
+                        } footer: {
+                            Text("路径：文件 App → 我的 iPhone → ZYNPJ 极核智行 → OTA。放进来的 .BIN 不会经过系统文件选择器，所以不存在灰选。")
+                                .font(.system(size: 10))
+                                .foregroundStyle(OTAPalette.tertiary)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(OTAPalette.background.ignoresSafeArea())
+            .navigationTitle("本机固件库")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(OTAPalette.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("关闭", action: onClose)
+                        .foregroundStyle(OTAPalette.secondary)
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        library.refresh()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .foregroundStyle(OTAPalette.greenText)
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .onAppear { library.refresh() }
+    }
+}
+
 // MARK: - 3. 镜像通道调试
 
 struct MirrorChannelDebugView: View {
