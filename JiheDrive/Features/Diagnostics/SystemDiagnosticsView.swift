@@ -771,6 +771,9 @@ struct KeyOTAPushView: View {
 
     @State private var showPicker = false
     @State private var showLibrary = false
+    @State private var showFolderPicker = false
+    @State private var showFolderList = false
+    @State private var folderFiles: [URL] = []
     @State private var showDownload = false
     @State private var downloadLink = ""
     @State private var downloading = false
@@ -860,6 +863,39 @@ struct KeyOTAPushView: View {
                     preparePickedURL(item.url, displayName: item.name)
                 },
                 onClose: { showLibrary = false }
+            )
+        }
+        .sheet(isPresented: $showFolderPicker) {
+            FirmwareFolderPicker(
+                onPick: { files in
+                    showFolderPicker = false
+                    if files.count == 1 {
+                        importFile(files[0])
+                    } else if files.isEmpty {
+                        FirmwareFolderAccess.shared.release()
+                        errorText = "这个文件夹里没有 BIN / ZIP / IMG 固件包"
+                    } else {
+                        folderFiles = files
+                        showFolderList = true
+                    }
+                },
+                onCancel: {
+                    showFolderPicker = false
+                    FirmwareFolderAccess.shared.release()
+                }
+            )
+        }
+        .sheet(isPresented: $showFolderList) {
+            FolderFirmwareListSheet(
+                files: folderFiles,
+                onPick: { url in
+                    showFolderList = false
+                    importFile(url)
+                },
+                onCancel: {
+                    showFolderList = false
+                    FirmwareFolderAccess.shared.release()
+                }
             )
         }
         .alert("从链接下载固件", isPresented: $showDownload) {
@@ -1000,6 +1036,26 @@ struct KeyOTAPushView: View {
                 .buttonStyle(.plain)
                 .disabled(engine.phase.isBusy || downloading)
             }
+
+            Button {
+                showFolderPicker = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("BIN 灰选时：按文件夹导入")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(OTAPalette.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(OTAPalette.field)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(engine.phase.isBusy || preparing)
 
             Text("Chrome 里 .BIN 被灰选？压成 ZIP 再选（App 自动解出 GEMINI_PACK.BIN，ZEEWHO 同款通道）；或把包拷进「文件 → 我的 iPhone → ZYNPJ 极核智行 → OTA」，直接从固件库选。")
                 .font(.system(size: 11))
@@ -1295,22 +1351,29 @@ struct KeyOTAPushView: View {
     private func consumeInbox() {
         guard let url = inbox.pendingURL else { return }
         _ = inbox.consume()
-        if let stored = FirmwareLibrary.shared.ingest(url) {
-            preparePickedURL(stored, displayName: stored.lastPathComponent)
-        } else {
-            preparePickedURL(url, displayName: url.lastPathComponent)
+        preparing = true
+        FirmwareLibrary.shared.ingestAsync(url) { stored in
+            if let stored {
+                preparePickedURL(stored, displayName: stored.lastPathComponent)
+            } else {
+                preparePickedURL(url, displayName: url.lastPathComponent)
+            }
         }
     }
 
     private func importFile(_ url: URL) {
-        let secured = url.startAccessingSecurityScopedResource()
-        defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        // 先存进本机固件库：下次不用再碰系统选择器（Chrome 里的 .BIN 会被灰选）。
-        guard let stored = FirmwareLibrary.shared.ingest(url) else {
-            errorText = "读取失败：无法写入本机固件库"
-            return
+        preparing = true
+        errorText = nil
+        DiagnosticsLog.shared.append("ota", "开始导入 \(url.lastPathComponent)", tone: 1)
+        FirmwareLibrary.shared.ingestAsync(url) { stored in
+            FirmwareFolderAccess.shared.release()
+            guard let stored else {
+                preparing = false
+                errorText = "读取失败：无法写入本机固件库"
+                return
+            }
+            preparePickedURL(stored, displayName: stored.lastPathComponent)
         }
-        preparePickedURL(stored, displayName: stored.lastPathComponent)
     }
 
     private func downloadFirmware() {
@@ -1457,19 +1520,23 @@ struct OTAFilePicker: UIViewControllerRepresentable {
     /// 它不继承 public.data，所以只传 public.data / public.item 时系统会把 .bin 灰掉。
     /// Apple 开发者论坛的结论：把 public.archive 一起要上就能选（.bin 属于归档类）。
     static var allowedTypes: [UTType] {
-        var types: [UTType] = [.item, .data, .content, .archive, .diskImage, .executable, .database]
-        for identifier in ["com.apple.macbinary-archive", "com.apple.disk-image", "public.executable", "public.data", "public.item"] {
-            if let type = UTType(identifier) {
-                types.append(type)
+        // .bin 在不同系统/不同 App 里会被登记成不同 UTI（com.apple.macbinary-archive、
+        // public.executable、甚至动态 dyn.*）。只写死一种，系统按“首选 UTI”过滤时就会灰。
+        // 这里把系统里该扩展名登记过的所有 UTI 全取出来，再并上根类型 public.item。
+        var identifiers = Set<String>()
+        for ext in ["bin", "BIN", "zip", "ZIP", "img", "hex", "pac", "rom", "fw"] {
+            for type in UTType.types(tag: ext, tagClass: .filenameExtension, conformingTo: nil) {
+                identifiers.insert(type.identifier)
             }
         }
-        if let bin = UTType(filenameExtension: "bin") {
-            types.append(bin)
+        for type in [UTType.item, .data, .content, .archive, .diskImage, .executable, .database, .package] {
+            identifiers.insert(type.identifier)
         }
-        if let bin = UTType(filenameExtension: "BIN") {
-            types.append(bin)
+        for identifier in ["com.apple.macbinary-archive", "com.apple.disk-image",
+                           "public.executable", "public.data", "public.item", "public.content"] {
+            identifiers.insert(identifier)
         }
-        return types
+        return identifiers.compactMap { UTType($0) }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1504,6 +1571,131 @@ struct OTAFilePicker: UIViewControllerRepresentable {
         }
     }
 }
+// MARK: - 文件夹导入（单个 .BIN 仍被系统灰选时的必通路径）
+
+final class FirmwareFolderAccess {
+    static let shared = FirmwareFolderAccess()
+    private var folder: URL?
+    private var accessing = false
+    private init() {}
+
+    func hold(_ url: URL) {
+        release()
+        folder = url
+        accessing = url.startAccessingSecurityScopedResource()
+        DiagnosticsLog.shared.append("ota", "已取得文件夹安全作用域：\(url.lastPathComponent)（\(accessing ? "可读" : "系统未授权")）", tone: accessing ? 1 : 2)
+    }
+
+    func release() {
+        if accessing { folder?.stopAccessingSecurityScopedResource() }
+        folder = nil
+        accessing = false
+    }
+}
+
+struct FirmwareFolderPicker: UIViewControllerRepresentable {
+    let onPick: ([URL]) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let parent: FirmwareFolderPicker
+        init(_ parent: FirmwareFolderPicker) { self.parent = parent }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let folder = urls.first else {
+                parent.onCancel()
+                return
+            }
+            FirmwareFolderAccess.shared.hold(folder)
+            let keys: [URLResourceKey] = [.nameKey, .fileSizeKey, .isDirectoryKey]
+            let list = (try? FileManager.default.contentsOfDirectory(at: folder,
+                                                                     includingPropertiesForKeys: keys,
+                                                                     options: [.skipsHiddenFiles])) ?? []
+            let allowed = Set(["bin", "zip", "img", "hex", "pac", "rom", "fw"])
+            let files = list.filter { url in
+                guard allowed.contains(url.pathExtension.lowercased()) else { return false }
+                let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
+                return values?.isDirectory != true
+            }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            parent.onPick(files)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            parent.onCancel()
+        }
+    }
+}
+
+struct FolderFirmwareListSheet: View {
+    let files: [URL]
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(files, id: \.self) { url in
+                        Button {
+                            onPick(url)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundStyle(Theme.brand)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(url.lastPathComponent)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(Theme.label)
+                                        .lineLimit(2)
+                                    Text(sizeText(url))
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(Theme.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.tertiary)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("文件夹的安全作用域会保持到导入完成；选一个包后自动写入本机固件库并开始解析。")
+                }
+            }
+            .navigationTitle("选择固件包")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("取消") {
+                        onCancel()
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func sizeText(_ url: URL) -> String {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+        let size = values?.fileSize ?? 0
+        return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+    }
+}
+
 // MARK: - 本机固件库（不经过系统选择器，永远不会灰选）
 struct FirmwareLibraryView: View {
     let onPick: (FirmwareLibrary.Item) -> Void
@@ -1850,6 +2042,7 @@ struct P2PFirmwareView: View {
     @State private var pickedName = ""
     @State private var pickedSize = 0
     @State private var startError: String?
+    @State private var picking = false
     @State private var notifyCommand = "10690"
     @State private var notifyHint: String?
 
@@ -1893,6 +2086,14 @@ struct P2PFirmwareView: View {
                     DiagRow(icon: "doc", title: "已选文件",
                             detail: "\(pickedName) · \(ByteCountFormatter.string(fromByteCount: Int64(pickedSize), countStyle: .file))",
                             tone: Theme.green)
+                }
+                if picking {
+                    HStack(spacing: 8) {
+                        ProgressView().scaleEffect(0.8)
+                        Text("正在导入并写入本机固件库…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.secondary)
+                    }
                 }
                 if let startError {
                     Text(startError)
@@ -2118,25 +2319,23 @@ struct P2PFirmwareView: View {
     }
 
     private func importFile(_ url: URL) {
-        let secured = url.startAccessingSecurityScopedResource()
-        defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let destination = FileManager.default.temporaryDirectory
-                .appendingPathComponent("p2p-\(UUID().uuidString)-\(url.lastPathComponent)")
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try? FileManager.default.removeItem(at: destination)
+        startError = nil
+        picking = true
+        pickedName = url.lastPathComponent
+        FirmwareLibrary.shared.ingestAsync(url) { stored in
+            picking = false
+            guard let stored else {
+                startError = "读取失败：无法写入本机固件库"
+                DiagnosticsLog.shared.append("p2p", "读取失败：无法写入本机固件库", tone: 3)
+                return
             }
-            try FileManager.default.copyItem(at: url, to: destination)
-            let attrs = try? FileManager.default.attributesOfItem(atPath: destination.path)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: stored.path)
             let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
-            pickedURL = destination
-            pickedName = url.lastPathComponent
+            pickedURL = stored
+            pickedName = stored.lastPathComponent
             pickedSize = size
             startError = nil
-            DiagnosticsLog.shared.append("p2p", "已选固件 \(url.lastPathComponent)（\(size) 字节）", tone: 1)
-        } catch {
-            startError = "读取失败：\(error.localizedDescription)"
-            DiagnosticsLog.shared.append("p2p", "读取失败：\(error.localizedDescription)", tone: 3)
+            DiagnosticsLog.shared.append("p2p", "已导入固件 \(stored.lastPathComponent)（\(size) 字节）", tone: 1)
         }
     }
 

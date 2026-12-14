@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.1.52</string>
+	<string>2.1.53</string>
 	<key>CFBundleVersion</key>
-	<string>60</string>
+	<string>61</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -31,12 +31,23 @@
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
+				<string>public.item</string>
+				<string>public.content</string>
 				<string>public.data</string>
 				<string>public.archive</string>
 				<string>com.apple.macbinary-archive</string>
 				<string>public.disk-image</string>
 				<string>public.zip-archive</string>
 				<string>com.pkware.zip-archive</string>
+			</array>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>bin</string>
+				<string>BIN</string>
+				<string>zip</string>
+				<string>img</string>
+				<string>hex</string>
+				<string>pac</string>
 			</array>
 		</dict>
 	</array>

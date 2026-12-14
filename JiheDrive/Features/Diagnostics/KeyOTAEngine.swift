@@ -552,21 +552,45 @@ final class OTAImportInbox: ObservableObject {
     private init() {}
 
     func receive(_ url: URL) {
-        let secured = url.startAccessingSecurityScopedResource()
-        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        let name = url.lastPathComponent
+        DispatchQueue.main.async {
+            self.pendingName = name
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
 
-        let dest = FileManager.default.temporaryDirectory
-            .appendingPathComponent("inbox-\(UUID().uuidString)-\(url.lastPathComponent)")
-        do {
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.copyItem(at: url, to: dest)
-            DispatchQueue.main.async {
-                self.pendingURL = dest
-                self.pendingName = url.lastPathComponent
+            let dest = FileManager.default.temporaryDirectory
+                .appendingPathComponent("inbox-\(UUID().uuidString)-\(url.lastPathComponent)")
+            var copyError: Error?
+            var coordinationError: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+                do {
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.copyItem(at: coordinated, to: dest)
+                } catch {
+                    copyError = error
+                }
             }
-            DiagnosticsLog.shared.append("ota", "外部导入固件 \(url.lastPathComponent) · \(DiagFormat.size((try? Data(contentsOf: dest).count) ?? 0))", tone: 1)
-        } catch {
-            DiagnosticsLog.shared.append("ota", "外部导入失败：\(error.localizedDescription)", tone: 3)
+            if let coordinationError { copyError = coordinationError }
+
+            DispatchQueue.main.async {
+                if let copyError {
+                    self.pendingName = nil
+                    DiagnosticsLog.shared.append("ota", "外部导入失败：\(copyError.localizedDescription)", tone: 3)
+                    return
+                }
+                guard FileManager.default.fileExists(atPath: dest.path) else {
+                    self.pendingName = nil
+                    DiagnosticsLog.shared.append("ota", "外部导入失败：临时文件不存在", tone: 3)
+                    return
+                }
+                self.pendingURL = dest
+                self.pendingName = name
+                let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path)
+                let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+                DiagnosticsLog.shared.append("ota", "外部导入固件 \(name) · \(DiagFormat.size(size))", tone: 1)
+            }
         }
     }
 

@@ -79,6 +79,56 @@ final class FirmwareLibrary: ObservableObject {
         }
     }
 
+    /// 128 MB 的包在主线程序列化复制会把界面卡死十几秒，看起来就像“点了没反应”。
+    /// 这里把安全作用域、文件协调与复制全部放到后台，完成后回主线程刷新。
+    func ingestAsync(_ url: URL, completion: @escaping (URL?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let secured = url.startAccessingSecurityScopedResource()
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+
+            let fm = FileManager.default
+            var dest: URL?
+            var copyError: Error?
+            do {
+                try fm.createDirectory(at: self.rootURL, withIntermediateDirectories: true)
+                var candidate = self.rootURL.appendingPathComponent(url.lastPathComponent)
+                if fm.fileExists(atPath: candidate.path) {
+                    let base = url.deletingPathExtension().lastPathComponent
+                    let ext = url.pathExtension
+                    candidate = self.rootURL.appendingPathComponent("\(base)-\(Int(Date().timeIntervalSince1970)).\(ext)")
+                }
+                dest = candidate
+
+                var coordinationError: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinated in
+                    do {
+                        try fm.copyItem(at: coordinated, to: candidate)
+                    } catch {
+                        copyError = error
+                    }
+                }
+                if let coordinationError { copyError = coordinationError }
+            } catch {
+                copyError = error
+            }
+
+            DispatchQueue.main.async {
+                if let copyError {
+                    DiagnosticsLog.shared.append("ota", "存入固件库失败：\(copyError.localizedDescription)", tone: 3)
+                    completion(nil)
+                    return
+                }
+                guard let dest, fm.fileExists(atPath: dest.path) else {
+                    completion(nil)
+                    return
+                }
+                self.refresh()
+                DiagnosticsLog.shared.append("ota", "已存入本机固件库：\(dest.lastPathComponent)", tone: 1)
+                completion(dest)
+            }
+        }
+    }
+
     func save(data: Data, name: String) -> URL? {
         do {
             try fm.createDirectory(at: rootURL, withIntermediateDirectories: true)
