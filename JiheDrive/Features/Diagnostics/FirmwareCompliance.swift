@@ -189,7 +189,9 @@ enum AE5FirmwareCompliance {
                 let offset = Int(u32(data, record + 68) ?? 0)
                 let length = Int(u32(data, record + 72) ?? 0)
                 let start = 1024 + offset
-                guard start >= 0, length > 0, start + length <= data.count else {
+                // 官方允许 length=0：`opt.` 就是零长度分区，MD5 为空串
+                // d41d8cd98f00b204e9800998ecf8427e；不能因为长度 0 就判越界。
+                guard start >= 0, start <= data.count, start + length <= data.count else {
                     failures.append("#\(index + 1) \(name) 区间越界")
                     continue
                 }
