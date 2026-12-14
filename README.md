@@ -24,11 +24,11 @@ https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/altstore-sour
 
 | 项目 | 内容 |
 |---|---|
-| 当前版本 | **2.1.45 (build 53) · 稳定** |
-| 安装包 | [Releases · v2.1.45](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.45) |
-| IPA | `ZYNPJ-Jihe-v2.1.45-unsigned.ipa`（另有 `.tipa` 同包） |
-| 大小 | 16,942,014 字节 |
-| SHA-256 | `F52A95623ED47170E63963B2E111AF83D35CC6C55020C05E9ACBDFCD94CB629A` |
+| 当前版本 | **2.1.52 (build 60) · 稳定** |
+| 安装包 | [Releases · v2.1.52](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.52) |
+| IPA | `ZYNPJ-Jihe-v2.1.52-unsigned.ipa`（另有 `.tipa` 同包） |
+| 大小 | 17,424,931 字节 |
+| SHA-256 | `213217D3F34654BAB4A4F25216FA80E8C9B013BA9B1C484815C84D003B73D5A0` |
 | 验收基线 | [v2.1.30](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
 | 上一稳定版 | [v2.1.15](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
@@ -78,7 +78,11 @@ IPA 为无签名包，需要 TrollStore、Sideloadly、AltStore 等工具自签�
 
 ## 更新日志
 
-### 2.1.42（build 50，2026-12-12，当前 Latest）
+### 2.1.52（build 60，2026-12-14，当前 Latest）
+
+按 ZEEWHO 0.0.16 重做高级工具四项与车辆数据三 tab：备份检测只探测 Telnet `23` / ADB `5555` 并给原厂权限结论，不再混入固件包解析；镜像通道调试接入真实 P2C 收发帧，可发 `0x20590 {"control":1/0}` 与任意 `0x20430` 负载；P2P 固件升级内置 HTTP 文件服务器（`/mmi_upgrade_files.txt`、`Firmware Package` 列表、1 MiB 分块拉包、请求日志、`openFTPResult {"isOk":true}`）；车辆数据补大设备名、环形设备图、`1/3` 蓝牙链路→发现服务→校验数据、8 秒橙色等待提示、取消连接、连接日志、数据源 sheet。构建 run `49191607861`，17,424,931 B，54 项校验全 PASS。
+
+### 2.1.42（build 50，2026-12-12）
 
 车辆页动作栏下新增「车辆数据」入口卡，点进去是 OBD 模块 / 控制器 / 保护板 三页：OBD 页复刻设备卡 + 车速·电量·档位·续航摘要 + 实时车况/电池组/里程与状态/原始诊断四组网格；控制器页走 `0x59`（母线电压电流功率、控制器与电机温度、转速、转把、扭矩、挡位开关、限速、DTC）；保护板页走 `0x49`/`0x51`（SOC、总压、电流、SoE、充电状态、SOH、循环、电芯温度、平台/容量代码）。OBD 管理器新增 `currentVehicleState()` 暴露全量解码状态，另加 `disconnectKeepingBinding()`——断开不再顺带解绑。构建 run `48977155930`，16,942,494 B，`check-2.1.42` PASS。
 
