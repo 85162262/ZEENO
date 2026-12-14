@@ -24,11 +24,11 @@ https://raw.githubusercontent.com/85162262/ZYNPJ-Jihe-Zhixing/main/altstore-sour
 
 | 项目 | 内容 |
 |---|---|
-| 当前版本 | **2.1.55 (build 63) · 稳定** |
-| 安装包 | [Releases · v2.1.55](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.55) |
-| IPA | `ZYNPJ-Jihe-v2.1.55-unsigned.ipa`（另有 `.tipa` 同包） |
-| 大小 | 17,493,263 字节 |
-| SHA-256 | `AF08D09D2D794D8D5008D237AE497CFBA895268626A0DFED79ECB4A0BAE21CA7` |
+| 当前版本 | **2.1.56 (build 64) · 稳定** |
+| 安装包 | [Releases · v2.1.56](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.56) |
+| IPA | `ZYNPJ-Jihe-v2.1.56-unsigned.ipa`（另有 `.tipa` 同包） |
+| 大小 | 17,492,430 字节 |
+| SHA-256 | `06B50A20F269316FB8541E17F321D79D7D3A8F325A6238AC9679E5320BDE24CA` |
 | 验收基线 | [v2.1.30](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.30)（build 37，恢复链路定稿） |
 | 上一稳定版 | [v2.1.15](https://github.com/85162262/ZYNPJ-Jihe-Zhixing/releases/tag/v2.1.15)（CarPlay 会话自动重建第一版） |
 | 系统 | iOS 16.0 起，仅 iPhone，arm64 |
@@ -78,9 +78,15 @@ IPA 为无签名包，需要 TrollStore、Sideloadly、AltStore 等工具自签�
 
 ## 更新日志
 
-### 2.1.55（build 63，2026-12-14，当前 Latest）
+### 2.1.56（build 64，2026-12-14，当前 Latest）
 
-选择 BIN 时直接执行《AE5 固件出包交付标准》8 条硬门禁：文件头/总长、包头 MD5、uImage 双 CRC、19 条镜像表、16 个分区块 MD5、spapp 超级块、spapp 24 条软链接。任一条不过，Key OTA 的「开始推送」与 P2P 的「启动文件服务器 / 通知车机」全部锁死。软链接统计不依赖 unsquashfs，内置 minilzo 2.10 原生扫描 inode 表（type 3/10）。真实样本：fixed / V299_V2 8/8 通过；V299 5/8、V299_FIX 6/8 被拦。构建 run `49206321056`，17,493,263 B，82 项校验全 PASS。
+修正 2.1.55 的三处字节口径错误：① 文件总长误用 `0x07A28C00`，合法包应为 `128,094,208`，`0x0D8` 字段才是 `0x07A28C00`；② uImage 头的 `size` / `dcrc` / `hcrc` 误按小端读，官方是 `>IIIIIII` 大端；③ 19 条镜像表长度误读 `+76`，实际在 `+72`。结果 2.1.55 把合法的 V299_V2 / ZEEHO 包误判为 3/8，规则 3/6 还是连锁误报。2.1.56 已逐项修正，官方 `check_gemini_pack.py` 对 fixed / V299_V2 / V299_V2_ZEEHO 均全绿，预期 App 8/8；V299 仍 5/8、V299_FIX 仍 6/8，门禁照旧锁死。构建 run `49211046574`，17,492,430 B，91 项校验全 PASS（含源码口径断言）。
+
+### 2.1.55（build 63，2026-12-14）
+
+> 注意：本版 8 条校验有三处解析错误，合法包会显示 3/8；请直接升级 2.1.56，不要用本版验收。
+
+选择 BIN 时直接执行《AE5 固件出包交付标准》8 条硬门禁：文件头/总长、包头 MD5、uImage 双 CRC、19 条镜像表、16 个分区块 MD5、spapp 超级块、spapp 24 条软链接。任一条不过，Key OTA 的「开始推送」与 P2P 的「启动文件服务器 / 通知车机」全部锁死。软链接统计不依赖 unsquashfs，内置 minilzo 2.10 原生扫描 inode 表（type 3/10）。构建 run `49206321056`，17,493,263 B，82 项校验全 PASS。该版只验证了包结构，没有跑真实固件解析，因而漏掉上述三处错误；2.1.56 的校验脚本已加入源码口径断言。
 
 ### 2.1.54（build 62，2026-12-14）
 
