@@ -104,6 +104,9 @@ struct VehicleDataView: View {
     @State private var tab: DataTab = .obd
     @State private var snapshot = ZeehoOBDBleManager.shared.currentSnapshot()
     @State private var state = ZeehoOBDBleManager.shared.currentVehicleState()
+    @State private var showDataSource = false
+    @State private var connectingSince: Date?
+    @State private var now = Date()
 
     private let timer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
@@ -115,9 +118,12 @@ struct VehicleDataView: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     tabBar
                         .padding(.bottom, 2)
+                    deviceHero
+                        .padding(.top, 4)
+                    connectionStageCard
                     switch tab {
                     case .obd: obdPage
                     case .controller: controllerPage
@@ -132,15 +138,38 @@ struct VehicleDataView: View {
             .navigationTitle("车辆数据")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("完成") { dismiss() }
                         .font(.system(size: 15, weight: .semibold))
                 }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showDataSource = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("数据源")
+                                .font(.system(size: 15, weight: .medium))
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showDataSource) {
+                VehicleDataSourceSheet()
             }
         }
         .onReceive(timer) { _ in
+            now = Date()
             snapshot = ZeehoOBDBleManager.shared.currentSnapshot()
             state = ZeehoOBDBleManager.shared.currentVehicleState()
+        }
+        .onChange(of: snapshot.connectionState) { newValue in
+            if newValue == .connecting || newValue == .scanning {
+                if connectingSince == nil { connectingSince = Date() }
+            } else {
+                connectingSince = nil
+            }
         }
     }
 
@@ -181,7 +210,6 @@ struct VehicleDataView: View {
 
     private var obdPage: some View {
         VStack(spacing: 18) {
-            deviceCard
             section("实时车况", [
                 Field(label: "实速(0x59)", value: f1(state.motor?.speedRealKmh), unit: "km/h"),
                 Field(label: "行驶档", value: state.motor?.driveGear ?? "--"),
@@ -231,6 +259,274 @@ struct VehicleDataView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    // MARK: - 设备头图 / 只读通道
+
+    private var stage: Int {
+        switch snapshot.connectionState {
+        case .unbound, .disconnected:
+            return 0
+        case .scanning, .connecting:
+            return 1
+        case .connected:
+            return dataFrameSeen ? 3 : 2
+        }
+    }
+
+    private var dataFrameSeen: Bool {
+        switch tab {
+        case .obd:
+            return snapshot.totalFrames > 0
+        case .controller:
+            return state.lastMotorAt > 0
+        case .bms:
+            return state.lastBms49At > 0 || state.lastBms51At > 0
+        }
+    }
+
+    private var deviceTitle: String {
+        if let name = snapshot.boundName, !name.isEmpty { return name }
+        switch snapshot.connectionState {
+        case .unbound: return "未绑定 OBD"
+        case .disconnected: return "OBD 已断开"
+        default: return "XLCX485 透传模块"
+        }
+    }
+
+    private var channelNoun: String {
+        switch tab {
+        case .obd: return "整车透传"
+        case .controller: return "电控遥测"
+        case .bms: return "电池监测"
+        }
+    }
+
+    private var channelDetail: String {
+        switch stage {
+        case 0:
+            return "\(channelNoun) · 等待连接"
+        case 1:
+            switch tab {
+            case .obd: return "整车透传 · 正在建立只读通道"
+            case .controller: return "电控遥测 · 正在建立只读电控通道"
+            case .bms: return "电池监测 · 正在建立只读保护板通道"
+            }
+        case 2:
+            return "\(channelNoun) · 正在校验数据"
+        default:
+            return "\(channelNoun) · 只读通道已建立"
+        }
+    }
+
+    private var slowWarning: Bool {
+        guard stage == 1, let connectingSince else { return false }
+        return now.timeIntervalSince(connectingSince) >= 8
+    }
+
+    private var deviceHero: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 5) {
+                Text(deviceTitle)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(Theme.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(channelDetail)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(stage == 3 ? Theme.green : Theme.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top, 6)
+
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(colors: [Theme.green.opacity(0.10), Theme.green.opacity(0.02)],
+                                       center: .center, startRadius: 8, endRadius: 128)
+                    )
+                    .frame(width: 236, height: 236)
+                Circle()
+                    .strokeBorder(Theme.green.opacity(stage == 3 ? 0.55 : 0.30), lineWidth: 1)
+                    .frame(width: 226, height: 226)
+
+                deviceGlyph
+                    .frame(width: 176, height: 132)
+
+                Circle()
+                    .fill(pageBG)
+                    .frame(width: 54, height: 54)
+                    .overlay(
+                        Image(systemName: tab == .bms ? "battery.100.bolt" : tab == .controller ? "cpu" : "car.side.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                    )
+                    .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
+                    .offset(x: 82, y: -72)
+            }
+            .padding(.vertical, 2)
+
+            if stage == 0 {
+                Button {
+                    if snapshot.connectionState == .unbound {
+                        ZeehoOBDBleManager.shared.startScan(showAll: false)
+                    } else {
+                        ZeehoOBDBleManager.shared.reconnectBound()
+                    }
+                } label: {
+                    Text(snapshot.connectionState == .unbound ? "扫描并连接 OBD 模块" : "重新连接 OBD 模块")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: 360)
+                        .frame(height: 50)
+                        .background(Theme.brand, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
+
+            if stage == 3 {
+                HStack(spacing: 0) {
+                    summary("车速", f1(state.motor?.speedRealKmh))
+                    summary("电量", bms?.soc.map { String(format: "%.0f%%", $0) } ?? "--")
+                    summary("档位", state.motor?.driveGear ?? "--")
+                    summary("续航", rangeValue.map { String(format: "%.0f km", $0) } ?? "--")
+                }
+                .padding(.vertical, 10)
+                .background(tileBG, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var deviceGlyph: some View {
+        switch tab {
+        case .obd:
+            OBDDongleGlyph()
+        case .controller:
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x3C4450), Color(hex: 0x1B2028)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 132, height: 104)
+                .overlay(
+                    VStack(spacing: 6) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 34, weight: .semibold))
+                            .foregroundStyle(Color(hex: 0x8BE28B))
+                        Text("VCU")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+        case .bms:
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x3C4450), Color(hex: 0x1B2028)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(width: 150, height: 92)
+                .overlay(
+                    VStack(spacing: 5) {
+                        Image(systemName: "battery.100.bolt")
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundStyle(Color(hex: 0x8BE28B))
+                        Text("BMS · 只读")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+        }
+    }
+
+    @ViewBuilder
+    private var connectionStageCard: some View {
+        if stage == 1 || stage == 2 {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("正在连接 \(deviceTitle)")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text("\(stage) / 3")
+                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.green)
+                }
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.separator.opacity(0.35))
+                        Capsule()
+                            .fill(Theme.green)
+                            .frame(width: max(6, proxy.size.width * CGFloat(stage) / 3))
+                    }
+                }
+                .frame(height: 6)
+
+                HStack(spacing: 0) {
+                    stageLabel("蓝牙链路", active: true)
+                    stageLabel("发现服务", active: stage >= 2)
+                    stageLabel("校验数据", active: stage >= 2)
+                }
+
+                if slowWarning {
+                    Text("设备响应较慢，正在继续等待（若旧版 App 或其他手机正连着模块，请先断开）")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(hex: 0xC77700))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    ZeehoOBDBleManager.shared.disconnectKeepingBinding()
+                    connectingSince = nil
+                    DiagnosticsLog.shared.append("obd", "用户取消连接 \(deviceTitle)", tone: 2)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("取消连接")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color(hex: 0xC0392B), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                NavigationLink {
+                    DiagnosticsLogListView()
+                } label: {
+                    Text("连接日志")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(16)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Theme.separator.opacity(0.35), lineWidth: 0.5)
+            )
+            .shadow(color: Theme.cardShadow, radius: 8, y: 2)
+        }
+    }
+
+    private func stageLabel(_ text: String, active: Bool) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: active ? .semibold : .regular))
+            .foregroundStyle(active ? Theme.green : Theme.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var deviceCard: some View {
@@ -600,5 +896,194 @@ struct VehicleDataView: View {
     private func f1(_ value: Double?) -> String {
         guard let value, value.isFinite else { return "--" }
         return String(format: "%.1f", value)
+    }
+}
+
+// MARK: - OBD 模块插画（纯 SwiftUI，无外部资源）
+
+struct OBDDongleGlyph: View {
+    private let gold = Color(hex: 0xD8A94A)
+    private let shellTop = Color(hex: 0x4A5058)
+    private let shellBottom = Color(hex: 0x1E2228)
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(LinearGradient(colors: [shellTop, shellBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 146, height: 92)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.black.opacity(0.22), lineWidth: 1)
+                        .padding(10)
+                )
+                .overlay(alignment: .topTrailing) {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Color(hex: 0x38E06A))
+                            .frame(width: 7, height: 7)
+                            .shadow(color: Color(hex: 0x38E06A).opacity(0.8), radius: 4)
+                        Text("OBD II")
+                            .font(.system(size: 8, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    .padding(.trailing, 14)
+                    .padding(.top, 12)
+                }
+                .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
+
+            HStack(spacing: 3) {
+                VStack(spacing: 4) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        HStack(spacing: 2) {
+                            ForEach(0..<8, id: \.self) { _ in
+                                Capsule()
+                                    .fill(gold)
+                                    .frame(width: 2.4, height: 8)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color(hex: 0x14171C))
+                )
+                .offset(x: -80, y: 0)
+                Spacer(minLength: 0)
+            }
+            .frame(width: 146)
+        }
+        .rotationEffect(.degrees(-8))
+    }
+}
+
+// MARK: - 数据源面板
+
+struct VehicleDataSourceSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var snapshot = ZeehoOBDBleManager.shared.currentSnapshot()
+    @State private var note: String?
+
+    private let timer = Timer.publish(every: 0.6, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    sourceRow(icon: "antenna.radiowaves.left.and.right",
+                              title: "OBD 蓝牙",
+                              detail: snapshot.boundName ?? "XLCX485 透传模块",
+                              status: snapshot.connectionState.title,
+                              active: snapshot.connectionState == .connected,
+                              tone: Theme.brand)
+                    sourceRow(icon: "cpu",
+                              title: "控制器",
+                              detail: "0x59 帧 · 经 OBD 只读透传",
+                              status: snapshot.totalFrames > 0 ? "有数据" : "等待帧",
+                              active: snapshot.totalFrames > 0,
+                              tone: Theme.indigo)
+                    sourceRow(icon: "battery.100.bolt",
+                              title: "保护板",
+                              detail: "0x49 / 0x51 帧 · 经 OBD 只读透传",
+                              status: snapshot.totalFrames > 0 ? "有数据" : "等待帧",
+                              active: snapshot.totalFrames > 0,
+                              tone: Theme.green)
+                } header: {
+                    Text("当前数据源")
+                } footer: {
+                    Text("三个页面共用同一条 OBD BLE 链路：控制器走 0x59，保护板走 0x49/0x51，仪表走 0x81。不存在第二条独立蓝牙连接。")
+                }
+
+                Section {
+                    Button {
+                        ZeehoOBDBleManager.shared.startScan(showAll: false)
+                        note = "已开始扫描附近的 OBD 模块"
+                    } label: {
+                        Label("重新扫描 OBD 模块", systemImage: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .medium))
+                    }
+                    Button {
+                        ZeehoOBDBleManager.shared.reconnectBound()
+                        note = "已请求重连绑定的 OBD 模块"
+                    } label: {
+                        Label("重连已绑定模块", systemImage: "link")
+                            .font(.system(size: 15, weight: .medium))
+                    }
+                    Button(role: .destructive) {
+                        ZeehoOBDBleManager.shared.disconnectKeepingBinding()
+                        note = "已断开当前链路，绑定关系保留"
+                    } label: {
+                        Label("断开当前链路", systemImage: "bolt.slash")
+                            .font(.system(size: 15, weight: .medium))
+                    }
+                } header: {
+                    Text("操作")
+                } footer: {
+                    if let note {
+                        Text(note)
+                    } else {
+                        Text("断开不会清除绑定；下次打开 App 仍会自动重连。")
+                    }
+                }
+
+                Section {
+                    Button {
+                        ZeehoOBDBleManager.shared.disconnectKeepingBinding()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            ZeehoOBDBleManager.shared.startScan(showAll: false)
+                        }
+                        note = "已恢复全部默认数据源"
+                    } label: {
+                        Text("恢复全部默认数据源")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("数据源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .onReceive(timer) { _ in
+                snapshot = ZeehoOBDBleManager.shared.currentSnapshot()
+            }
+        }
+    }
+
+    private func sourceRow(icon: String, title: String, detail: String,
+                           status: String, active: Bool, tone: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(tone)
+                .frame(width: 34, height: 34)
+                .background(tone.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+            }
+            Spacer(minLength: 6)
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(active ? Theme.green : Theme.secondary.opacity(0.4))
+                    .frame(width: 7, height: 7)
+                Text(status)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(active ? Theme.green : Theme.secondary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }

@@ -250,6 +250,7 @@ final class ZeehoConnection: @unchecked Sendable {
             }
         }
         sockets.forEach { $0.close() }
+        MirrorDebugHub.shared.detach()
         condition.lock()
         closeComplete = true
         condition.broadcast()
@@ -300,6 +301,7 @@ final class ZeehoConnection: @unchecked Sendable {
                 return try socket.readExactly(count, waitForFirstByte: readingHeader)
             }
             var payload = Data()
+            MirrorDebugHub.shared.observe(direction: "RX", command: request.command, payload: request.payload)
             switch request.command {
             case 0x10000, 0x20000, 0x10740, 0x10040, 0x70000000:
                 break
@@ -394,6 +396,9 @@ final class ZeehoConnection: @unchecked Sendable {
         guard reverseControl == nil else { return }
         try sendMirrorControl(socket, start: true, identifier: 6, timeout: 0.25)
         reverseControl = socket
+        MirrorDebugHub.shared.attach { [weak self] command, payload in
+            self?.debugSend(command: command, payload: payload) ?? false
+        }
         log("极核已发送开始投屏通知")
         condition.broadcast()
     }
@@ -402,7 +407,25 @@ final class ZeehoConnection: @unchecked Sendable {
                                    timeout: TimeInterval) throws {
         let payload = try ZeehoProtocol.json(["control": start ? 1 : 0])
         try socket.write(ZeehoProtocol.control(0x20590, identifier: identifier, payload: payload), timeout: timeout)
+        MirrorDebugHub.shared.observe(direction: "TX", command: 0x20590, payload: payload)
         DiagnosticsLog.shared.append("mirror", "mirrorControl control=\(start ? 1 : 0) identifier=\(identifier)")
+    }
+
+    /// 调试页手动发一帧 P2C 控制；只在反向控制通道建立后可用。
+    private func debugSend(command: UInt32, payload: Data) -> Bool {
+        condition.lock()
+        let socket = reverseControl
+        condition.unlock()
+        guard let socket else { return false }
+        do {
+            try socket.write(ZeehoProtocol.control(command, identifier: 0, payload: payload), timeout: 1)
+            DiagnosticsLog.shared.append("mirror",
+                String(format: "手动 P2C 0x%08X（%d 字节）", command, payload.count), tone: 1)
+            return true
+        } catch {
+            log("手动 P2C 发送失败：\(error.localizedDescription)")
+            return false
+        }
     }
 
     private func startHeartbeat(_ socket: ZeehoSocket) {

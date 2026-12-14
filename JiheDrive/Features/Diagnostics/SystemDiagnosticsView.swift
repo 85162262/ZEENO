@@ -589,38 +589,47 @@ private struct FirmwareAnalysisSections: View {
 // MARK: - 1. 固件备份检测
 
 struct FirmwareBackupProbeView: View {
-    @State private var showPicker = false
-    @State private var analysis: FirmwareAnalysis?
-    @State private var errorText: String?
     @State private var host = "192.168.0.1"
-    @State private var results: [PortProbeResult] = []
+    @State private var results: [BackupPortResult] = []
     @State private var probing = false
+    @State private var hasProbed = false
 
-    private let backupPorts: [(UInt16, String)] = [
-        (10086, "Key OTA"), (8080, "车机后台"), (80, "HTTP"), (5555, "ADB"), (8022, "SSH")
-    ]
+    private var verdict: String {
+        guard hasProbed else {
+            return "AE5 使用 Raw NAND + UBI。检测到端口仅代表存在候选入口；必须进一步确认认证和 root 权限，才会开放真实 Dump。"
+        }
+        return BackupProbeEngine.verdict(from: results)
+    }
+
+    private var verdictTone: Color {
+        guard hasProbed else { return Theme.secondary }
+        return results.contains { $0.ok && ($0.port == 23 || $0.port == 5555) } ? Theme.orange : Theme.secondary
+    }
 
     var body: some View {
         List {
             Section {
-                Button {
-                    showPicker = true
-                } label: {
-                    DiagRow(icon: "folder.badge.plus", title: "选择固件包", detail: "ISP_UPDT.BIN / ZIP")
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "externaldrive.badge.questionmark")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(verdictTone)
+                        .frame(width: 34, height: 34)
+                        .background(verdictTone.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(hasProbed ? "检测结论" : "能力边界")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                        Text(verdict)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(hasProbed ? Theme.label : Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if let errorText {
-                    Text(errorText)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.red)
-                }
+                .padding(.vertical, 4)
             } header: {
-                Text("固件包")
+                Text("固件备份")
             } footer: {
-                Text("AE5 使用 Raw NAND + UBI。检测到端口仅代表存在候选入口；必须进一步确认认证和 root 权限，才会开放真实 Dump。")
-            }
-
-            if let analysis {
-                FirmwareAnalysisSections(analysis: analysis)
+                Text("本页只做入口探测与权限判定；不具备 root 时不会输出任何 Dump，也不提供伪造的备份文件。")
             }
 
             Section {
@@ -652,19 +661,49 @@ struct FirmwareBackupProbeView: View {
                         Circle()
                             .fill(item.ok ? Theme.green : Theme.secondary.opacity(0.35))
                             .frame(width: 8, height: 8)
-                        Text(":\(String(item.port))")
-                            .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        Text(item.ok ? "响应" : "无响应")
-                            .font(.system(size: 13))
-                            .foregroundStyle(item.ok ? Theme.label : Theme.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(":\(String(item.port)) · \(item.service)")
+                                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                            Text(item.detail)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondary)
+                        }
                         Spacer(minLength: 0)
-                        Text(item.detail)
+                        Text(item.ok ? String(format: "%.0f ms", item.latency) : "无响应")
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Theme.secondary)
+                            .foregroundStyle(item.ok ? Theme.green : Theme.secondary)
                     }
                 }
             } header: {
                 Text("候选入口")
+            } footer: {
+                Text("23 = Telnet，5555 = 无线 ADB。10086/8080/80 只能说明车机有服务，与能否读 NAND 无关。")
+            }
+
+            Section {
+                Text("发现 Telnet 入口，但仍需有效账号及 root 权限后才能读取 NAND。")
+                Text("发现无线 ADB，但仍需验证授权与 root 权限后才能读取 NAND。")
+                Text("未发现无线 shell；现有 App 协议不能读取 Raw NAND/UBI，暂不可直接备份。")
+            } header: {
+                Text("原厂判定口径")
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("如果无法通过触摸屏进入后门页，可通过 ADB 触发：")
+                        .font(.system(size: 14, weight: .medium))
+                    Text("1. 用 USB 线连接仪表调试口")
+                    Text("2. adb shell")
+                    Text("3. 确认文件就位后执行: cf_emctl restart cf_upgrade")
+                        .font(.system(size: 13, design: .monospaced))
+                }
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.label)
+                .padding(.vertical, 2)
+            } header: {
+                Text("ADB 触发路径")
+            } footer: {
+                Text("后门页提供 p2pUpdate / exportLog / resetFactory / wifiInf 四个功能；普通 App 协议无法替代。")
             }
         }
         .listStyle(.insetGrouped)
@@ -672,43 +711,27 @@ struct FirmwareBackupProbeView: View {
         .background(Theme.groupedBackground)
         .navigationTitle("车机固件备份检测")
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: [.data, .zip, .item], allowsMultipleSelection: false) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                load(url)
-            case .failure(let error):
-                errorText = "选取失败：\(error.localizedDescription)"
-            }
-        }
-    }
-
-    private func load(_ url: URL) {
-        let secured = url.startAccessingSecurityScopedResource()
-        defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let result = FirmwareAnalyzer.analyze(data: data, fileName: url.lastPathComponent)
-            analysis = result
-            errorText = nil
-            DiagnosticsLog.shared.append("firmware", "解析 \(url.lastPathComponent)：\(result.verdict)", tone: result.canPush ? 1 : 2)
-        } catch {
-            errorText = "读取失败：\(error.localizedDescription)"
-            DiagnosticsLog.shared.append("firmware", "读取失败：\(error.localizedDescription)", tone: 3)
-        }
+        .onAppear { DiagnosticsLog.shared.append("backup", "打开固件备份检测") }
     }
 
     private func runProbe() {
         probing = true
+        hasProbed = true
         results = []
-        var collected: [PortProbeResult] = []
+        var collected: [BackupPortResult] = []
         let group = DispatchGroup()
         let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        for item in backupPorts {
+        for item in BackupProbeEngine.ports {
             group.enter()
             TCPProbe.probe(host: target, port: item.0) { ok, ms, message in
-                collected.append(PortProbeResult(port: item.0, ok: ok, detail: ok ? String(format: "%.0f ms", ms) : "关闭"))
+                collected.append(BackupPortResult(
+                    port: item.0,
+                    service: item.1,
+                    ok: ok,
+                    latency: ms,
+                    detail: ok ? message : message.isEmpty ? "端口关闭或无响应" : message
+                ))
                 DiagnosticsLog.shared.append("backup", "\(target):\(item.0)（\(item.1)）\(ok ? "响应" : "无响应") · \(message)", tone: ok ? 1 : 2)
                 group.leave()
             }
@@ -717,6 +740,7 @@ struct FirmwareBackupProbeView: View {
         group.notify(queue: .main) {
             results = collected.sorted { $0.port < $1.port }
             probing = false
+            DiagnosticsLog.shared.append("backup", "探测完成：\(verdict)", tone: 1)
         }
     }
 }
@@ -1433,11 +1457,17 @@ struct OTAFilePicker: UIViewControllerRepresentable {
     /// 它不继承 public.data，所以只传 public.data / public.item 时系统会把 .bin 灰掉。
     /// Apple 开发者论坛的结论：把 public.archive 一起要上就能选（.bin 属于归档类）。
     static var allowedTypes: [UTType] {
-        var types: [UTType] = [.item, .data, .content, .archive, .diskImage]
-        for identifier in ["com.apple.macbinary-archive", "com.apple.disk-image", "public.executable"] {
+        var types: [UTType] = [.item, .data, .content, .archive, .diskImage, .executable, .database]
+        for identifier in ["com.apple.macbinary-archive", "com.apple.disk-image", "public.executable", "public.data", "public.item"] {
             if let type = UTType(identifier) {
                 types.append(type)
             }
+        }
+        if let bin = UTType(filenameExtension: "bin") {
+            types.append(bin)
+        }
+        if let bin = UTType(filenameExtension: "BIN") {
+            types.append(bin)
         }
         return types
     }
@@ -1577,65 +1607,173 @@ struct FirmwareLibraryView: View {
 // MARK: - 3. 镜像通道调试
 
 struct MirrorChannelDebugView: View {
+    @ObservedObject private var hub = MirrorDebugHub.shared
     @ObservedObject private var log = DiagnosticsLog.shared
-    @State private var copied = false
+    @State private var commandHex = "20430"
+    @State private var payloadHex = ""
+    @State private var sendHint: String?
+    @State private var sendTone: Int = 1
 
     var body: some View {
         List {
             Section {
-                DiagRow(icon: "arrow.left.arrow.right", title: "控制命令", detail: "0x00020590", tone: Theme.indigo)
-                DiagRow(icon: "number", title: "启动", detail: "control = 1")
-                DiagRow(icon: "stop.fill", title: "停止", detail: "control = 0")
-                DiagRow(icon: "person.badge.key", title: "identifier", detail: "6 · 停止时 UInt32.max")
-                DiagRow(icon: "heart.fill", title: "保活", detail: "0x70000000 / 2 s", tone: Theme.orange)
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(hub.attached ? Theme.green : Theme.secondary.opacity(0.4))
+                        .frame(width: 9, height: 9)
+                    Text(hub.attached ? "反向控制通道已建立" : "反向控制通道未建立")
+                        .font(.system(size: 15, weight: .semibold))
+                    Spacer(minLength: 0)
+                    Text("\(hub.frames.count) 帧")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Theme.secondary)
+                }
+                if let error = hub.lastError {
+                    Text(error)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.red)
+                }
+                if !hub.attached {
+                    Text("先在首页开始投屏，等仪表回连控制端口后再回来；否则发送会直接失败。")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.secondary)
+                }
             } header: {
-                Text("通道常量")
+                Text("通道状态")
             } footer: {
-                Text("与 ZEEWHO 的「镜像控制 0x00020590」一致：R2A 启动负载、HUID 鉴权前置、P2C 优雅停止（control=0）。")
+                Text("ZEEWHO 的 `_MirrorControlDebugPage` 观察同一组 P2C 帧：0x20590 mirrorControl、0x20430 圆屏位置。")
             }
 
             Section {
                 Button {
-                    UIPasteboard.general.string = "{\"control\":1}"
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
+                    let ok = hub.sendJSON(command: 0x20590, object: ["control": 1])
+                    sendHint = ok ? "已发送 0x20590 control=1" : hub.lastError
+                    sendTone = ok ? 1 : 3
                 } label: {
-                    DiagRow(icon: "doc.on.doc", title: copied ? "已复制" : "复制启动负载", detail: "{\"control\":1}")
+                    DiagRow(icon: "play.fill", title: "发送 mirrorControl 启动", detail: "0x20590 · {\"control\":1}", tone: Theme.green)
                 }
-
-                NavigationLink {
-                    DiagnosticsLogListView()
+                Button {
+                    let ok = hub.sendJSON(command: 0x20590, object: ["control": 0])
+                    sendHint = ok ? "已发送 0x20590 control=0" : hub.lastError
+                    sendTone = ok ? 1 : 3
                 } label: {
-                    DiagRow(icon: "text.alignleft", title: "全部日志", detail: "\(log.entries.count) 条")
+                    DiagRow(icon: "stop.fill", title: "发送 mirrorControl 停止", detail: "0x20590 · {\"control\":0}", tone: Theme.red)
+                }
+                Button {
+                    UIPasteboard.general.string = "{\"control\":1}"
+                    sendHint = "启动负载已复制"
+                    sendTone = 1
+                } label: {
+                    DiagRow(icon: "doc.on.doc", title: "复制启动负载", detail: "{\"control\":1}")
+                }
+                Button {
+                    hub.clear()
+                    sendHint = "帧记录已清空"
+                    sendTone = 1
+                } label: {
+                    DiagRow(icon: "trash", title: "清空帧记录", detail: "只清调试页，不动日志")
                 }
             } header: {
-                Text("操作")
+                Text("快捷操作")
+            } footer: {
+                Text("启动 identifier = 6；停止 identifier = UInt32.max。这两条与首页投屏使用的是同一套命令。")
             }
 
             Section {
-                if let last = log.last("mirror") {
-                    DiagRow(icon: "clock", title: "最近一次", detail: DiagFormat.time(last.date))
-                    Text(last.text)
-                        .font(.system(size: 13, design: .monospaced))
+                HStack {
+                    Text("命令")
+                        .font(.system(size: 14))
                         .foregroundStyle(Theme.secondary)
-                        .textSelection(.enabled)
-                } else {
-                    DiagEmptyHint(text: "还没有镜像控制记录。在首页开始投屏 / 关闭投屏后，这里会写入 control=1 / control=0。")
+                    TextField("20430", text: $commandHex)
+                        .font(.system(size: 15, design: .monospaced))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.characters)
                 }
+                HStack {
+                    Text("负载 HEX")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.secondary)
+                    TextField("可空，如 01 02 FF", text: $payloadHex)
+                        .font(.system(size: 14, design: .monospaced))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.characters)
+                }
+                Button {
+                    sendRaw()
+                } label: {
+                    Text("发送原始 P2C 帧")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                }
+                if let sendHint {
+                    Text(sendHint)
+                        .font(.system(size: 13))
+                        .foregroundStyle(sendTone == 3 ? Theme.red : Theme.secondary)
+                }
+            } header: {
+                Text("原始发送")
+            } footer: {
+                Text("identifier 固定为 0。负载按空格拆十六进制；0x20430 的负载结构未在 Dart AOT 中保留，按实车抓包逐字节对照。")
+            }
 
-                ForEach(log.recent("mirror", limit: 12).reversed()) { entry in
-                    HStack(spacing: 8) {
-                        Text(DiagFormat.time(entry.date))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Theme.tertiary)
-                        Text(entry.text)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                        Spacer(minLength: 0)
+            Section {
+                if hub.frames.isEmpty {
+                    DiagEmptyHint(text: "还没有帧。开始投屏后，0x20590 / 0x20430 / 0x10010 / 保活都会实时出现在这里。")
+                } else {
+                    ForEach(Array(hub.frames.suffix(40).reversed())) { frame in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(frame.direction)
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(frame.direction == "RX" ? Theme.indigo : Theme.orange)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background((frame.direction == "RX" ? Theme.indigo : Theme.orange).opacity(0.12), in: Capsule())
+                                Text(frame.commandText)
+                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                Text(DiagFormat.time(frame.date))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.tertiary)
+                                Spacer(minLength: 0)
+                                Text("\(frame.payload.count) B")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                            Text(frame.payloadText)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.secondary)
+                                .textSelection(.enabled)
+                                .lineLimit(3)
+                        }
+                        .padding(.vertical, 2)
                     }
                 }
             } header: {
-                Text("镜像事件")
+                HStack {
+                    Text("实时帧")
+                    Spacer()
+                    Text("最近 40 帧")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondary)
+                }
+            }
+
+            Section {
+                NavigationLink {
+                    DiagnosticsLogListView()
+                } label: {
+                    DiagRow(icon: "text.alignleft", title: "全部协议日志", detail: "\(log.entries.count) 条")
+                }
+                if let last = log.last("mirror") {
+                    Text(last.text)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Theme.secondary)
+                        .textSelection(.enabled)
+                }
+            } header: {
+                Text("事件")
             }
         }
         .listStyle(.insetGrouped)
@@ -1643,6 +1781,54 @@ struct MirrorChannelDebugView: View {
         .background(Theme.groupedBackground)
         .navigationTitle("镜像通道调试")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { DiagnosticsLog.shared.append("mirror", "打开镜像通道调试") }
+    }
+
+    private func sendRaw() {
+        let trimmed = commandHex.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "0x", with: "")
+            .replacingOccurrences(of: "0X", with: "")
+        guard let command = UInt32(trimmed, radix: 16) else {
+            sendHint = "命令不是合法 HEX（示例：20430）"
+            sendTone = 3
+            return
+        }
+        let payload = Self.parseHex(payloadHex)
+        if !payloadHex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, payload == nil {
+            sendHint = "负载 HEX 解析失败：只允许 0-9 A-F 与空格"
+            sendTone = 3
+            return
+        }
+        let ok = hub.send(command: command, payload: payload ?? Data())
+        sendHint = ok
+            ? String(format: "已发送 0x%08X（%d 字节）", command, payload?.count ?? 0)
+            : hub.lastError
+        sendTone = ok ? 1 : 3
+    }
+
+    private static func parseHex(_ text: String) -> Data? {
+        let cleaned = text
+            .replacingOccurrences(of: "0x", with: "")
+            .replacingOccurrences(of: "0X", with: "")
+            .replacingOccurrences(of: ",", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+        let tokens = cleaned.split(separator: " ").flatMap { token -> [String] in
+            if token.count > 2 {
+                return stride(from: 0, to: token.count, by: 2).map {
+                    let start = token.index(token.startIndex, offsetBy: $0)
+                    let end = token.index(start, offsetBy: min(2, token.count - $0))
+                    return String(token[start..<end])
+                }
+            }
+            return [String(token)]
+        }
+        guard !tokens.isEmpty else { return Data() }
+        var data = Data()
+        for token in tokens {
+            guard token.count == 2, let byte = UInt8(token, radix: 16) else { return nil }
+            data.append(byte)
+        }
+        return data
     }
 }
 
@@ -1650,17 +1836,29 @@ struct MirrorChannelDebugView: View {
 
 struct P2PFirmwareView: View {
     @ObservedObject private var network = DiagNetworkMonitor.shared
+    @ObservedObject private var server = FirmwareHTTPServer.shared
+    @ObservedObject private var hub = MirrorDebugHub.shared
     @State private var host = "192.168.0.1"
+    @State private var portText = "8080"
     @State private var reachable: Bool?
     @State private var detail = ""
     @State private var checking = false
     @State private var copied = false
+    @State private var showPicker = false
+    @State private var showLibrary = false
+    @State private var pickedURL: URL?
+    @State private var pickedName = ""
+    @State private var pickedSize = 0
+    @State private var startError: String?
+    @State private var notifyCommand = "10690"
+    @State private var notifyHint: String?
 
     private let steps = [
-        "仪表进入后门页，点 P2P Update（或 ADB: cf_emctl restart cf_upgrade）",
-        "手机连上车机热点，或保持 Wi-Fi Direct (P2P) 直连",
-        "确认 :10086 可连通，再回「Key OTA 推包」选固件开始推送",
-        "仪表拉包 → VerifyChecksum → 底层刷写，全程接通电源"
+        "选择固件包并启动本机文件服务器（/mmi_upgrade_files.txt 自动生成）",
+        "手机连车机热点或 P2P 直连，打开 http://本机IP:端口 自检",
+        "仪表后门页点 P2P Update（或 ADB: cf_emctl restart cf_upgrade）",
+        "观察「仪表请求」列表：车机拉清单、拉包即代表链路通",
+        "仪表 VerifyChecksum 后底层刷写，全程接通电源、勿断 Wi-Fi"
     ]
 
     var body: some View {
@@ -1674,6 +1872,157 @@ struct P2PFirmwareView: View {
                     .foregroundStyle(Theme.secondary)
             } header: {
                 Text("本机网络")
+            } footer: {
+                Text("P2P 直连没有路由器时手机没有外网，属正常现象；刷写完成后再切回正常 Wi-Fi。")
+            }
+
+            Section {
+                Button {
+                    showPicker = true
+                } label: {
+                    DiagRow(icon: "folder.badge.plus", title: "选择升级包",
+                            detail: pickedName.isEmpty ? "BIN / ZIP / GEMINI_PACK" : pickedName)
+                }
+                Button {
+                    showLibrary = true
+                } label: {
+                    DiagRow(icon: "internaldrive", title: "从本机固件库选择",
+                            detail: "\(FirmwareLibrary.shared.items.count) 个")
+                }
+                if pickedSize > 0 {
+                    DiagRow(icon: "doc", title: "已选文件",
+                            detail: "\(pickedName) · \(ByteCountFormatter.string(fromByteCount: Int64(pickedSize), countStyle: .file))",
+                            tone: Theme.green)
+                }
+                if let startError {
+                    Text(startError)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.red)
+                }
+            } header: {
+                Text("固件包")
+            } footer: {
+                Text("ZEEWHO 的 FirmwareFileServer 就提供这一份清单；车机按 /mmi_upgrade_files.txt 里的文件名回拉。")
+            }
+
+            Section {
+                HStack {
+                    Text("监听端口")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.secondary)
+                    TextField("8080", text: $portText)
+                        .font(.system(size: 15, design: .monospaced))
+                        .multilineTextAlignment(.trailing)
+                        .keyboardType(.numberPad)
+                }
+                if server.running {
+                    DiagRow(icon: "checkmark.circle.fill", title: "文件服务器运行中",
+                            detail: "\(server.port) · \(server.fileName)", tone: Theme.green)
+                    if !server.manifestURL.isEmpty {
+                        Text(server.manifestURL)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(Theme.secondary)
+                            .textSelection(.enabled)
+                    }
+                    HStack(spacing: 10) {
+                        Button {
+                            UIPasteboard.general.string = server.manifestURL
+                            copied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { copied = false }
+                        } label: {
+                            Label(copied ? "已复制" : "复制清单地址", systemImage: "doc.on.doc")
+                                .font(.system(size: 14, weight: .medium))
+                        }
+                        if let url = URL(string: server.manifestURL) {
+                            Link(destination: url) {
+                                Label("浏览器自检", systemImage: "safari")
+                                    .font(.system(size: 14, weight: .medium))
+                            }
+                        }
+                    }
+                    Button(role: .destructive) {
+                        server.stop()
+                        DiagnosticsLog.shared.append("p2p", "文件服务器已停止", tone: 2)
+                    } label: {
+                        Text("停止文件服务器")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                } else {
+                    Button {
+                        startServer()
+                    } label: {
+                        Text("启动文件服务器")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                    }
+                    .disabled(pickedURL == nil)
+                    if pickedURL == nil {
+                        Text("先选固件包。")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+            } header: {
+                Text("文件服务器")
+            } footer: {
+                Text("GET / 返回 <h1>Firmware Package</h1>；GET /mmi_upgrade_files.txt 返回文件名；GET /文件名 返回固件本体。")
+            }
+
+            if server.running || !server.requests.isEmpty {
+                Section {
+                    if server.requests.isEmpty {
+                        DiagEmptyHint(text: "还没有车机请求。点开后门页 P2P Update 后，这里应出现 GET /mmi_upgrade_files.txt。")
+                    } else {
+                        ForEach(Array(server.requests.suffix(12).reversed()), id: \.self) { line in
+                            Text(line)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("仪表请求")
+                        Spacer()
+                        Text("\(server.requests.count) 条")
+                            .font(.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+            }
+
+            Section {
+                HStack {
+                    Text("openFTPResult 命令")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.secondary)
+                    TextField("10690", text: $notifyCommand)
+                        .font(.system(size: 14, design: .monospaced))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.characters)
+                }
+                Button {
+                    notifyCar()
+                } label: {
+                    Text("通知车机：文件服务就绪")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(hub.attached ? Theme.brand : Theme.secondary)
+                }
+                .disabled(!hub.attached)
+                if let notifyHint {
+                    Text(notifyHint)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.secondary)
+                }
+                DiagRow(icon: hub.attached ? "link.circle.fill" : "link.circle",
+                        title: "P2C 控制通道",
+                        detail: hub.attached ? "已建立" : "未建立（先开始投屏）",
+                        tone: hub.attached ? Theme.green : Theme.secondary)
+            } header: {
+                Text("P2C 通知")
+            } footer: {
+                Text("ZEEWHO 用 openFTPResult(isOk) 告诉车机“文件服务已就绪”。它的数值命令码未保留在 Dart AOT 字符串里，默认 0x10690 是已确认的 FTP 簇命令；抓到真实帧后可直接改这里复验。负载固定 {\"isOk\":true}。")
             }
 
             Section {
@@ -1688,7 +2037,6 @@ struct P2PFirmwareView: View {
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                 }
-
                 Button {
                     check()
                 } label: {
@@ -1700,26 +2048,24 @@ struct P2PFirmwareView: View {
                     }
                 }
                 .disabled(checking)
-
                 if let reachable {
                     HStack(spacing: 8) {
                         Circle()
                             .fill(reachable ? Theme.green : Theme.red)
                             .frame(width: 8, height: 8)
-                        Text(reachable ? "10086 可连通，可以开始推包" : "10086 不可用：\(detail)")
+                        Text(reachable ? "10086 可连通，可回 Key OTA 推包" : "10086 不可用：\(detail)")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-
                 NavigationLink {
                     KeyOTAPushView()
                 } label: {
                     DiagRow(icon: "arrow.up.circle.fill", title: "去 Key OTA 推包", tone: Theme.brand)
                 }
             } header: {
-                Text("直连检查")
+                Text("备用通道")
             }
 
             Section {
@@ -1742,7 +2088,7 @@ struct P2PFirmwareView: View {
             } header: {
                 Text("仪表侧")
             } footer: {
-                Text("P2P 直连没有路由器时，手机会失去外网，属正常现象；刷写完成后再切回正常 Wi-Fi。")
+                Text("后门页提供 p2pUpdate / exportLog / resetFactory / wifiInf 四个功能；升级期间请勿断开车机电源或 Wi-Fi 连接。")
             }
         }
         .listStyle(.insetGrouped)
@@ -1750,6 +2096,77 @@ struct P2PFirmwareView: View {
         .background(Theme.groupedBackground)
         .navigationTitle("P2P 固件升级")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showPicker) {
+            OTAFilePicker { url in
+                showPicker = false
+                importFile(url)
+            } onCancel: {
+                showPicker = false
+            }
+        }
+        .sheet(isPresented: $showLibrary) {
+            FirmwareLibraryView { item in
+                showLibrary = false
+                pickedURL = item.url
+                pickedName = item.name
+                pickedSize = item.size
+                startError = nil
+            } onClose: {
+                showLibrary = false
+            }
+        }
+    }
+
+    private func importFile(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("p2p-\(UUID().uuidString)-\(url.lastPathComponent)")
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try? FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: destination.path)
+            let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+            pickedURL = destination
+            pickedName = url.lastPathComponent
+            pickedSize = size
+            startError = nil
+            DiagnosticsLog.shared.append("p2p", "已选固件 \(url.lastPathComponent)（\(size) 字节）", tone: 1)
+        } catch {
+            startError = "读取失败：\(error.localizedDescription)"
+            DiagnosticsLog.shared.append("p2p", "读取失败：\(error.localizedDescription)", tone: 3)
+        }
+    }
+
+    private func startServer() {
+        guard let pickedURL else { return }
+        let port = UInt16(portText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 8080
+        do {
+            try server.start(fileURL: pickedURL, port: port)
+            startError = nil
+        } catch {
+            startError = "启动失败：\(error.localizedDescription)"
+            DiagnosticsLog.shared.append("p2p", "文件服务器启动失败：\(error.localizedDescription)", tone: 3)
+        }
+    }
+
+    private func notifyCar() {
+        let trimmed = notifyCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "0x", with: "")
+            .replacingOccurrences(of: "0X", with: "")
+        guard let command = UInt32(trimmed, radix: 16) else {
+            notifyHint = "命令码不是合法 HEX"
+            return
+        }
+        let ok = hub.sendJSON(command: command, object: ["isOk": true])
+        notifyHint = ok
+            ? String(format: "已发送 0x%08X {\"isOk\":true}", command)
+            : hub.lastError
+        if ok {
+            DiagnosticsLog.shared.append("p2p", String(format: "P2C openFTPResult 0x%08X isOk=true", command), tone: 1)
+        }
     }
 
     private func check() {
