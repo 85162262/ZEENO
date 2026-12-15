@@ -299,9 +299,9 @@ enum FirmwareAnalyzer {
                 ? "音频资源包（可推，仪表自动处理 audiofinished）"
                 : "ZIP 升级包，需确认内含 Gemini 分区镜像", ok: !result.isAudioBundle))
         case .sRecord:
-            findings.append(.init(title: "包类型", detail: "MCU S-Record 固件，不能直接通过 10086 Key OTA 刷入", ok: false))
+            findings.append(.init(title: "包类型", detail: "MCU S-Record 固件，不能直接通过 10086 仪表 OTA 刷入", ok: false))
         case .t507:
-            findings.append(.init(title: "包类型", detail: "T507 / SWU 固件，不适用于 Sunplus GEMINI 10086 Key OTA", ok: false))
+            findings.append(.init(title: "包类型", detail: "T507 / SWU 固件，不适用于 Sunplus GEMINI 10086 仪表 OTA", ok: false))
         case .unknown:
             findings.append(.init(title: "包类型", detail: "未识别到 Gemini_ISP_image 魔数，车机将拒绝刷写", ok: false))
         }
@@ -355,7 +355,7 @@ enum FirmwareAnalyzer {
             result.verdict = "拒绝：MD5 不一致"
             result.canPush = false
         } else if result.kind == .gemini || result.isAudioBundle {
-            result.verdict = "通过：可进入 Key OTA 推送"
+            result.verdict = "通过：可进入仪表 OTA 推送"
             result.canPush = true
         } else {
             result.verdict = "警告：类型不在白名单"
