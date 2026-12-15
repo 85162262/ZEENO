@@ -4049,6 +4049,9 @@ extension ReceiverViewController {
                 .action("选择固件（兼容模式）", icon: ("doc.on.doc", .systemGray), detail: { [unowned self] in
                     self.meterOtaPackage?.name ?? "上面那个点不动时用这个（副本导入）"
                 }) { [unowned self] in self.meterOtaPickFirmware(copyMode: true) },
+                .action("从 App 文件夹选择", icon: ("folder", .systemGreen), detail: { [unowned self] in
+                    self.meterOtaPackage?.name ?? "文件 → 我的 iPhone → ZEENO 里的固件"
+                }) { [unowned self] in self.meterOtaPickFromAppFolder() },
                 .action("开始推送", icon: ("arrow.up.circle.fill", .systemBlue), detail: { [unowned self] in
                     if self.meterOtaRunning { return "推送中 \(Int(self.meterOtaProgress * 100))%" }
                     guard let package = self.meterOtaPackage else { return "先选择固件" }
@@ -4118,6 +4121,52 @@ extension ReceiverViewController {
         meterOtaAppend("打开选择器（\(copyMode ? "副本" : "原地")模式）…")
         reloadVisibleSettings()
         (settingsNavigation ?? self).present(picker, animated: true)
+    }
+
+    private func meterOtaPickFromAppFolder() {
+        guard !meterOtaRunning else {
+            alert("正在推送", "请先等推送结束或点「中断推送」再换固件。")
+            return
+        }
+        // 系统选择器在个别 iOS 版本 / 部分 File Provider 上会点不动，这里给一条完全绕开它的路：
+        // 固件先拷进「文件 → 我的 iPhone → ZEENO」，再在本页直接点列表里的文件。
+        let fm = FileManager.default
+        guard let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let roots = [documents, documents.appendingPathComponent("Inbox")]
+        var files: [(name: String, url: URL, size: Int)] = []
+        for root in roots {
+            let items = (try? fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                options: [.skipsHiddenFiles]
+            )) ?? []
+            for item in items {
+                let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard values?.isRegularFile == true, let size = values?.fileSize, size > 0 else { continue }
+                files.append((item.lastPathComponent, item, size))
+            }
+        }
+        guard !files.isEmpty else {
+            meterOtaAppend("App 文件夹里没有文件")
+            alert("App 文件夹是空的", "把 .bin 拷到「文件 → 我的 iPhone → ZEENO」，再点这一项。")
+            return
+        }
+        files.sort { $0.size > $1.size }
+        let sheet = UIAlertController(title: "从 App 文件夹选择",
+                                      message: "共 \(files.count) 个文件，点一个开始校验",
+                                      preferredStyle: .actionSheet)
+        for file in files {
+            let readable = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
+            sheet.addAction(UIAlertAction(title: "\(file.name) · \(readable)", style: .default) { [weak self] _ in
+                self?.meterOtaHandlePicked(file.url)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        (settingsNavigation ?? self).present(sheet, animated: true)
     }
 
     private func meterOtaHandlePicked(_ url: URL) {
