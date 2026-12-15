@@ -197,6 +197,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return formatter
     }()
 
+    /// 底部悬浮 `LiquidTabBar` 压在本页上方的高度：胶囊 44 + 上下各 5 内边距 + 8 外边距 = 62，
+    /// 再留 8 余量。滚动区留够这段高度，「停止投屏」和快捷按钮才滚得到底、点得着。
+    private static let liquidTabBarClearance: CGFloat = 70
+
     private static func formattedBuildStamp() -> String {
         let info = Bundle.main.infoDictionary
         let shortVersion = (info?["CFBundleShortVersionString"] as? String)
@@ -564,7 +568,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             versionFooterLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 18),
             versionFooterLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -18),
-            versionFooterLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+            versionFooterLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor,
+                                                      constant: -(6 + Self.liquidTabBarClearance)),
             mainStack.topAnchor.constraint(greaterThanOrEqualTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
             mainStack.bottomAnchor.constraint(lessThanOrEqualTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
             mainStack.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor).withPriority(.defaultLow),
