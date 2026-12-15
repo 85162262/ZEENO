@@ -1,26 +1,27 @@
 import CryptoKit
-import Darwin
 import Foundation
+import Network
 
 /// 极核 AE5I 仪表 Wi-Fi OTA（Sunplus Gemini 平台）。
 ///
-/// 协议从官方 Android 端 `MeterOtaActivity` + `fj2` 反编译还原，逐字节对齐：
+/// 协议从官方 Android 端 `MeterOtaActivity` + `fj2` 及 `AE5I-OTA-Tool` 还原，逐字节对齐：
 ///
 /// ```
 /// 请求/响应同构：u16 0x0000 | u32 cmd | u32 length | payload   （大端，共 10 字节头）
 /// 0x10000001  查询版本        空 payload     → 期望 UTF-8 版本串，超时 5 s
-/// 0x10000002  进度通知        仪表 → 手机    传输期间可随时出现，忽略
-/// 0x10000003  开始升级        JSON payload   → {"size":字节数,"md5":"…","name":"…","type":"gemini"}
-/// 0x10000004  开始确认        空 payload     → 超时 15 s
-/// 0x10000005  数据块          4096 字节/块   → 不单独等回执
+/// 0x10000002  进度/日志通知   仪表 → 手机    全程异步接收并忽略，不阻断传输
+/// 0x10000003  开始升级        JSON payload   → {"md5":"…","name":"…","size":字节数,"type":"gemini"}
+/// 0x10000004  开始确认        空 payload     → 最多等 5 s（部分表状态不回 ACK，超时后仍继续推分片）
+/// 0x10000005  数据块          4096 字节/块   → 基于 NWConnection 异步流控发送
 /// 0x10000007  传输结束        空 payload
 /// 0x10000006  结果            文本或二进制   → 超时 60 s
 /// ```
 ///
-/// 与官方一致的三条硬约束：
-/// 1. 仪表地址固定 `192.168.0.1:10086`，必须先连上仪表热点 `ZEEHO-xxxx`；
-/// 2. 固件 1 B ~ 512 MiB，块大小 4096，块尾不足补实际长度；
-/// 3. 结果帧只是"仪表校验响应"，**不代表刷写成功**，要等仪表重启后看版本。
+/// 2.x 升级为 Apple `Network.framework`（`NWConnection`）异步长连接实现：
+/// 1. 原生适配 iOS 本地网络权限与无互联网 Wi-Fi 热点（`ZEEHO-xxxx`）路由，消除 BSD Socket `SIGPIPE` 与 `IP_BOUND_IF` 绑错网卡问题；
+/// 2. 全程异步 `receiveLoop()` 处理 TCP 粘包/拆包与错位重对齐，传输分片期间也能持续消费仪表回传帧；
+/// 3. `push` 在同一条 TCP 长连接内完成「可选查版本 → 开始 → 分片 → 排空 → 结束 → 校验」，避免两次建连撞上仪表端口未释放；
+/// 4. 保留 `commit` 开关语义：为 `false` 时传完分片即断开，不发 `0x10000007`，仪表不会进入升级。
 public enum MeterOTACommand: UInt32 {
     case version = 0x1000_0001
     case progressNotice = 0x1000_0002
@@ -46,7 +47,7 @@ public enum MeterOTAError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case let .invalidPackage(reason): return reason
-        case let .socket(reason): return "套接字错误：\(reason)"
+        case let .socket(reason): return "连接错误：\(reason)"
         case let .connectFailed(reason): return "连接仪表失败：\(reason)"
         case let .noResponse(detail): return "仪表没有响应：\(detail)"
         case .headerMismatch: return "仪表响应消息头错误"
@@ -86,263 +87,329 @@ public struct MeterOTAPackage {
     }
 }
 
-/// 阻塞式帧通道，语义照搬官方 `fj2`（同一把 socket 上发命令、收响应）。
-final class MeterOTAFrameChannel {
-    private var fd: Int32 = -1
+private struct MeterOTAStartPayload: Encodable {
+    let md5: String
+    let name: String
+    let size: Int
+    let type: String
+}
+
+/// 基于 `NWConnection` 的异步帧通道：支持粘包拆包、错位重对齐与单次长连接全流程。
+final class MeterOTANWChannel {
     private let host: String
     private let port: UInt16
-    private let connectTimeout: TimeInterval
-    private let bindToWiFi: Bool
+    private let queue = DispatchQueue(label: "local.zynpj.meter-ota.nw")
+    private var connection: NWConnection?
+    private var recvBuffer: [UInt8] = []
     private(set) var isClosed = false
 
-    init(host: String, port: UInt16, connectTimeout: TimeInterval = 10, bindToWiFi: Bool = true) {
+    private let stateLock = NSLock()
+    private var readyContinuation: CheckedContinuation<Void, Error>?
+    private var pendingExpected: MeterOTACommand?
+    private var pendingContinuation: CheckedContinuation<Data, Error>?
+    private var pendingTimeoutWork: DispatchWorkItem?
+
+    private let inboundLock = NSLock()
+    private var inboundFrameCount = 0
+    private var lastInboundAt = Date()
+    private var suppressUnexpectedFrames = false
+
+    init(host: String, port: UInt16) {
         self.host = host
         self.port = port
-        self.connectTimeout = connectTimeout
-        self.bindToWiFi = bindToWiFi
     }
 
-    deinit { close() }
-
-    /// 先按系统默认路由直连一次（iPhone 会自己把仪表私网地址交给 Wi-Fi），
-    /// 失败再把 socket 钉到 Wi-Fi 网卡重试一遍。
-    ///
-    /// 之前是「无条件先绑定」：手机同时开着蜂窝时，`IP_BOUND_IF` 一旦绑错网卡，
-    /// `connect` 会直接返回 `Host is down`，仪表侧连 SYN 都收不到。
-    func open() throws {
-        var attempts: [Bool] = [false]
-        if bindToWiFi { attempts.append(true) }
-
-        var firstError: MeterOTAError?
-        for bindWiFi in attempts {
-            do {
-                try connectOnce(bindToWiFi: bindWiFi)
-                return
-            } catch let error as MeterOTAError {
-                if firstError == nil { firstError = error }
-                close()
-            }
-        }
-        throw firstError ?? MeterOTAError.connectFailed("未知错误")
+    deinit {
+        close()
     }
 
-    private func connectOnce(bindToWiFi: Bool) throws {
-        let sock = socket(AF_INET, SOCK_STREAM, 0)
-        guard sock >= 0 else { throw MeterOTAError.socket(String(cString: strerror(errno))) }
-        fd = sock
-
-        if bindToWiFi, let index = Self.wifiInterfaceIndex() {
-            var idx = index
-            _ = setsockopt(sock, IPPROTO_IP, Self.IP_BOUND_IF, &idx, socklen_t(MemoryLayout<UInt32>.size))
+    func open(timeout: TimeInterval = 10) async throws {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            throw MeterOTAError.connectFailed("端口无效 \(port)")
+        }
+        let params = NWParameters.tcp
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
+        queue.sync {
+            self.connection = conn
+            self.isClosed = false
+            self.recvBuffer.removeAll(keepingCapacity: false)
         }
 
-        var addr = sockaddr_in()
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else {
-            close()
-            throw MeterOTAError.connectFailed("地址无效 \(host)")
-        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let connectTimeout = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.resumeReady(with: .failure(MeterOTAError.noResponse(
+                    "连接 \(self.host):\(self.port) 在 \(Int(timeout)) 秒内没有回应，请确认已连上仪表热点 ZEEHO-xxxx 并允许本地网络权限"
+                )))
+                self.close()
+            }
 
-        // 非阻塞 connect + select，拿到可控的连接超时
-        let flags = fcntl(sock, F_GETFL, 0)
-        _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+            self.stateLock.lock()
+            self.readyContinuation = continuation
+            self.stateLock.unlock()
 
-        let rc = withUnsafePointer(to: &addr) { raw -> Int32 in
-            raw.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                Darwin.connect(sock, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            conn.stateUpdateHandler = { [weak self] state in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    connectTimeout.cancel()
+                    self.inboundLock.lock()
+                    self.lastInboundAt = Date()
+                    self.inboundLock.unlock()
+                    self.resumeReady(with: .success(()))
+                    self.receiveLoop()
+                case let .failed(error):
+                    connectTimeout.cancel()
+                    let err = MeterOTAError.connectFailed(error.localizedDescription)
+                    self.resumeReady(with: .failure(err))
+                    self.failPending(err)
+                case .cancelled:
+                    connectTimeout.cancel()
+                    self.resumeReady(with: .failure(MeterOTAError.cancelled))
+                    self.failPending(MeterOTAError.cancelled)
+                default:
+                    break
+                }
             }
+            conn.start(queue: self.queue)
+            self.queue.asyncAfter(deadline: .now() + timeout, execute: connectTimeout)
         }
-        if rc != 0 {
-            guard errno == EINPROGRESS else {
-                let message = String(cString: strerror(errno))
-                close()
-                throw MeterOTAError.connectFailed(message + diagnosticSuffix())
-            }
-            var writeSet = fd_set()
-            Self.fdSet(sock, &writeSet)
-            var tv = timeval(tv_sec: Int(connectTimeout), tv_usec: 0)
-            let ready = select(sock + 1, nil, &writeSet, nil, &tv)
-            if ready <= 0 {
-                close()
-                throw MeterOTAError.noResponse(
-                    "已连上网络（本机 Wi-Fi \(Self.localWiFiDescription())），但 \(host):\(port) 在 \(Int(connectTimeout)) 秒内没有回应"
-                )
-            }
-            var soError: Int32 = 0
-            var len = socklen_t(MemoryLayout<Int32>.size)
-            getsockopt(sock, SOL_SOCKET, SO_ERROR, &soError, &len)
-            if soError != 0 {
-                let message = String(cString: strerror(soError))
-                close()
-                throw MeterOTAError.connectFailed(message + diagnosticSuffix())
-            }
-        }
-        _ = fcntl(sock, F_SETFL, flags)
-        Self.setTimeout(sock, SO_RCVTIMEO, 5)
-        Self.setTimeout(sock, SO_SNDTIMEO, 20)
-    }
-
-    /// 错误提示带上目标地址和本机 Wi-Fi 地址，出问题一眼看出手机在哪个网段
-    private func diagnosticSuffix() -> String {
-        "（目标 \(host):\(port)，本机 Wi-Fi \(Self.localWiFiDescription())）"
     }
 
     func close() {
+        stateLock.lock()
+        let already = isClosed
         isClosed = true
-        if fd >= 0 {
-            Darwin.close(fd)
-            fd = -1
+        stateLock.unlock()
+        if !already {
+            resumeReady(with: .failure(MeterOTAError.cancelled))
+            failPending(MeterOTAError.cancelled)
+        }
+        queue.async {
+            self.connection?.stateUpdateHandler = nil
+            self.connection?.cancel()
+            self.connection = nil
         }
     }
 
-    // MARK: - 帧
-
-    func send(_ command: MeterOTACommand, payload: Data) throws {
-        guard fd >= 0 else { throw MeterOTAError.socket("连接已关闭") }
-        var frame = Data(capacity: 10 + payload.count)
-        frame.append(contentsOf: [UInt8(0), UInt8(0)])
-        frame.append(contentsOf: Self.bigEndianBytes(command.rawValue))
-        frame.append(contentsOf: Self.bigEndianBytes(UInt32(payload.count)))
-        frame.append(payload)
-        try writeAll(frame)
+    func setSuppressUnexpectedFrames(_ value: Bool) {
+        inboundLock.lock()
+        suppressUnexpectedFrames = value
+        inboundLock.unlock()
     }
 
-    /// 收一帧，只接受 `expected`；`progressNotice` 收到就回调并继续等。
-    func receive(_ expected: MeterOTACommand, timeout: TimeInterval,
-                 onNotice: ((Data) -> Void)? = nil) throws -> Data {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let header = try readExactly(10, deadline: deadline, step: "读响应头")
-            guard header[0] == 0, header[1] == 0 else { throw MeterOTAError.headerMismatch }
-            let cmdRaw = Self.uint32(header, at: 2)
-            let length = Int(Self.uint32(header, at: 6))
-            guard length >= 0, length <= 65536 else { throw MeterOTAError.lengthInvalid(length) }
-            let body = length == 0 ? Data() : try readExactly(length, deadline: deadline, step: "读响应体")
-            if let cmd = MeterOTACommand(rawValue: cmdRaw) {
-                if cmd == .progressNotice {
-                    onNotice?(body)
-                    continue
+    func inboundCount() -> Int {
+        inboundLock.lock()
+        defer { inboundLock.unlock() }
+        return inboundFrameCount
+    }
+
+    func lastInboundDate() -> Date {
+        inboundLock.lock()
+        defer { inboundLock.unlock() }
+        return lastInboundAt
+    }
+
+    func send(_ command: MeterOTACommand, payload: Data, stallTimeout: TimeInterval = 45) async throws {
+        let frame = Self.encodeFrame(command, payload: payload)
+        try await sendRaw(frame, stallTimeout: stallTimeout)
+    }
+
+    func request(_ command: MeterOTACommand,
+                 payload: Data,
+                 expecting: MeterOTACommand,
+                 timeout: TimeInterval) async throws -> Data {
+        let frame = Self.encodeFrame(command, payload: payload)
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            queue.async {
+                if self.isClosed || self.connection == nil {
+                    continuation.resume(throwing: MeterOTAError.cancelled)
+                    return
                 }
-                if cmd == expected { return body }
+                self.stateLock.lock()
+                self.pendingExpected = expecting
+                self.pendingContinuation = continuation
+                self.stateLock.unlock()
+
+                let timeoutWork = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    let step = expecting == .result ? "仪表校验结果" : "仪表响应"
+                    self.failPending(MeterOTAError.timeout(step))
+                }
+                self.stateLock.lock()
+                self.pendingTimeoutWork?.cancel()
+                self.pendingTimeoutWork = timeoutWork
+                self.stateLock.unlock()
+                self.queue.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
+
+                self.connection?.send(content: frame, contentContext: .defaultMessage, isComplete: true, completion: .contentProcessed { [weak self] error in
+                    if let error {
+                        self?.failPending(MeterOTAError.socket(error.localizedDescription))
+                    }
+                })
             }
-            throw MeterOTAError.outOfOrder("0x" + String(cmdRaw, radix: 16))
         }
-        throw MeterOTAError.timeout(expected == .result ? "仪表校验结果" : "仪表响应")
     }
 
-    // MARK: - 底层读写
+    // MARK: - 内部收发
 
-    private func writeAll(_ data: Data) throws {
-        var offset = 0
-        let bytes = [UInt8](data)
-        while offset < bytes.count {
-            let sent = bytes.withUnsafeBytes { raw -> Int in
-                Darwin.send(fd, raw.baseAddress!.advanced(by: offset), bytes.count - offset, 0)
-            }
-            if sent <= 0 {
-                if errno == EINTR { continue }
-                throw MeterOTAError.socket(String(cString: strerror(errno)))
-            }
-            offset += sent
-        }
-    }
-
-    private func readExactly(_ count: Int, deadline: Date, step: String) throws -> Data {
-        var buffer = [UInt8](repeating: 0, count: count)
-        var got = 0
-        while got < count {
-            if isClosed { throw MeterOTAError.cancelled }
-            let remaining = deadline.timeIntervalSinceNow
-            if remaining <= 0 { throw MeterOTAError.timeout(step) }
-            Self.setTimeout(fd, SO_RCVTIMEO, max(1, ceil(remaining)))
-            let rc = buffer.withUnsafeMutableBytes { raw -> Int in
-                Darwin.recv(fd, raw.baseAddress!.advanced(by: got), count - got, 0)
-            }
-            if rc > 0 { got += rc; continue }
-            if rc == 0 { throw MeterOTAError.connectFailed("仪表断开了连接") }
-            if errno == EINTR { continue }
-            if errno == EAGAIN || errno == EWOULDBLOCK { throw MeterOTAError.timeout(step) }
-            throw MeterOTAError.socket(String(cString: strerror(errno)))
-        }
-        return Data(buffer)
-    }
-
-    // MARK: - 工具
-
-    private static let IP_BOUND_IF: Int32 = 25 // <netinet/in.h>，Darwin 的 Swift 导入里不稳定，写死
-
-    /// 本机 Wi-Fi 的 IPv4 地址，纯给报错文案用：出问题时能看出手机到底在哪个网段
-    static func localWiFiDescription() -> String {
-        var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return "未知" }
-        defer { freeifaddrs(head) }
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
-        var hits: [String] = []
-        while let item = cursor {
-            let flags = Int32(item.pointee.ifa_flags)
-            let name = String(cString: item.pointee.ifa_name)
-            if flags & IFF_UP != 0, item.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET) {
-                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                let rc = getnameinfo(item.pointee.ifa_addr, socklen_t(item.pointee.ifa_addr.pointee.sa_len),
-                                     &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST)
-                if rc == 0 {
-                    let ip = String(cString: buffer)
-                    if ip.hasPrefix("192.168.0.") || name == "en0" {
-                        hits.append("\(ip)@\(name)")
+    private func sendRaw(_ data: Data, stallTimeout: TimeInterval) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                guard !self.isClosed, let conn = self.connection else {
+                    continuation.resume(throwing: MeterOTAError.cancelled)
+                    return
+                }
+                let lock = NSLock()
+                var finished = false
+                var stallWork: DispatchWorkItem?
+                let finish: (Error?) -> Void = { error in
+                    lock.lock()
+                    defer { lock.unlock() }
+                    guard !finished else { return }
+                    finished = true
+                    stallWork?.cancel()
+                    stallWork = nil
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume()
                     }
                 }
-            }
-            cursor = item.pointee.ifa_next
-        }
-        return hits.isEmpty ? "未连接 Wi-Fi" : hits.joined(separator: ",")
-    }
 
-    private static func wifiInterfaceIndex() -> UInt32? {
-        var head: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&head) == 0, let first = head else { return nil }
-        defer { freeifaddrs(head) }
-        var cursor: UnsafeMutablePointer<ifaddrs>? = first
-        var fallback: UInt32?
-        while let item = cursor {
-            let flags = Int32(item.pointee.ifa_flags)
-            let name = String(cString: item.pointee.ifa_name)
-            if flags & IFF_UP != 0, item.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET) {
-                if name == "en0" { return if_nametoindex("en0") }
-                if fallback == nil { fallback = if_nametoindex(name) }
-            }
-            cursor = item.pointee.ifa_next
-        }
-        return fallback
-    }
+                let work = DispatchWorkItem {
+                    finish(MeterOTAError.timeout("发送数据块超时（\(Int(stallTimeout)) 秒无进展）"))
+                }
+                stallWork = work
+                self.queue.asyncAfter(deadline: .now() + stallTimeout, execute: work)
 
-    private static func fdSet(_ fd: Int32, _ set: inout fd_set) {
-        let offset = Int(fd / 32)
-        let bit = Int32(1) << (fd % 32)
-        withUnsafeMutablePointer(to: &set) { raw in
-            raw.withMemoryRebound(to: Int32.self, capacity: 32) { table in
-                table[offset] |= bit
+                conn.send(content: data, contentContext: .defaultMessage, isComplete: true, completion: .contentProcessed { error in
+                    if let error {
+                        finish(MeterOTAError.socket(error.localizedDescription))
+                    } else {
+                        finish(nil)
+                    }
+                })
             }
         }
     }
 
-    private static func setTimeout(_ fd: Int32, _ option: Int32, _ seconds: TimeInterval) {
-        var tv = timeval(tv_sec: Int(seconds), tv_usec: Int32((seconds - floor(seconds)) * 1_000_000))
-        setsockopt(fd, SOL_SOCKET, option, &tv, socklen_t(MemoryLayout<timeval>.size))
+    private func receiveLoop() {
+        guard !isClosed, let conn = connection else { return }
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                self.recvBuffer.append(contentsOf: data)
+                self.processBuffer()
+            }
+            if let error {
+                self.failPending(MeterOTAError.socket(error.localizedDescription))
+                return
+            }
+            if isComplete {
+                self.failPending(MeterOTAError.connectFailed("仪表断开了连接"))
+                return
+            }
+            self.receiveLoop()
+        }
     }
 
-    private static func bigEndianBytes(_ value: UInt32) -> [UInt8] {
-        let v = value.bigEndian
-        return [UInt8(v >> 24 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)]
+    private func processBuffer() {
+        while recvBuffer.count >= 10 {
+            // 魔数 0x00 0x00 对齐：若头部错位则丢弃 1 字节继续向后对齐
+            if recvBuffer[0] != 0 || recvBuffer[1] != 0 {
+                recvBuffer.removeFirst()
+                continue
+            }
+            let cmdRaw = Self.uint32(recvBuffer, at: 2)
+            let length = Int(Self.uint32(recvBuffer, at: 6))
+            guard length >= 0, length <= 65536 else {
+                failPending(MeterOTAError.lengthInvalid(length))
+                recvBuffer.removeFirst()
+                continue
+            }
+            let total = 10 + length
+            guard recvBuffer.count >= total else { break }
+
+            let body = length == 0 ? Data() : Data(recvBuffer[10..<total])
+            recvBuffer.removeFirst(total)
+            handleInboundFrame(cmdRaw: cmdRaw, body: body)
+        }
     }
 
-    private static func uint32(_ bytes: Data, at offset: Int) -> UInt32 {
-        (UInt32(bytes[offset]) << 24) | (UInt32(bytes[offset + 1]) << 16)
-            | (UInt32(bytes[offset + 2]) << 8) | UInt32(bytes[offset + 3])
+    private func handleInboundFrame(cmdRaw: UInt32, body: Data) {
+        inboundLock.lock()
+        inboundFrameCount += 1
+        lastInboundAt = Date()
+        let suppress = suppressUnexpectedFrames
+        inboundLock.unlock()
+
+        if let cmd = MeterOTACommand(rawValue: cmdRaw) {
+            if cmd == .progressNotice {
+                return
+            }
+            stateLock.lock()
+            let expected = pendingExpected
+            stateLock.unlock()
+            if expected == cmd {
+                resumePending(with: .success(body))
+                return
+            }
+            // 分片发送期间或刚切到下一阶段时，仪表可能晚到 beginAck / version，不视为致命错序
+            if suppress || cmd == .beginAck {
+                return
+            }
+        }
+        if !suppress {
+            failPending(MeterOTAError.outOfOrder("0x" + String(cmdRaw, radix: 16)))
+        }
+    }
+
+    private func resumeReady(with result: Result<Void, Error>) {
+        stateLock.lock()
+        let cont = readyContinuation
+        readyContinuation = nil
+        stateLock.unlock()
+        cont?.resume(with: result)
+    }
+
+    private func resumePending(with result: Result<Data, Error>) {
+        stateLock.lock()
+        let cont = pendingContinuation
+        let work = pendingTimeoutWork
+        pendingContinuation = nil
+        pendingExpected = nil
+        pendingTimeoutWork = nil
+        stateLock.unlock()
+        work?.cancel()
+        cont?.resume(with: result)
+    }
+
+    private func failPending(_ error: Error) {
+        resumePending(with: .failure(error))
+    }
+
+    private static func encodeFrame(_ command: MeterOTACommand, payload: Data) -> Data {
+        var frame = Data(capacity: 10 + payload.count)
+        frame.append(0x00)
+        frame.append(0x00)
+        var cmd = command.rawValue.bigEndian
+        withUnsafeBytes(of: &cmd) { frame.append(contentsOf: $0) }
+        var len = UInt32(payload.count).bigEndian
+        withUnsafeBytes(of: &len) { frame.append(contentsOf: $0) }
+        frame.append(payload)
+        return frame
+    }
+
+    private static func uint32(_ bytes: [UInt8], at offset: Int) -> UInt32 {
+        (UInt32(bytes[offset]) << 24)
+            | (UInt32(bytes[offset + 1]) << 16)
+            | (UInt32(bytes[offset + 2]) << 8)
+            | UInt32(bytes[offset + 3])
     }
 }
 
-/// 面向 UI 的门面：所有阻塞 I/O 都在私有串行队列上跑，回调回主线程。
+/// 面向 UI 的门面：所有网络 I/O 跑在 Swift Task + `NWConnection` 上，回调回主线程。
 public final class MeterOTAClient {
     public static let shared = MeterOTAClient()
 
@@ -350,114 +417,165 @@ public final class MeterOTAClient {
     public let port: UInt16 = 10086
     public private(set) var deviceVersion: String?
 
-    private let queue = DispatchQueue(label: "local.zynpj.meter-ota", qos: .userInitiated)
-    private var channel: MeterOTAFrameChannel?
+    private let lock = NSLock()
+    private var channel: MeterOTANWChannel?
     private var cancelled = false
 
     /// 只查版本，不动固件（官方 0x10000001）。
     public func queryVersion(completion: @escaping (Result<String, MeterOTAError>) -> Void) {
-        queue.async {
+        Task {
+            let ch = self.prepareChannel()
+            defer { self.cleanupChannel(ch) }
             do {
-                let channel = try self.openChannel()
-                defer { self.closeChannel() }
-                try channel.send(.version, payload: Data())
-                let data = try channel.receive(.version, timeout: 5)
+                try await ch.open(timeout: 10)
+                let data = try await ch.request(.version, payload: Data(), expecting: .version, timeout: 5)
                 let version = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !version.isEmpty else { throw MeterOTAError.device("仪表未返回版本，已停止推送") }
                 self.deviceVersion = version
-                DispatchQueue.main.async { completion(.success(version)) }
+                await MainActor.run { completion(.success(version)) }
             } catch let error as MeterOTAError {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                await MainActor.run { completion(.failure(error)) }
             } catch {
-                DispatchQueue.main.async { completion(.failure(.socket(error.localizedDescription))) }
+                await MainActor.run { completion(.failure(.socket(error.localizedDescription))) }
             }
         }
     }
 
-    /// 完整推送：begin → beginAck → 4096 字节分块 → finish → result。
+    /// 完整单连接推送：连接 →（可选查版本，失败不阻断）→ begin → beginAck → 4096 字节分片 →（排空）→ finish → result。
     /// commit = false 时只把整包送进仪表并核对 size/MD5，不发送 0x10000007 提交帧 ——
     /// 官方实现里提交帧就是触发点，不发它仪表不会进入升级（协议里没有第二个「开始刷写」命令）。
     public func push(package: MeterOTAPackage,
                      commit: Bool = true,
                      progress: @escaping (Double) -> Void,
                      completion: @escaping (Result<String, MeterOTAError>) -> Void) {
-        queue.async {
+        Task {
+            let ch = self.prepareChannel()
+            defer { self.cleanupChannel(ch) }
             do {
                 guard package.byteSize > 0, package.byteSize <= 512 * 1024 * 1024 else {
                     throw MeterOTAError.invalidPackage("固件大小无效")
                 }
-                let channel = try self.openChannel()
-                defer { self.closeChannel() }
 
-                let meta: [String: Any] = [
-                    "size": package.byteSize,
-                    "md5": package.md5Hex,
-                    "name": package.name,
-                    "type": "gemini",
-                ]
-                let metaData = try JSONSerialization.data(withJSONObject: meta, options: [])
+                try await ch.open(timeout: 10)
+                if self.isCancelled() { throw MeterOTAError.cancelled }
 
-                try channel.send(.begin, payload: metaData)
-                _ = try channel.receive(.beginAck, timeout: 15)
+                // 同一条长连接上顺便查一次版本（失败不阻断升级，与 AE5I-OTA-Tool 一致）
+                if let verData = try? await ch.request(.version, payload: Data(), expecting: .version, timeout: 5) {
+                    let version = String(decoding: verData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !version.isEmpty { self.deviceVersion = version }
+                }
+                if self.isCancelled() { throw MeterOTAError.cancelled }
 
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .sortedKeys
+                let meta = MeterOTAStartPayload(
+                    md5: package.md5Hex,
+                    name: package.name,
+                    size: package.byteSize,
+                    type: "gemini"
+                )
+                let metaData = try encoder.encode(meta)
+
+                // 给 5 秒等待 beginAck；部分仪表状态不回 0x10000004，超时后仍继续推正文
+                do {
+                    _ = try await ch.request(.begin, payload: metaData, expecting: .beginAck, timeout: 5)
+                } catch MeterOTAError.timeout {
+                    // 不阻断，晚到的 ACK 会在 receiveLoop 里被吞掉
+                }
+                if self.isCancelled() { throw MeterOTAError.cancelled }
+
+                // 分片传输阶段允许仪表异步回传 ACK/日志帧，不因意外帧中止
+                ch.setSuppressUnexpectedFrames(true)
                 let handle = try FileHandle(forReadingFrom: package.url)
                 defer { try? handle.close() }
                 var sent = 0
                 var lastPercent = -1
                 while true {
-                    if self.cancelled { throw MeterOTAError.cancelled }
+                    if self.isCancelled() { throw MeterOTAError.cancelled }
                     let block = try handle.read(upToCount: 4096) ?? Data()
                     if block.isEmpty { break }
-                    try channel.send(.chunk, payload: block)
+                    try await ch.send(.chunk, payload: block, stallTimeout: 45)
                     sent += block.count
                     let percent = Int(Double(sent) * 100.0 / Double(package.byteSize))
                     if percent != lastPercent {
                         lastPercent = percent
-                        DispatchQueue.main.async { progress(Double(percent) / 100.0) }
+                        await MainActor.run { progress(Double(percent) / 100.0) }
                     }
                 }
                 guard sent == package.byteSize else { throw MeterOTAError.invalidPackage("固件大小发生变化") }
 
                 // 只校验模式：到这儿就断开，不提交。仪表等不到 0x10000007 会自己放弃这次升级。
                 guard commit else {
-                    DispatchQueue.main.async {
+                    await MainActor.run {
                         completion(.success("未提交：已发送 \(sent) 字节并核对 size/MD5，未发 0x10000007，仪表不会升级"))
                     }
                     return
                 }
 
-                try channel.send(.finish, payload: Data())
-                let result = try channel.receive(.result, timeout: 60)
+                // 若传输期间收到过仪表回包，等待其写闪存排空再发 0x10000007
+                if ch.inboundCount() > 0 {
+                    let drainStart = Date()
+                    while true {
+                        if self.isCancelled() { throw MeterOTAError.cancelled }
+                        let elapsed = Date().timeIntervalSince(drainStart)
+                        let quiet = Date().timeIntervalSince(ch.lastInboundDate())
+                        if quiet >= 6, elapsed >= 6 { break }
+                        if elapsed > 90 { break }
+                        try await Task.sleep(nanoseconds: 200_000_000)
+                    }
+                }
+
+                ch.setSuppressUnexpectedFrames(false)
+                let result = try await ch.request(.finish, payload: Data(), expecting: .result, timeout: 60)
                 let text = Self.describe(result)
-                DispatchQueue.main.async { completion(.success(text)) }
+                await MainActor.run { completion(.success(text)) }
             } catch let error as MeterOTAError {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                await MainActor.run { completion(.failure(error)) }
             } catch {
-                DispatchQueue.main.async { completion(.failure(.socket(error.localizedDescription))) }
+                await MainActor.run { completion(.failure(.socket(error.localizedDescription))) }
             }
         }
     }
 
     public func cancel() {
+        lock.lock()
         cancelled = true
-        queue.async { self.channel?.close() }
+        let ch = channel
+        channel = nil
+        lock.unlock()
+        ch?.close()
     }
 
-    public func resetCancelFlag() { cancelled = false }
+    public func resetCancelFlag() {
+        lock.lock()
+        cancelled = false
+        lock.unlock()
+    }
 
     // MARK: - 私有
 
-    private func openChannel() throws -> MeterOTAFrameChannel {
+    private func prepareChannel() -> MeterOTANWChannel {
+        lock.lock()
         cancelled = false
-        let channel = MeterOTAFrameChannel(host: host, port: port)
-        try channel.open()
-        self.channel = channel
-        return channel
+        let old = channel
+        let ch = MeterOTANWChannel(host: host, port: port)
+        channel = ch
+        lock.unlock()
+        old?.close()
+        return ch
     }
 
-    private func closeChannel() {
-        channel?.close()
-        channel = nil
+    private func cleanupChannel(_ ch: MeterOTANWChannel) {
+        ch.close()
+        lock.lock()
+        if channel === ch { channel = nil }
+        lock.unlock()
+    }
+
+    private func isCancelled() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
     }
 
     /// 结果帧是"人看的字符串"也可能是二进制：可打印就出文本（≤2048），否则给 HEX（≤256 字节）。

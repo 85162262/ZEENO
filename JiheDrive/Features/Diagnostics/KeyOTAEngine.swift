@@ -64,10 +64,11 @@ enum OTAWire {
 
     /// 从 10 字节头解析 cmd 与 payload 长度（手写取字节，避免对齐问题）。
     static func parseHeader(_ head: [UInt8]) -> (cmd: Cmd, length: Int)? {
-        guard head.count >= headerSize else { return nil }
+        guard head.count >= headerSize, head[0] == 0, head[1] == 0 else { return nil }
         let raw = UInt32(head[2]) << 24 | UInt32(head[3]) << 16 | UInt32(head[4]) << 8 | UInt32(head[5])
         guard let cmd = Cmd(rawValue: raw) else { return nil }
         let length = Int(UInt32(head[6]) << 24 | UInt32(head[7]) << 16 | UInt32(head[8]) << 8 | UInt32(head[9]))
+        guard length >= 0, length <= 65536 else { return nil }
         return (cmd, length)
     }
 }
@@ -220,6 +221,13 @@ final class KeyOTAEngine: ObservableObject {
         loggedFirstInbound = false
         inboundLock.unlock()
 
+        defer {
+            queue.async {
+                self.connection?.stateUpdateHandler = nil
+                self.connection?.cancel()
+                self.connection = nil
+            }
+        }
         do {
             let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
             guard !data.isEmpty else { throw OTAError.emptyFile }
@@ -477,18 +485,20 @@ final class KeyOTAEngine: ObservableObject {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             let box = ReplyBox(continuation)
             queue.async {
-                self.pendingCmd = expecting
-                self.pendingBox = box
-                self.sendRaw(OTAWire.packet(cmd, payload: payload)) { error in
-                    if let error { box.resume(.failure(error)) }
-                }
-                self.queue.asyncAfter(deadline: .now() + timeout) {
-                    if self.pendingBox === box {
+                let timer = DispatchWorkItem { [weak self] in
+                    if let self, self.pendingBox === box {
                         self.pendingCmd = nil
                         self.pendingBox = nil
                     }
                     box.resume(.failure(OTAError.timeout))
                 }
+                box.attachTimer(timer)
+                self.pendingCmd = expecting
+                self.pendingBox = box
+                self.sendRaw(OTAWire.packet(cmd, payload: payload)) { error in
+                    if let error { box.resume(.failure(error)) }
+                }
+                self.queue.asyncAfter(deadline: .now() + timeout, execute: timer)
             }
         }
     }
@@ -500,12 +510,14 @@ final class KeyOTAEngine: ObservableObject {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let box = VoidReplyBox(continuation)
             queue.async {
+                let timer = DispatchWorkItem {
+                    box.finish(OTAError.rejected("写入 10086 超时（\(Int(stallTimeout)) 秒无进展）：仪表没有在读数据，给它断电重启后再试"))
+                }
+                box.attachTimer(timer)
                 self.sendRaw(packet) { error in
                     box.finish(error)
                 }
-                self.queue.asyncAfter(deadline: .now() + stallTimeout) {
-                    box.finish(OTAError.rejected("写入 10086 超时（\(Int(stallTimeout)) 秒无进展）：仪表没有在读数据，给它断电重启后再试"))
-                }
+                self.queue.asyncAfter(deadline: .now() + stallTimeout, execute: timer)
             }
         }
     }
@@ -573,17 +585,32 @@ final class KeyOTAEngine: ObservableObject {
 private final class ReplyBox {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Data, Error>?
+    private var timer: DispatchWorkItem?
 
     init(_ continuation: CheckedContinuation<Data, Error>) {
         self.continuation = continuation
     }
 
+    func attachTimer(_ item: DispatchWorkItem) {
+        lock.lock()
+        if continuation == nil {
+            lock.unlock()
+            item.cancel()
+            return
+        }
+        timer = item
+        lock.unlock()
+    }
+
     func resume(_ result: Result<Data, Error>) {
         lock.lock()
-        defer { lock.unlock() }
-        guard let continuation else { return }
-        self.continuation = nil
-        continuation.resume(with: result)
+        let cont = continuation
+        let work = timer
+        continuation = nil
+        timer = nil
+        lock.unlock()
+        work?.cancel()
+        cont?.resume(with: result)
     }
 }
 
@@ -591,20 +618,35 @@ private final class ReplyBox {
 private final class VoidReplyBox {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Void, Error>?
+    private var timer: DispatchWorkItem?
 
     init(_ continuation: CheckedContinuation<Void, Error>) {
         self.continuation = continuation
     }
 
+    func attachTimer(_ item: DispatchWorkItem) {
+        lock.lock()
+        if continuation == nil {
+            lock.unlock()
+            item.cancel()
+            return
+        }
+        timer = item
+        lock.unlock()
+    }
+
     func finish(_ error: Error?) {
         lock.lock()
-        defer { lock.unlock() }
-        guard let continuation else { return }
-        self.continuation = nil
+        let cont = continuation
+        let work = timer
+        continuation = nil
+        timer = nil
+        lock.unlock()
+        work?.cancel()
         if let error {
-            continuation.resume(throwing: error)
+            cont?.resume(throwing: error)
         } else {
-            continuation.resume()
+            cont?.resume()
         }
     }
 }
