@@ -432,13 +432,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         heroVersionLabel.text = Self.shortVersionText()
         heroVersionLabel.accessibilityLabel = "应用版本 \(Self.shortVersionText())"
 
-        let heroStack = UIStackView(arrangedSubviews: [previewCard, controlCard, statusLabel, modeBadgeContainer, heroVersionLabel])
+        // 「停止投屏」放在「正在投屏」正下方，永远是首屏可见、不需要滚动去够。
+        let heroStack = UIStackView(arrangedSubviews: [previewCard, controlCard, statusLabel, startButton, modeBadgeContainer, heroVersionLabel])
         heroStack.axis = .vertical
         heroStack.alignment = .center
         heroStack.spacing = 8
         heroStack.setCustomSpacing(10, after: previewCard)
         heroStack.setCustomSpacing(16, after: controlCard)
+        heroStack.setCustomSpacing(12, after: statusLabel)
+        heroStack.setCustomSpacing(10, after: startButton)
         heroStack.setCustomSpacing(6, after: modeBadgeContainer)
+        // heroStack 是 center 对齐，主按钮要自己撑满整行宽度。
+        startButton.widthAnchor.constraint(equalTo: heroStack.widthAnchor).isActive = true
         // 卡片隐藏时这条约束也要停用，否则和 UIStackView 给隐藏子视图的零宽约束打架。
         previewWidthConstraint = previewCard.widthAnchor.constraint(equalTo: heroStack.widthAnchor)
         // 控制卡同理：只在显示时占满整行宽度，隐藏时让 stack 把它收成 0。
@@ -524,9 +529,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         quickActions.spacing = 10
         quickActions.heightAnchor.constraint(equalToConstant: 42).isActive = true
 
-        let actionStack = UIStackView(arrangedSubviews: [startButton, quickActions])
-        actionStack.axis = .vertical
-        actionStack.spacing = 10
+        // 主按钮已搬到 heroStack 的「正在投屏」下方，这里只剩快捷胶囊。
+        let actionStack = quickActions
 
         logView.isEditable = false
         logView.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
