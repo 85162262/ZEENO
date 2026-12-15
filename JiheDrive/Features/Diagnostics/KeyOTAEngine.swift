@@ -177,6 +177,8 @@ final class KeyOTAEngine: ObservableObject {
     private var lastInboundAt = Date()
     private let inboundLock = NSLock()
     private var inboundFrames = 0
+    /// 只把第一段收到的原始字节打进日志（判断真表到底有没有开口说话）
+    private var loggedFirstInbound = false
 
     // MARK: 对外
 
@@ -211,6 +213,12 @@ final class KeyOTAEngine: ObservableObject {
         sentBytes = 0
         verifyResponse = "—"
         instrumentVersion = "—"
+        // 每次推送都从零统计回包，否则上一轮的回包会让“沉默型仪表”判断失效。
+        inboundLock.lock()
+        inboundFrames = 0
+        lastInboundAt = Date()
+        loggedFirstInbound = false
+        inboundLock.unlock()
 
         do {
             let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
@@ -247,8 +255,15 @@ final class KeyOTAEngine: ObservableObject {
             let payload = try encoder.encode(info)
             log("OTA_START \(String(data: payload, encoding: .utf8) ?? "")")
 
-            _ = try await request(.otaStart, payload: payload, timeout: 15, expecting: .otaPrepare)
-            log("仪表已就绪，开始分片传输（4KB/片）", tone: 1)
+            // 原版（参照实现）发完 START 就直接推正文，不等仪表 ACK —— 真表在部分状态下
+            // 根本不回 0x10000004，卡 15 秒只会白白判失败。这里给 3 秒机会收 ACK，
+            // 收不到也照常往下推；ACK 晚到会被 receiveLoop 当成普通帧记下来。
+            do {
+                let ack = try await request(.otaStart, payload: payload, timeout: 3, expecting: .otaPrepare)
+                log("仪表已回 OTA_PREPARE（\(ack.count) 字节），开始分片传输（4KB/片）", tone: 1)
+            } catch OTAError.timeout {
+                log("仪表未回 OTA_PREPARE，按原版直传继续（不阻塞）", tone: 2)
+            }
 
             setPhase(.transferring)
             var sent = 0
@@ -285,28 +300,33 @@ final class KeyOTAEngine: ObservableObject {
                 return
             }
 
-            // ZEEWHO 的 KeyOTA 在发 OTA_END 前会先等仪表把 ACK 排空。
-            // 真表收完 128 MB 还要写闪存，擦块/写块中间静默十几秒很正常，所以判定
-            // “排空完成”必须同时满足：距最后一包 ≥ 12 秒、距传完 ≥ 30 秒。
-            // 提前发 0x10000007 就是直接触发刷写且不可回退，宁可多等。
-            // 上限 300 秒：一直有回包说明仪表仍在忙，中止也不会误触发。
-            let quietNeeded: TimeInterval = 12
-            let minimumHold: TimeInterval = 30
-            let maximumWait: TimeInterval = 300
-            setPhase(.draining)
-            log("[3/4] 等待仪表排空 ACK（≥\(Int(minimumHold)) 秒且静默 \(Int(quietNeeded)) 秒）…")
-            let drainStart = Date()
-            while true {
-                if isCancelled { throw OTAError.cancelled }
-                let elapsed = Date().timeIntervalSince(drainStart)
-                let quiet = Date().timeIntervalSince(lastInbound())
-                if quiet >= quietNeeded && elapsed >= minimumHold { break }
-                if elapsed > maximumWait {
-                    throw OTAError.rejected("排空等待超过 \(Int(maximumWait)) 秒仍有回包，仪表可能仍在写入；为防止误触发刷写已中止")
+            // 排空等待只在「仪表真的会回包」时才有意义：
+            //  - 有回包：真表收完 128 MB 还在写闪存，等它安静下来再发 END；
+            //  - 全程 0 回包（沉默型仪表 / 单连接服务没在跑）：空等 30 秒纯属浪费，
+            //    而且原版就是传完直接发 END。这种情况直接进入结束流程。
+            let sawInbound = inboundCount() > 0
+            if sawInbound {
+                // 上限 90 秒：一直有回包说明仪表仍在忙。
+                let quietNeeded: TimeInterval = 6
+                let minimumHold: TimeInterval = 6
+                let maximumWait: TimeInterval = 90
+                setPhase(.draining)
+                log("[3/4] 等待仪表排空 ACK（≥\(Int(minimumHold)) 秒且静默 \(Int(quietNeeded)) 秒）…")
+                let drainStart = Date()
+                while true {
+                    if isCancelled { throw OTAError.cancelled }
+                    let elapsed = Date().timeIntervalSince(drainStart)
+                    let quiet = Date().timeIntervalSince(lastInbound())
+                    if quiet >= quietNeeded && elapsed >= minimumHold { break }
+                    if elapsed > maximumWait {
+                        throw OTAError.rejected("排空等待超过 \(Int(maximumWait)) 秒仍有回包，仪表可能仍在写入；为防止误触发刷写已中止")
+                    }
+                    try await Task.sleep(nanoseconds: 200_000_000)
                 }
-                try await Task.sleep(nanoseconds: 200_000_000)
+                log("排空完成，共等待 \(String(format: "%.1f", Date().timeIntervalSince(drainStart))) 秒")
+            } else {
+                log("[3/4] 全程未收到仪表回包（沉默型），不空等排空，直接发 OTA_END", tone: 2)
             }
-            log("排空完成，共等待 \(String(format: "%.1f", Date().timeIntervalSince(drainStart))) 秒")
 
             setPhase(.ending)
             log("[4/4] 发送 OTA_END")
@@ -375,6 +395,7 @@ final class KeyOTAEngine: ObservableObject {
         connection?.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let data, !data.isEmpty {
+                self.logFirstInbound(data)
                 self.buffer.append(contentsOf: data)
                 self.processBuffer()
             }
@@ -472,15 +493,18 @@ final class KeyOTAEngine: ObservableObject {
         }
     }
 
-    private func sendChunk(_ chunk: Data) async throws {
+    /// 单块写入等太久就报错：真表如果根本没在读（服务卡死 / 上一次会话没释放），
+    /// NWConnection 的 contentProcessed 永远不会回调，整条流水线会静默挂死。
+    private func sendChunk(_ chunk: Data, stallTimeout: TimeInterval = 45) async throws {
+        let packet = OTAWire.packet(.otaProgress, payload: chunk)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let box = VoidReplyBox(continuation)
             queue.async {
-                self.sendRaw(OTAWire.packet(.otaProgress, payload: chunk)) { error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else {
-                        continuation.resume()
-                    }
+                self.sendRaw(packet) { error in
+                    box.finish(error)
+                }
+                self.queue.asyncAfter(deadline: .now() + stallTimeout) {
+                    box.finish(OTAError.rejected("写入 10086 超时（\(Int(stallTimeout)) 秒无进展）：仪表没有在读数据，给它断电重启后再试"))
                 }
             }
         }
@@ -497,6 +521,24 @@ final class KeyOTAEngine: ObservableObject {
         inboundLock.lock()
         defer { inboundLock.unlock() }
         return lastInboundAt
+    }
+
+    private func inboundCount() -> Int {
+        inboundLock.lock()
+        defer { inboundLock.unlock() }
+        return inboundFrames
+    }
+
+    /// 真表沉默时日志里全是“等待超时”，看不出是链路断了还是仪表没理我们。
+    /// 把第一段原始字节以十六进制记下来，一眼就能分辨。
+    private func logFirstInbound(_ data: Data) {
+        inboundLock.lock()
+        let already = loggedFirstInbound
+        loggedFirstInbound = true
+        inboundLock.unlock()
+        guard !already else { return }
+        let head = data.prefix(24).map { String(format: "%02x", $0) }.joined(separator: " ")
+        log("首包 \(data.count) 字节 · \(head)", tone: 1)
     }
 
     // MARK: 状态
@@ -542,6 +584,28 @@ private final class ReplyBox {
         guard let continuation else { return }
         self.continuation = nil
         continuation.resume(with: result)
+    }
+}
+
+/// 只保证 resume 一次的 Void 版本：写入完成和超时定时器会同时抢这一把锁。
+private final class VoidReplyBox {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    init(_ continuation: CheckedContinuation<Void, Error>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ error: Error?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let continuation else { return }
+        self.continuation = nil
+        if let error {
+            continuation.resume(throwing: error)
+        } else {
+            continuation.resume()
+        }
     }
 }
 
