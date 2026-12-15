@@ -35,7 +35,7 @@ public enum MeterOTAError: Error, LocalizedError, Equatable {
     case invalidPackage(String)
     case socket(String)
     case connectFailed(String)
-    case notOnVehicleWiFi
+    case noResponse(String)
     case headerMismatch
     case lengthInvalid(Int)
     case outOfOrder(String)
@@ -48,7 +48,7 @@ public enum MeterOTAError: Error, LocalizedError, Equatable {
         case let .invalidPackage(reason): return reason
         case let .socket(reason): return "套接字错误：\(reason)"
         case let .connectFailed(reason): return "连接仪表失败：\(reason)"
-        case .notOnVehicleWiFi: return "当前不在仪表热点上。请到系统设置连接 ZEEHO-xxxx（默认密码 00A0400022）后重试。"
+        case let .noResponse(detail): return "仪表没有响应：\(detail)"
         case .headerMismatch: return "仪表响应消息头错误"
         case let .lengthInvalid(len): return "仪表响应长度无效（\(len)）"
         case let .outOfOrder(cmd): return "仪表响应顺序异常，已停止推送（cmd=\(cmd)）"
@@ -95,7 +95,7 @@ final class MeterOTAFrameChannel {
     private let bindToWiFi: Bool
     private(set) var isClosed = false
 
-    init(host: String, port: UInt16, connectTimeout: TimeInterval = 5, bindToWiFi: Bool = true) {
+    init(host: String, port: UInt16, connectTimeout: TimeInterval = 8, bindToWiFi: Bool = true) {
         self.host = host
         self.port = port
         self.connectTimeout = connectTimeout
@@ -104,12 +104,33 @@ final class MeterOTAFrameChannel {
 
     deinit { close() }
 
+    /// 先按系统默认路由直连一次（iPhone 会自己把仪表私网地址交给 Wi-Fi），
+    /// 失败再把 socket 钉到 Wi-Fi 网卡重试一遍。
+    ///
+    /// 之前是「无条件先绑定」：手机同时开着蜂窝时，`IP_BOUND_IF` 一旦绑错网卡，
+    /// `connect` 会直接返回 `Host is down`，仪表侧连 SYN 都收不到。
     func open() throws {
+        var attempts: [Bool] = [false]
+        if bindToWiFi { attempts.append(true) }
+
+        var firstError: MeterOTAError?
+        for bindWiFi in attempts {
+            do {
+                try connectOnce(bindToWiFi: bindWiFi)
+                return
+            } catch let error as MeterOTAError {
+                if firstError == nil { firstError = error }
+                close()
+            }
+        }
+        throw firstError ?? MeterOTAError.connectFailed("未知错误")
+    }
+
+    private func connectOnce(bindToWiFi: Bool) throws {
         let sock = socket(AF_INET, SOCK_STREAM, 0)
         guard sock >= 0 else { throw MeterOTAError.socket(String(cString: strerror(errno))) }
         fd = sock
 
-        // 有蜂窝网时默认路由可能是 4G，必须把这条连接钉在 Wi-Fi 上
         if bindToWiFi, let index = Self.wifiInterfaceIndex() {
             var idx = index
             _ = setsockopt(sock, IPPROTO_IP, Self.IP_BOUND_IF, &idx, socklen_t(MemoryLayout<UInt32>.size))
@@ -136,7 +157,7 @@ final class MeterOTAFrameChannel {
             guard errno == EINPROGRESS else {
                 let message = String(cString: strerror(errno))
                 close()
-                throw MeterOTAError.connectFailed(message)
+                throw MeterOTAError.connectFailed(message + diagnosticSuffix())
             }
             var writeSet = fd_set()
             Self.fdSet(sock, &writeSet)
@@ -144,7 +165,9 @@ final class MeterOTAFrameChannel {
             let ready = select(sock + 1, nil, &writeSet, nil, &tv)
             if ready <= 0 {
                 close()
-                throw MeterOTAError.notOnVehicleWiFi
+                throw MeterOTAError.noResponse(
+                    "已连上网络（本机 Wi-Fi \(Self.localWiFiDescription())），但 \(host):\(port) 在 \(Int(connectTimeout)) 秒内没有回应"
+                )
             }
             var soError: Int32 = 0
             var len = socklen_t(MemoryLayout<Int32>.size)
@@ -152,12 +175,17 @@ final class MeterOTAFrameChannel {
             if soError != 0 {
                 let message = String(cString: strerror(soError))
                 close()
-                throw MeterOTAError.connectFailed(message)
+                throw MeterOTAError.connectFailed(message + diagnosticSuffix())
             }
         }
         _ = fcntl(sock, F_SETFL, flags)
         Self.setTimeout(sock, SO_RCVTIMEO, 5)
         Self.setTimeout(sock, SO_SNDTIMEO, 20)
+    }
+
+    /// 错误提示带上目标地址和本机 Wi-Fi 地址，出问题一眼看出手机在哪个网段
+    private func diagnosticSuffix() -> String {
+        "（目标 \(host):\(port)，本机 Wi-Fi \(Self.localWiFiDescription())）"
     }
 
     func close() {
@@ -243,6 +271,32 @@ final class MeterOTAFrameChannel {
     // MARK: - 工具
 
     private static let IP_BOUND_IF: Int32 = 25 // <netinet/in.h>，Darwin 的 Swift 导入里不稳定，写死
+
+    /// 本机 Wi-Fi 的 IPv4 地址，纯给报错文案用：出问题时能看出手机到底在哪个网段
+    static func localWiFiDescription() -> String {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return "未知" }
+        defer { freeifaddrs(head) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        var hits: [String] = []
+        while let item = cursor {
+            let flags = Int32(item.pointee.ifa_flags)
+            let name = String(cString: item.pointee.ifa_name)
+            if flags & IFF_UP != 0, item.pointee.ifa_addr?.pointee.sa_family == UInt8(AF_INET) {
+                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let rc = getnameinfo(item.pointee.ifa_addr, socklen_t(item.pointee.ifa_addr.pointee.sa_len),
+                                     &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST)
+                if rc == 0 {
+                    let ip = String(cString: buffer)
+                    if ip.hasPrefix("192.168.0.") || name == "en0" {
+                        hits.append("\(ip)@\(name)")
+                    }
+                }
+            }
+            cursor = item.pointee.ifa_next
+        }
+        return hits.isEmpty ? "未连接 Wi-Fi" : hits.joined(separator: ",")
+    }
 
     private static func wifiInterfaceIndex() -> UInt32? {
         var head: UnsafeMutablePointer<ifaddrs>?
