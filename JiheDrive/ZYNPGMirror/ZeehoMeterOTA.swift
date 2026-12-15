@@ -321,7 +321,10 @@ public final class MeterOTAClient {
     }
 
     /// 完整推送：begin → beginAck → 4096 字节分块 → finish → result。
+    /// commit = false 时只把整包送进仪表并核对 size/MD5，不发送 0x10000007 提交帧 ——
+    /// 官方实现里提交帧就是触发点，不发它仪表不会进入升级（协议里没有第二个「开始刷写」命令）。
     public func push(package: MeterOTAPackage,
+                     commit: Bool = true,
                      progress: @escaping (Double) -> Void,
                      completion: @escaping (Result<String, MeterOTAError>) -> Void) {
         queue.async {
@@ -360,6 +363,14 @@ public final class MeterOTAClient {
                     }
                 }
                 guard sent == package.byteSize else { throw MeterOTAError.invalidPackage("固件大小发生变化") }
+
+                // 只校验模式：到这儿就断开，不提交。仪表等不到 0x10000007 会自己放弃这次升级。
+                guard commit else {
+                    DispatchQueue.main.async {
+                        completion(.success("未提交：已发送 \(sent) 字节并核对 size/MD5，未发 0x10000007，仪表不会升级"))
+                    }
+                    return
+                }
 
                 try channel.send(.finish, payload: Data())
                 let result = try channel.receive(.result, timeout: 60)

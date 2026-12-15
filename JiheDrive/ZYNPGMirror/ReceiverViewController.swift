@@ -240,6 +240,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var meterOtaProgress: Double = 0
     private var meterOtaLog: [String] = []
     private var meterOtaPickPending = false
+    /// 关：只校验（不发 0x10000007 提交帧，仪表不会升级）；开：提交并触发仪表刷写。
+    private var meterOtaCommitFlash = false
     private weak var meterOtaProgressBarRef: UIProgressView?
     private weak var meterOtaPercentLabelRef: UILabel?
     private weak var meterOtaLogLabelRef: UILabel?
@@ -4068,6 +4070,11 @@ extension ReceiverViewController {
                     footer: "同一时间只允许一个 Wi-Fi 网络，推送时手机必须连着仪表热点。选择器已放开类型限制（.bin 在 Chrome 下载目录里也能点），选完会在本地算 MD5 并校验大小；刷写失败可能让仪表起不来，确认固件与机型匹配后再点。",
                     prereq
                 ),
+                SettingsSection(
+                    "刷写开关",
+                    footer: "关闭时只做校验：整包照发、size/MD5 照比，但不发 0x10000007 提交帧，仪表不会进入升级。开启后才会真正提交——官方实现里提交帧就是触发点，协议没有第二个「开始刷写」命令，所以能不能刷写完全由这一帧决定。",
+                    [.control("允许触发仪表刷写", icon: ("bolt.fill", .systemOrange), self.meterOtaFlashSwitch())]
+                ),
                 SettingsSection("操作", footer: nil, operations)
             ]
             if self.meterOtaRunning || self.meterOtaProgress > 0 {
@@ -4076,6 +4083,20 @@ extension ReceiverViewController {
             sections.append(SettingsSection("运行日志", footer: nil, [.note(self.meterOtaLogLabel())]))
             return sections
         }
+    }
+
+    private func meterOtaFlashSwitch() -> UISwitch {
+        let toggle = UISwitch()
+        toggle.isOn = meterOtaCommitFlash
+        toggle.addTarget(self, action: #selector(meterOtaToggleCommit(_:)), for: .valueChanged)
+        return toggle
+    }
+
+    @objc private func meterOtaToggleCommit(_ sender: UISwitch) {
+        meterOtaCommitFlash = sender.isOn
+        meterOtaAppend(sender.isOn ? "已开启刷写：推送结尾会提交，仪表会真正升级"
+                                   : "已关闭刷写：推送只做校验，不提交")
+        reloadVisibleSettings()
     }
 
     private func meterOtaQueryVersion() {
@@ -4244,16 +4265,20 @@ extension ReceiverViewController {
             alert("还没选固件", "请先选择与 AE5I 5 寸 Gemini 仪表匹配的 .bin 固件。")
             return
         }
+        let commit = meterOtaCommitFlash
         let message = """
         固件：\(package.name)
         大小：\(package.byteSize) 字节
         MD5：\(package.md5Hex)
 
-        推送开始后手机会独占这条连接，中途锁屏、切走或掉热点都会中断。刷写失败可能导致仪表无法启动，确认继续？
+        刷写开关：\(commit ? "开 · 推送结尾会提交，仪表会真正升级" : "关 · 只校验 size/MD5，不提交、仪表不会升级")
+
+        推送开始后手机会独占这条连接，中途锁屏、切走或掉热点都会中断。
         """
-        let sheet = UIAlertController(title: "开始推送固件", message: message, preferredStyle: .alert)
+        let sheet = UIAlertController(title: commit ? "开始推送并刷写固件" : "开始推送（只校验）",
+                                      message: message, preferredStyle: .alert)
         sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
-        sheet.addAction(UIAlertAction(title: "开始推送", style: .destructive) { [weak self] _ in
+        sheet.addAction(UIAlertAction(title: commit ? "推送并刷写" : "开始推送", style: commit ? .destructive : .default) { [weak self] _ in
             self?.meterOtaStartPush(package)
         })
         (settingsNavigation ?? self).present(sheet, animated: true)
@@ -4262,10 +4287,11 @@ extension ReceiverViewController {
     private func meterOtaStartPush(_ package: MeterOTAPackage) {
         meterOtaRunning = true
         meterOtaProgress = 0
-        meterOtaAppend("开始推送 \(package.name)…")
+        let commit = meterOtaCommitFlash
+        meterOtaAppend("开始推送 \(package.name)…\(commit ? "（结尾会提交，仪表将升级）" : "（只校验，不提交）")")
         reloadVisibleSettings()
         UIApplication.shared.isIdleTimerDisabled = true
-        MeterOTAClient.shared.push(package: package, progress: { [weak self] value in
+        MeterOTAClient.shared.push(package: package, commit: commit, progress: { [weak self] value in
             guard let self = self else { return }
             self.meterOtaProgress = value
             self.meterOtaProgressBarRef?.progress = Float(value)
@@ -4281,8 +4307,13 @@ extension ReceiverViewController {
             switch result {
             case let .success(text):
                 self.meterOtaProgress = 1
-                self.meterOtaAppend("仪表回执：\(text)")
-                self.alert("推送完成", "仪表返回：\(text)\n\n这只是仪表的校验回执，重启和安全校验由仪表自己完成。")
+                if commit {
+                    self.meterOtaAppend("仪表回执：\(text)")
+                    self.alert("推送完成", "仪表返回：\(text)\n\n这只是仪表的校验回执，重启和刷写由仪表自己完成，请保持供电并观察版本变化。")
+                } else {
+                    self.meterOtaAppend(text)
+                    self.alert("校验完成（未刷写）", "\(text)\n\n刷写开关是关的，所以没有提交，仪表不会升级。要真刷写，打开「允许触发仪表刷写」再推一次。")
+                }
             case let .failure(error):
                 if case MeterOTAError.cancelled = error {
                     self.meterOtaAppend("推送已按用户请求中断")
