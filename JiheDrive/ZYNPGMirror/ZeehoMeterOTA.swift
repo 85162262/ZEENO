@@ -95,7 +95,7 @@ final class MeterOTAFrameChannel {
     private let bindToWiFi: Bool
     private(set) var isClosed = false
 
-    init(host: String, port: UInt16, connectTimeout: TimeInterval = 8, bindToWiFi: Bool = true) {
+    init(host: String, port: UInt16, connectTimeout: TimeInterval = 10, bindToWiFi: Bool = true) {
         self.host = host
         self.port = port
         self.connectTimeout = connectTimeout

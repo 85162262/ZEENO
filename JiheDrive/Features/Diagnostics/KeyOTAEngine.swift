@@ -33,7 +33,9 @@ enum OTAWire {
         case otaProgress = 0x10000005
         case otaVerify = 0x10000006
         case otaEnd = 0x10000007
-        case otaCancel = 0x10000043
+        // 官方协议表里没有“取消 OTA”命令。0x10000043 实为 INFO（与 0x10000044 SLICE /
+        // 0x10000045 COMPLETE / 0x10000046 VERIFY 同族，属 10950 端口的信息通道），
+        // 发到 :10086 会被真表当成 INFO。取消只做 TCP 断开，不发送任何帧。
 
         var name: String {
             switch self {
@@ -44,7 +46,6 @@ enum OTAWire {
             case .otaProgress: return "OTA_PROGRESS"
             case .otaVerify: return "OTA_VERIFY"
             case .otaEnd: return "OTA_END"
-            case .otaCancel: return "OTA_CANCEL"
             }
         }
     }
@@ -191,14 +192,13 @@ final class KeyOTAEngine: ObservableObject {
     func cancel() {
         isCancelled = true
         queue.async {
-            if let connection = self.connection {
-                self.sendRaw(OTAWire.packet(.otaCancel)) { _ in }
-                connection.cancel()
-            }
+            // 不发 0x10000043（官方表里是 INFO，不是取消）。直接收掉 TCP，
+            // 仪表等不到 OTA_END 会自己放弃这次升级，不会进入刷写。
+            self.connection?.cancel()
             self.connection = nil
             self.failPending(OTAError.cancelled)
             self.setPhase(.cancelled)
-            DiagnosticsLog.shared.append("ota", "用户取消推送，已发送 OTA_CANCEL", tone: 2)
+            DiagnosticsLog.shared.append("ota", "用户取消推送，已断开连接（不发取消帧）", tone: 2)
         }
     }
 
@@ -285,17 +285,24 @@ final class KeyOTAEngine: ObservableObject {
                 return
             }
 
-            // ZEEWHO 的 KeyOTA 在发 OTA_END 前会先等仪表把 ACK 排空；
-            // 持续回包超过 25 秒直接中止，防止在仪表仍写入时误触发刷写。
+            // ZEEWHO 的 KeyOTA 在发 OTA_END 前会先等仪表把 ACK 排空。
+            // 真表收完 128 MB 还要写闪存，擦块/写块中间静默十几秒很正常，所以判定
+            // “排空完成”必须同时满足：距最后一包 ≥ 12 秒、距传完 ≥ 30 秒。
+            // 提前发 0x10000007 就是直接触发刷写且不可回退，宁可多等。
+            // 上限 300 秒：一直有回包说明仪表仍在忙，中止也不会误触发。
+            let quietNeeded: TimeInterval = 12
+            let minimumHold: TimeInterval = 30
+            let maximumWait: TimeInterval = 300
             setPhase(.draining)
-            log("[3/4] 等待仪表排空 ACK…")
+            log("[3/4] 等待仪表排空 ACK（≥\(Int(minimumHold)) 秒且静默 \(Int(quietNeeded)) 秒）…")
             let drainStart = Date()
             while true {
                 if isCancelled { throw OTAError.cancelled }
+                let elapsed = Date().timeIntervalSince(drainStart)
                 let quiet = Date().timeIntervalSince(lastInbound())
-                if quiet >= 1.2 { break }
-                if Date().timeIntervalSince(drainStart) > 25 {
-                    throw OTAError.rejected("排空等待超过 25 秒仍有持续回包，为防止误触发刷写已中止")
+                if quiet >= quietNeeded && elapsed >= minimumHold { break }
+                if elapsed > maximumWait {
+                    throw OTAError.rejected("排空等待超过 \(Int(maximumWait)) 秒仍有回包，仪表可能仍在写入；为防止误触发刷写已中止")
                 }
                 try await Task.sleep(nanoseconds: 200_000_000)
             }
@@ -351,7 +358,8 @@ final class KeyOTAEngine: ObservableObject {
         }
         conn.start(queue: queue)
 
-        let deadline = Date().addingTimeInterval(6)
+        // 2.4G 热点 + P2P 组网刚起来时 SYN 很容易拖到 8 秒以上，6 秒过于乐观。
+        let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
             if isCancelled { throw OTAError.cancelled }
             if case .connected = currentPhaseSnapshot() { return }
