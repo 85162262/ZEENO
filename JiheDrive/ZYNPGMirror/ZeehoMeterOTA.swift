@@ -173,9 +173,9 @@ final class MeterOTAFrameChannel {
     func send(_ command: MeterOTACommand, payload: Data) throws {
         guard fd >= 0 else { throw MeterOTAError.socket("连接已关闭") }
         var frame = Data(capacity: 10 + payload.count)
-        frame.append(contentsOf: [0, 0])
-        frame.append(Self.bigEndianBytes(command.rawValue))
-        frame.append(Self.bigEndianBytes(UInt32(payload.count)))
+        frame.append(contentsOf: [UInt8(0), UInt8(0)])
+        frame.append(contentsOf: Self.bigEndianBytes(command.rawValue))
+        frame.append(contentsOf: Self.bigEndianBytes(UInt32(payload.count)))
         frame.append(payload)
         try writeAll(frame)
     }

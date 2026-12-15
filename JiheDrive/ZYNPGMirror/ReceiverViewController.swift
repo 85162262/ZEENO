@@ -235,6 +235,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var didAttemptLaunchAutoStart = false
     private var pendingLogRefresh = false
     private var receivedVideo = false
+    private var meterOtaPackage: MeterOTAPackage?
+    private var meterOtaRunning = false
+    private var meterOtaProgress: Double = 0
+    private var meterOtaLog: [String] = []
+    private var meterOtaPickPending = false
+    private weak var meterOtaProgressBarRef: UIProgressView?
+    private weak var meterOtaPercentLabelRef: UILabel?
+    private weak var meterOtaLogLabelRef: UILabel?
     private var identity: AccessoryIdentity?
     private var identitySourceLabel = "未载入"
     private var running = false
@@ -4009,14 +4017,6 @@ extension ReceiverViewController {
 
     // MARK: - 仪表 Wi-Fi OTA（协议还原自极核官方 App：TCP 192.168.0.1:10086 / 大端帧 / 4096 分块 / MD5）
 
-    private var meterOtaPackage: MeterOTAPackage?
-    private var meterOtaRunning = false
-    private var meterOtaProgress: Double = 0
-    private var meterOtaLog: [String] = []
-    private var meterOtaPickPending = false
-    private weak var meterOtaProgressBarRef: UIProgressView?
-    private weak var meterOtaPercentLabelRef: UILabel?
-    private weak var meterOtaLogLabelRef: UILabel?
 
     private static let meterOtaClock: DateFormatter = {
         let formatter = DateFormatter()
