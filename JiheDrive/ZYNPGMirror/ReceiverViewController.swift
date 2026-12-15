@@ -4,6 +4,7 @@ import CoreLocation
 import Network
 import NetworkExtension
 import UIKit
+import UniformTypeIdentifiers
 
 /// 崩溃面包屑：只在一轮投屏真跑起来时才写标记，正常收尾就清掉。
 /// 下次启动还能看到标记，说明上一轮是被崩溃或系统强杀带走的，
@@ -3460,9 +3461,9 @@ extension ReceiverViewController {
                     }) { [unowned self] in self.simulatorPage() }
                 ]),
                 SettingsSection("固件、证书与日志", [
-                    .page("Wi-Fi 固件 OTA", icon: ("arrow.down.circle.fill", .systemGray), detail: {
-                        ZeehoWiFiOTAClient.shared.isEnabled ? "已启用" : "未启用"
-                    }) { [unowned self] in self.wifiOtaPage() },
+                    .page("仪表 Wi-Fi OTA", icon: ("arrow.down.circle.fill", .systemBlue), detail: {
+                        MeterOTAClient.shared.deviceVersion.map { "仪表 \($0)" } ?? "AE5I · 192.168.0.1:10086"
+                    }) { [unowned self] in self.meterOtaPage() },
                     .page("MFi 认证证书", icon: ("key.fill", .systemGreen), detail: { [unowned self] in
                         self.identity != nil ? self.identitySourceLabel : "未导入"
                     }) { [unowned self] in self.identityPage() },
@@ -4006,39 +4007,216 @@ extension ReceiverViewController {
         return controller
     }
 
-    private func wifiOtaPage() -> SettingsPageController {
-        page("Wi-Fi 固件 OTA") { [unowned self] in
-            let ota = ZeehoWiFiOTAClient.shared
-            let cfg = ota.config
-            let targetsText = cfg.supportedTargets.map(\.rawValue).joined(separator: " / ")
-            return [
-                SettingsSection(
-                    "接口状态",
-                    footer: "近场 Wi-Fi 固件升级通道与 LinkPhone 壁纸通道（:10950）、CarPlay 投屏通道（:10920）完全隔离。当前版本仅完成接口预留与防误刷门禁，实车升级功能默认关闭。",
-                    [
-                        .info("当前状态", ota.state.summaryText),
-                        .info("功能开关", ota.isEnabled ? "已启用" : "未启用（安全锁定）"),
-                        .info("目标地址", "\(cfg.host):\(cfg.port)"),
-                        .info("支持节点", targetsText),
-                        .info("安全策略", cfg.requireVerifiedSignature ? "强制签名校验（防回滚）" : "未校签")
-                    ]
-                ),
-                SettingsSection("预留操作", [
-                    .action("检测固件服务（未启用）", icon: ("antenna.radiowaves.left.and.right.slash", .systemGray)) { [unowned self] in
-                        ota.probeEndpoint { result in
-                            DispatchQueue.main.async {
-                                switch result {
-                                case let .success(ver):
-                                    self.alert("Wi-Fi 固件服务在线", "车机版本：\(ver)")
-                                case let .failure(err):
-                                    self.alert("接口未启用", err.localizedDescription)
-                                }
-                            }
-                        }
-                    }
-                ])
+    // MARK: - 仪表 Wi-Fi OTA（协议还原自极核官方 App：TCP 192.168.0.1:10086 / 大端帧 / 4096 分块 / MD5）
+
+    private var meterOtaPackage: MeterOTAPackage?
+    private var meterOtaRunning = false
+    private var meterOtaProgress: Double = 0
+    private var meterOtaLog: [String] = []
+    private var meterOtaPickPending = false
+    private weak var meterOtaProgressBarRef: UIProgressView?
+    private weak var meterOtaPercentLabelRef: UILabel?
+    private weak var meterOtaLogLabelRef: UILabel?
+
+    private static let meterOtaClock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
+
+    private func meterOtaPage() -> SettingsPageController {
+        page("仪表 Wi-Fi OTA") { [unowned self] in
+            let client = MeterOTAClient.shared
+            var prereq: [SettingsRow] = [
+                .info("仪表地址", "192.168.0.1:10086 · TCP"),
+                .info("热点要求", "先连 ZEEHO-xxxx（默认密码 00A0400022）"),
+                .info("适用仪表", "AE5I · 5 寸 Sunplus Gemini"),
+                .info("仪表版本", client.deviceVersion ?? "未查询")
             ]
+            if let package = self.meterOtaPackage {
+                prereq.append(.info("已选固件", "\(package.name) · \(package.byteSize) 字节"))
+                prereq.append(.info("固件 MD5", package.md5Hex))
+            } else {
+                prereq.append(.info("已选固件", "未选择"))
+            }
+            let operations: [SettingsRow] = [
+                .action("查询仪表版本", icon: ("antenna.radiowaves.left.and.right", .systemBlue), detail: {
+                    client.deviceVersion ?? "发 0x10000001，5 秒超时"
+                }) { [unowned self] in self.meterOtaQueryVersion() },
+                .action("选择固件（.bin）", icon: ("doc.badge.plus", .systemBlue), detail: { [unowned self] in
+                    self.meterOtaPackage?.name ?? "从「文件」里选 .bin"
+                }) { [unowned self] in self.meterOtaPickFirmware() },
+                .action("开始推送", icon: ("arrow.up.circle.fill", .systemBlue), detail: { [unowned self] in
+                    if self.meterOtaRunning { return "推送中 \(Int(self.meterOtaProgress * 100))%" }
+                    guard let package = self.meterOtaPackage else { return "先选择固件" }
+                    let blocks = (package.byteSize + 4095) / 4096
+                    return "\(package.byteSize) 字节 · \(blocks) 块"
+                }) { [unowned self] in self.meterOtaConfirmPush() },
+                .action("中断推送", icon: ("stop.circle.fill", .systemOrange), detail: { [unowned self] in
+                    self.meterOtaRunning ? "会直接断开当前连接" : "空闲"
+                }) { [unowned self] in self.meterOtaAbort() }
+            ]
+            var sections: [SettingsSection] = [
+                SettingsSection(
+                    "适用与前置",
+                    footer: "同一时间只允许一个 Wi-Fi 网络，推送时手机必须连着仪表热点。传输中锁屏、切走或离开热点都会中断；刷写失败可能让仪表起不来，确认固件与机型匹配后再点。",
+                    prereq
+                ),
+                SettingsSection("操作", footer: nil, operations)
+            ]
+            if self.meterOtaRunning || self.meterOtaProgress > 0 {
+                sections.append(SettingsSection("进度", footer: nil, [.view(self.meterOtaProgressBar())]))
+            }
+            sections.append(SettingsSection("运行日志", footer: nil, [.note(self.meterOtaLogLabel())]))
+            return sections
         }
+    }
+
+    private func meterOtaQueryVersion() {
+        meterOtaAppend("查询仪表版本…")
+        reloadVisibleSettings()
+        MeterOTAClient.shared.queryVersion { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case let .success(version):
+                self.meterOtaAppend("仪表版本：\(version)")
+            case let .failure(error):
+                self.meterOtaAppend("查询失败：\(error.localizedDescription)")
+                self.alert("查询失败", error.localizedDescription)
+            }
+            self.reloadVisibleSettings()
+        }
+    }
+
+    private func meterOtaPickFirmware() {
+        guard !meterOtaRunning else {
+            alert("正在推送", "请先等推送结束或点「中断推送」再换固件。")
+            return
+        }
+        let type = UTType(filenameExtension: "bin") ?? .data
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [type], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.delegate = self
+        meterOtaPickPending = true
+        (settingsNavigation ?? self).present(picker, animated: true)
+    }
+
+    private func meterOtaHandlePicked(_ url: URL) {
+        do {
+            let package = try MeterOTAPackage.make(from: url)
+            meterOtaPackage = package
+            meterOtaProgress = 0
+            meterOtaAppend("已选固件 \(package.name)（\(package.byteSize) 字节）")
+        } catch {
+            meterOtaPackage = nil
+            meterOtaAppend("固件不可用：\(error.localizedDescription)")
+            alert("固件不可用", error.localizedDescription)
+        }
+        reloadVisibleSettings()
+    }
+
+    private func meterOtaConfirmPush() {
+        guard !meterOtaRunning else { return }
+        guard let package = meterOtaPackage else {
+            alert("还没选固件", "请先选择与 AE5I 5 寸 Gemini 仪表匹配的 .bin 固件。")
+            return
+        }
+        let message = """
+        固件：\(package.name)
+        大小：\(package.byteSize) 字节
+        MD5：\(package.md5Hex)
+
+        推送开始后手机会独占这条连接，中途锁屏、切走或掉热点都会中断。刷写失败可能导致仪表无法启动，确认继续？
+        """
+        let sheet = UIAlertController(title: "开始推送固件", message: message, preferredStyle: .alert)
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.addAction(UIAlertAction(title: "开始推送", style: .destructive) { [weak self] _ in
+            self?.meterOtaStartPush(package)
+        })
+        (settingsNavigation ?? self).present(sheet, animated: true)
+    }
+
+    private func meterOtaStartPush(_ package: MeterOTAPackage) {
+        meterOtaRunning = true
+        meterOtaProgress = 0
+        meterOtaAppend("开始推送 \(package.name)…")
+        reloadVisibleSettings()
+        UIApplication.shared.isIdleTimerDisabled = true
+        MeterOTAClient.shared.push(package: package, progress: { [weak self] value in
+            guard let self = self else { return }
+            self.meterOtaProgress = value
+            self.meterOtaProgressBarRef?.progress = Float(value)
+            let percent = Int(value * 100)
+            self.meterOtaPercentLabelRef?.text = "推送中 \(percent)%"
+            if percent % 10 == 0 && percent > 0 {
+                self.meterOtaAppend("已发送 \(percent)%")
+            }
+        }, completion: { [weak self] result in
+            guard let self = self else { return }
+            UIApplication.shared.isIdleTimerDisabled = false
+            self.meterOtaRunning = false
+            switch result {
+            case let .success(text):
+                self.meterOtaProgress = 1
+                self.meterOtaAppend("仪表回执：\(text)")
+                self.alert("推送完成", "仪表返回：\(text)\n\n这只是仪表的校验回执，重启和安全校验由仪表自己完成。")
+            case let .failure(error):
+                if case MeterOTAError.cancelled = error {
+                    self.meterOtaAppend("推送已按用户请求中断")
+                } else {
+                    self.meterOtaAppend("推送失败：\(error.localizedDescription)")
+                    self.alert("推送失败", error.localizedDescription)
+                }
+            }
+            self.reloadVisibleSettings()
+        })
+    }
+
+    private func meterOtaAbort() {
+        guard meterOtaRunning else {
+            meterOtaAppend("当前没有进行中的推送")
+            reloadVisibleSettings()
+            return
+        }
+        MeterOTAClient.shared.cancel()
+        meterOtaRunning = false
+        meterOtaProgress = 0
+        UIApplication.shared.isIdleTimerDisabled = false
+        meterOtaAppend("已请求中断，连接已断开")
+        reloadVisibleSettings()
+    }
+
+    private func meterOtaAppend(_ line: String) {
+        let stamp = Self.meterOtaClock.string(from: Date())
+        meterOtaLog.append("[\(stamp)] \(line)")
+        if meterOtaLog.count > 40 { meterOtaLog.removeFirst(meterOtaLog.count - 40) }
+        meterOtaLogLabelRef?.text = meterOtaLog.suffix(8).joined(separator: "\n")
+    }
+
+    private func meterOtaProgressBar() -> UIView {
+        let bar = UIProgressView(progressViewStyle: .default)
+        bar.progress = Float(meterOtaProgress)
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .caption1)
+        label.textColor = .secondaryLabel
+        label.text = meterOtaRunning
+            ? "推送中 \(Int(meterOtaProgress * 100))%"
+            : "已完成 \(Int(meterOtaProgress * 100))%"
+        let stack = UIStackView(arrangedSubviews: [bar, label])
+        stack.axis = .vertical
+        stack.spacing = 6
+        meterOtaProgressBarRef = bar
+        meterOtaPercentLabelRef = label
+        return stack
+    }
+
+    private func meterOtaLogLabel() -> UILabel {
+        let label = UILabel()
+        label.text = meterOtaLog.isEmpty
+            ? "暂无记录。先「查询仪表版本」确认手机连的是仪表热点。"
+            : meterOtaLog.suffix(8).joined(separator: "\n")
+        meterOtaLogLabelRef = label
+        return label
     }
 
     private func ultraProbePage() -> SettingsPageController {
@@ -4357,6 +4535,11 @@ extension ReceiverViewController: UIAdaptivePresentationControllerDelegate {
 extension ReceiverViewController: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard !urls.isEmpty else { return }
+        if meterOtaPickPending {
+            meterOtaPickPending = false
+            meterOtaHandlePicked(urls[0])
+            return
+        }
         do {
             let imported = try AccessoryIdentityStore.importFromURLs(urls)
             identity = imported
