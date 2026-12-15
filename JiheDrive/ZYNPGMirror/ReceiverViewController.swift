@@ -4044,7 +4044,7 @@ extension ReceiverViewController {
                     client.deviceVersion ?? "发 0x10000001，5 秒超时"
                 }) { [unowned self] in self.meterOtaQueryVersion() },
                 .action("选择固件（.bin）", icon: ("doc.badge.plus", .systemBlue), detail: { [unowned self] in
-                    self.meterOtaPackage?.name ?? "从「文件」里选 .bin"
+                    self.meterOtaPackage?.name ?? "任意文件均可选，选完再校验"
                 }) { [unowned self] in self.meterOtaPickFirmware() },
                 .action("开始推送", icon: ("arrow.up.circle.fill", .systemBlue), detail: { [unowned self] in
                     if self.meterOtaRunning { return "推送中 \(Int(self.meterOtaProgress * 100))%" }
@@ -4059,7 +4059,7 @@ extension ReceiverViewController {
             var sections: [SettingsSection] = [
                 SettingsSection(
                     "适用与前置",
-                    footer: "同一时间只允许一个 Wi-Fi 网络，推送时手机必须连着仪表热点。传输中锁屏、切走或离开热点都会中断；刷写失败可能让仪表起不来，确认固件与机型匹配后再点。",
+                    footer: "同一时间只允许一个 Wi-Fi 网络，推送时手机必须连着仪表热点。选择器已放开类型限制（.bin 在 Chrome 下载目录里也能点），选完会在本地算 MD5 并校验大小；刷写失败可能让仪表起不来，确认固件与机型匹配后再点。",
                     prereq
                 ),
                 SettingsSection("操作", footer: nil, operations)
@@ -4093,8 +4093,13 @@ extension ReceiverViewController {
             alert("正在推送", "请先等推送结束或点「中断推送」再换固件。")
             return
         }
-        let type = UTType(filenameExtension: "bin") ?? .data
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [type], asCopy: true)
+        // 两条都不能省，否则 .bin 在选择器里是灰的、点不动：
+        // 1) 不限定 UTType —— .bin 会被系统归成动态类型（dyn.xxx），用 UTType(filenameExtension:"bin")
+        //    去匹配，Chrome 下载目录里那些文件对不上，直接灰掉；放开到 .item 再自己校验。
+        // 2) asCopy: false —— 「导入副本」模式要求文件能被复制进本 App 沙盒，
+        //    File Provider（Chrome / OneDrive / 局域网共享）里的文件常被判为不可导入而灰选；
+        //    只申请安全作用域访问、由我们自己复制，系统就不再按可导入性禁掉。
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
         picker.allowsMultipleSelection = false
         picker.delegate = self
         meterOtaPickPending = true
@@ -4102,11 +4107,20 @@ extension ReceiverViewController {
     }
 
     private func meterOtaHandlePicked(_ url: URL) {
+        // 安全作用域只在本次访问内有效，复制进沙盒后再算 MD5
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
         do {
-            let package = try MeterOTAPackage.make(from: url)
-            meterOtaPackage = package
+            let dest = FileManager.default.temporaryDirectory
+                .appendingPathComponent("meter-ota-\(UUID().uuidString)-\(url.lastPathComponent)")
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.copyItem(at: url, to: dest)
+            let made = try MeterOTAPackage.make(from: dest)
+            // name 要按「文件」里看到的原名下发，别把临时文件名告诉仪表
+            meterOtaPackage = MeterOTAPackage(url: dest, name: url.lastPathComponent,
+                                              byteSize: made.byteSize, md5Hex: made.md5Hex)
             meterOtaProgress = 0
-            meterOtaAppend("已选固件 \(package.name)（\(package.byteSize) 字节）")
+            meterOtaAppend("已选固件 \(url.lastPathComponent)（\(made.byteSize) 字节 · MD5 \(made.md5Hex)）")
         } catch {
             meterOtaPackage = nil
             meterOtaAppend("固件不可用：\(error.localizedDescription)")
