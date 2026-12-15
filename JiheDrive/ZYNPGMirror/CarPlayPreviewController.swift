@@ -13,11 +13,15 @@ final class CarPlayPreviewController: UIViewController {
     private lazy var pump = CarPlayPreviewPump(view: preview, receiver: receiver)
 
     private let closeButton = UIButton(type: .system)
+    private let rotateButton = UIButton(type: .system)
     private let marketButton = UIButton(type: .system)
     private let titleLabel = UILabel()
     private let hintLabel = UILabel()
     private var marketTitleTimer: Timer?
     private weak var topGradient: CAGradientLayer?
+    /// 全屏页自己的方向状态：进页面默认锁横屏（CarPlay 是 1024×600 的横画面，
+    /// 竖屏只能留两条大黑边），点右上角按钮可以在横屏 / 跟随手机之间切换。
+    private var landscapeLocked = true
 
     /// 应用市场开合，交给外层（ReceiverViewController）执行。
     var onToggleMarket: (() -> Void)?
@@ -34,7 +38,11 @@ final class CarPlayPreviewController: UIViewController {
 
     override var prefersStatusBarHidden: Bool { true }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        landscapeLocked ? .landscape : .allButUpsideDown
+    }
+
+    override var shouldAutorotate: Bool { true }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -80,6 +88,17 @@ final class CarPlayPreviewController: UIViewController {
         closeButton.configuration = closeConfig
         closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
 
+        var rotateConfig = UIButton.Configuration.filled()
+        rotateConfig.image = UIImage(systemName: "rectangle.landscape.rotate")
+            ?? UIImage(systemName: "arrow.up.left.and.arrow.down.right")
+        rotateConfig.baseBackgroundColor = UIColor.white.withAlphaComponent(0.18)
+        rotateConfig.baseForegroundColor = .white
+        rotateConfig.cornerStyle = .capsule
+        rotateConfig.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 9)
+        rotateButton.configuration = rotateConfig
+        rotateButton.addTarget(self, action: #selector(toggleOrientation), for: .touchUpInside)
+        rotateButton.accessibilityLabel = "横屏 / 竖屏切换"
+
         var marketConfig = UIButton.Configuration.filled()
         marketConfig.title = "应用市场"
         marketConfig.image = UIImage(systemName: "square.grid.2x2.fill",
@@ -98,13 +117,14 @@ final class CarPlayPreviewController: UIViewController {
         hintLabel.textAlignment = .center
         hintLabel.numberOfLines = 2
 
-        let topBar = UIStackView(arrangedSubviews: [closeButton, titleLabel, marketButton])
+        let topBar = UIStackView(arrangedSubviews: [closeButton, titleLabel, rotateButton, marketButton])
         topBar.axis = .horizontal
         topBar.alignment = .center
         topBar.spacing = 10
         topBar.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         closeButton.setContentHuggingPriority(.required, for: .horizontal)
+        rotateButton.setContentHuggingPriority(.required, for: .horizontal)
         marketButton.setContentHuggingPriority(.required, for: .horizontal)
 
         let gradient = CAGradientLayer()
@@ -122,6 +142,8 @@ final class CarPlayPreviewController: UIViewController {
             topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             closeButton.widthAnchor.constraint(equalToConstant: 34),
             closeButton.heightAnchor.constraint(equalToConstant: 34),
+            rotateButton.widthAnchor.constraint(equalToConstant: 34),
+            rotateButton.heightAnchor.constraint(equalToConstant: 34),
             hintLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             hintLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             hintLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10)
@@ -134,10 +156,13 @@ final class CarPlayPreviewController: UIViewController {
         CATransaction.setDisableActions(true)
         topGradient?.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: view.safeAreaInsets.top + 96)
         CATransaction.commit()
+        updateChromeForCurrentSize()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // 进页面直接横过来：CarPlay 主屏是 1024×600，竖屏拿着看只有中间一条。
+        applyOrientation(locked: landscapeLocked)
         receiver.setPreviewActive(true)
         pump.start()
         refreshMarketTitle()
@@ -159,7 +184,41 @@ final class CarPlayPreviewController: UIViewController {
     }
 
     @objc private func close() {
+        // 退出前把方向交回系统，否则整个 App 会卡在横屏。
+        landscapeLocked = false
+        applyOrientation(locked: false)
         dismiss(animated: true)
+    }
+
+    /// true = 锁横屏；false = 跟随手机（竖着就竖屏，横着就横屏）。
+    @objc private func toggleOrientation() {
+        landscapeLocked.toggle()
+        applyOrientation(locked: landscapeLocked)
+        updateChromeForCurrentSize()
+    }
+
+    private func applyOrientation(locked: Bool) {
+        if #available(iOS 16.0, *) {
+            setNeedsUpdateOfSupportedInterfaceOrientations()
+            guard let scene = view.window?.windowScene else { return }
+            let mask: UIInterfaceOrientationMask = locked ? .landscape : .allButUpsideDown
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+                DiagnosticsLog.shared.append("carplay", "方向切换被拒绝：\(error.localizedDescription)", tone: 2)
+            }
+        } else {
+            UIDevice.current.setValue(
+                locked ? UIInterfaceOrientation.landscapeRight.rawValue : UIInterfaceOrientation.portrait.rawValue,
+                forKey: "orientation"
+            )
+            UIViewController.attemptRotationToDeviceOrientation()
+        }
+    }
+
+    /// 横屏时把底部提示收掉，画面尽量满屏；竖屏再显示回来。
+    private func updateChromeForCurrentSize() {
+        let isLandscape = view.bounds.width > view.bounds.height
+        hintLabel.isHidden = isLandscape
+        titleLabel.text = landscapeLocked ? "CarPlay 画面 · 横屏" : "CarPlay 画面"
     }
 
     override func viewDidDisappear(_ animated: Bool) {
