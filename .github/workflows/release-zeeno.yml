@@ -55,10 +55,15 @@ jobs:
           VERSION="${TAG#v}"
           PRERELEASE=""
           if [ "${{ inputs.prerelease }}" = "true" ]; then PRERELEASE="--prerelease"; fi
+          NOTES="RELEASE_NOTES_${VERSION}.md"
+          if [ ! -f "$NOTES" ]; then
+            echo "没有 RELEASE_NOTES_${VERSION}.md，退回默认说明"
+            NOTES="RELEASE_NOTES_2.1.0.md"
+          fi
           gh release create "$TAG" \
             "ZEENO-${VERSION}-unsigned.ipa" \
             --repo "${{ github.repository }}" \
             --target "${{ inputs.commit }}" \
             --title "ZEENO ${TAG}" \
-            --notes-file RELEASE_NOTES_2.1.0.md \
+            --notes-file "$NOTES" \
             $PRERELEASE
