@@ -4046,6 +4046,9 @@ extension ReceiverViewController {
                 .action("选择固件（.bin）", icon: ("doc.badge.plus", .systemBlue), detail: { [unowned self] in
                     self.meterOtaPackage?.name ?? "任意文件均可选，选完再校验"
                 }) { [unowned self] in self.meterOtaPickFirmware() },
+                .action("选择固件（兼容模式）", icon: ("doc.on.doc", .systemGray), detail: { [unowned self] in
+                    self.meterOtaPackage?.name ?? "上面那个点不动时用这个（副本导入）"
+                }) { [unowned self] in self.meterOtaPickFirmware(copyMode: true) },
                 .action("开始推送", icon: ("arrow.up.circle.fill", .systemBlue), detail: { [unowned self] in
                     if self.meterOtaRunning { return "推送中 \(Int(self.meterOtaProgress * 100))%" }
                     guard let package = self.meterOtaPackage else { return "先选择固件" }
@@ -4088,45 +4091,102 @@ extension ReceiverViewController {
         }
     }
 
-    private func meterOtaPickFirmware() {
+    private func meterOtaPickFirmware(copyMode: Bool = false) {
         guard !meterOtaRunning else {
             alert("正在推送", "请先等推送结束或点「中断推送」再换固件。")
             return
         }
-        // 两条都不能省，否则 .bin 在选择器里是灰的、点不动：
+        // 三条都不能省，否则 .bin 在选择器里是灰的、点不动：
         // 1) 不限定 UTType —— .bin 会被系统归成动态类型（dyn.xxx），用 UTType(filenameExtension:"bin")
         //    去匹配，Chrome 下载目录里那些文件对不上，直接灰掉；放开到 .item 再自己校验。
         // 2) asCopy: false —— 「导入副本」模式要求文件能被复制进本 App 沙盒，
         //    File Provider（Chrome / OneDrive / 局域网共享）里的文件常被判为不可导入而灰选；
         //    只申请安全作用域访问、由我们自己复制，系统就不再按可导入性禁掉。
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+        // 3) 另留一条「副本模式」入口，原地打开被 Provider 挡掉时可以用它兜底。
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: copyMode)
         picker.allowsMultipleSelection = false
         picker.delegate = self
         meterOtaPickPending = true
+        // 万一系统没回调 delegate（选完既不 didPick 也不 cancel），60 秒后自动解锁，
+        // 免得上游的 MFi 证书导入一直被这个标志劫持。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            guard let self = self, self.meterOtaPickPending else { return }
+            self.meterOtaPickPending = false
+            self.meterOtaAppend("选择器没有返回文件（60 秒超时），换「兼容模式」再试")
+            self.reloadVisibleSettings()
+        }
+        meterOtaAppend("打开选择器（\(copyMode ? "副本" : "原地")模式）…")
+        reloadVisibleSettings()
         (settingsNavigation ?? self).present(picker, animated: true)
     }
 
     private func meterOtaHandlePicked(_ url: URL) {
-        // 安全作用域只在本次访问内有效，复制进沙盒后再算 MD5
-        let secured = url.startAccessingSecurityScopedResource()
-        defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let dest = FileManager.default.temporaryDirectory
-                .appendingPathComponent("meter-ota-\(UUID().uuidString)-\(url.lastPathComponent)")
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.copyItem(at: url, to: dest)
-            let made = try MeterOTAPackage.make(from: dest)
-            // name 要按「文件」里看到的原名下发，别把临时文件名告诉仪表
-            meterOtaPackage = MeterOTAPackage(url: dest, name: url.lastPathComponent,
-                                              byteSize: made.byteSize, md5Hex: made.md5Hex)
-            meterOtaProgress = 0
-            meterOtaAppend("已选固件 \(url.lastPathComponent)（\(made.byteSize) 字节 · MD5 \(made.md5Hex)）")
-        } catch {
-            meterOtaPackage = nil
-            meterOtaAppend("固件不可用：\(error.localizedDescription)")
-            alert("固件不可用", error.localizedDescription)
-        }
+        meterOtaAppend("选择器返回：\(url.lastPathComponent)")
         reloadVisibleSettings()
+        let name = url.lastPathComponent
+        let secured = url.startAccessingSecurityScopedResource()
+        meterOtaAppend("安全作用域：\(secured ? "已获取" : "未获取，改用直读")")
+        // 128 MB 的固件复制 + 算 MD5 不能压在主线程上，否则界面像卡死、看着就是「点了没反应」
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                if secured { url.stopAccessingSecurityScopedResource() }
+                return
+            }
+            let dest = FileManager.default.temporaryDirectory
+                .appendingPathComponent("meter-ota-\(UUID().uuidString)-\(name)")
+            var saved: URL?
+            var problem: String?
+            do {
+                try? FileManager.default.removeItem(at: dest)
+                try FileManager.default.copyItem(at: url, to: dest)
+                saved = dest
+            } catch {
+                let ns = error as NSError
+                problem = "复制失败（\(ns.domain) \(ns.code)）：\(ns.localizedDescription)"
+            }
+            // 复制被 File Provider 挡掉时，退化成整块读入再落地
+            if saved == nil {
+                do {
+                    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                    try data.write(to: dest, options: .atomic)
+                    saved = dest
+                    problem = nil
+                } catch {
+                    let ns = error as NSError
+                    let extra = "读取失败（\(ns.domain) \(ns.code)）：\(ns.localizedDescription)"
+                    problem = problem.map { $0 + "；" + extra } ?? extra
+                }
+            }
+            if secured { url.stopAccessingSecurityScopedResource() }
+            guard let fileURL = saved else {
+                let reason = problem ?? "未知错误"
+                DispatchQueue.main.async {
+                    self.meterOtaPackage = nil
+                    self.meterOtaAppend("固件不可用：\(reason)")
+                    self.alert("固件不可用", reason)
+                    self.reloadVisibleSettings()
+                }
+                return
+            }
+            do {
+                let made = try MeterOTAPackage.make(from: fileURL)
+                DispatchQueue.main.async {
+                    // name 要按「文件」里看到的原名下发，别把临时文件名告诉仪表
+                    self.meterOtaPackage = MeterOTAPackage(url: fileURL, name: name,
+                                                           byteSize: made.byteSize, md5Hex: made.md5Hex)
+                    self.meterOtaProgress = 0
+                    self.meterOtaAppend("已选固件 \(name)（\(made.byteSize) 字节 · MD5 \(made.md5Hex)）")
+                    self.reloadVisibleSettings()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.meterOtaPackage = nil
+                    self.meterOtaAppend("固件不可用：\(error.localizedDescription)")
+                    self.alert("固件不可用", error.localizedDescription)
+                    self.reloadVisibleSettings()
+                }
+            }
+        }
     }
 
     private func meterOtaConfirmPush() {
@@ -4547,6 +4607,13 @@ extension ReceiverViewController: UIAdaptivePresentationControllerDelegate {
 }
 
 extension ReceiverViewController: UIDocumentPickerDelegate {
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        guard meterOtaPickPending else { return }
+        meterOtaPickPending = false
+        meterOtaAppend("已取消选择")
+        reloadVisibleSettings()
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard !urls.isEmpty else { return }
         if meterOtaPickPending {
