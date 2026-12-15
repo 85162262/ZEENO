@@ -11,10 +11,10 @@ final class ZeehoUltraRenderer {
     static let width = ZeehoOutput.width
     static let height = ZeehoOutput.height
 
-    private static let pillOriginX: CGFloat = 112
-    private static let pillBottomMargin: CGFloat = 10
-    private static let pillWidth: CGFloat = 896
-    private static let pillHeight: CGFloat = 46
+    private static let pillOriginX: CGFloat = 12
+    private static let pillBottomMargin: CGFloat = 0
+    private static let pillWidth: CGFloat = 1000
+    private static let pillHeight: CGFloat = 62
 
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     private let pixelBufferPool: CVPixelBufferPool?
@@ -630,9 +630,9 @@ final class ZeehoUltraRenderer {
         // Turn signals
         let turnIdle = Self.amber.withAlphaComponent(0.18)
         let turnLit = Self.amber.withAlphaComponent(blinkOn ? 1.0 : 0.20)
-        drawTurnArrow(cx: rect.minX + 20, cy: cy, r: 7, left: true,
+        drawTurnArrow(cx: rect.minX + 22, cy: cy, r: 9, left: true,
                       color: (dashFresh && telemetry.leftTurn) ? turnLit : turnIdle)
-        drawTurnArrow(cx: rect.maxX - 20, cy: cy, r: 7, left: false,
+        drawTurnArrow(cx: rect.maxX - 22, cy: cy, r: 9, left: false,
                       color: (dashFresh && telemetry.rightTurn) ? turnLit : turnIdle)
 
         if !anyFresh {
@@ -648,13 +648,13 @@ final class ZeehoUltraRenderer {
                 statusText = "OBD 未绑定"
                 dotColor = Self.ash
             }
-            let dotRect = CGRect(x: rect.minX + 46, y: cy - 4, width: 8, height: 8)
+            let dotRect = CGRect(x: rect.minX + 50, y: cy - 5, width: 10, height: 10)
             dotColor.setFill()
             UIBezierPath(ovalIn: dotRect).fill()
-            drawText(statusText, x: rect.minX + 64, yCenter: cy,
-                     font: Self.labelFont(14, weight: .semibold), color: Self.bone, anchor: .left)
-            drawText("Ultra HUD", x: rect.maxX - 40, yCenter: cy,
-                     font: Self.labelFont(12, weight: .medium), color: Self.ash, anchor: .right)
+            drawText(statusText, x: rect.minX + 70, yCenter: cy,
+                     font: Self.labelFont(19, weight: .semibold), color: Self.bone, anchor: .left)
+            drawText("Ultra HUD", x: rect.maxX - 44, yCenter: cy,
+                     font: Self.labelFont(15, weight: .medium), color: Self.ash, anchor: .right)
             return
         }
 
@@ -663,16 +663,16 @@ final class ZeehoUltraRenderer {
         let gearBg: UIColor = gear == "P" ? Self.ash.withAlphaComponent(0.28)
             : (gear == "D" ? Self.iceCyan.withAlphaComponent(0.25) : UIColor(white: 1, alpha: 0.12))
         let gearTextColor: UIColor = gear == "P" ? Self.amber : (gear == "D" ? Self.iceCyan : Self.ash)
-        let gearRect = CGRect(x: rect.minX + 38, y: cy - 13, width: 28, height: 26)
+        let gearRect = CGRect(x: rect.minX + 44, y: cy - 17, width: 34, height: 34)
         gearBg.setFill()
-        UIBezierPath(roundedRect: gearRect, cornerRadius: 8).fill()
-        drawText(gear, x: gearRect.midX, yCenter: cy, font: Self.digitFont(16), color: gearTextColor, anchor: .center)
+        UIBezierPath(roundedRect: gearRect, cornerRadius: 10).fill()
+        drawText(gear, x: gearRect.midX, yCenter: cy, font: Self.digitFont(20), color: gearTextColor, anchor: .center)
 
         // Speed
         let speedStr = (motorFresh || dashFresh) ? telemetry.speedKmh.map { String(format: "%.0f", max(0, $0)) } ?? "--" : "--"
-        drawMetricPair(value: speedStr, unit: "km/h", x: rect.minX + 78, yCenter: cy,
-                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(11, weight: .semibold),
-                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left, spacing: 3)
+        drawMetricPair(value: speedStr, unit: "km/h", x: rect.minX + 92, yCenter: cy,
+                       valueFont: Self.digitFont(34), unitFont: Self.labelFont(13, weight: .semibold),
+                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left, spacing: 4)
 
         // Mode pill
         let modeTitle = motorFresh ? (telemetry.isCruise ? "巡航" : telemetry.driveMode.description) : "待机"
@@ -688,22 +688,22 @@ final class ZeehoUltraRenderer {
             case .sport: modeColor = Self.amber
             }
         }
-        let modeRect = CGRect(x: rect.minX + 188, y: cy - 12, width: 54, height: 24)
+        let modeRect = CGRect(x: rect.minX + 200, y: cy - 15, width: 68, height: 30)
         modeColor.withAlphaComponent(0.20).setFill()
-        UIBezierPath(roundedRect: modeRect, cornerRadius: 12).fill()
+        UIBezierPath(roundedRect: modeRect, cornerRadius: 15).fill()
         drawText(modeTitle, x: modeRect.midX, yCenter: cy,
-                 font: Self.labelFont(12, weight: .bold), color: modeColor, anchor: .center)
+                 font: Self.labelFont(15, weight: .bold), color: modeColor, anchor: .center)
 
         // Power
         let powerKw = (motorFresh || batteryFresh) ? telemetry.powerW.map { $0 / 1000.0 } : nil
         let powerStr = powerKw.map { String(format: $0 < 0 ? "%.1f" : "%.1f", $0) } ?? "--"
         let powerColor = regen ? Self.kelp : ((powerKw ?? 0) >= 6.0 ? Self.amber : Self.bone)
-        drawMetricPair(value: powerStr, unit: regen ? "kW 回充" : "kW", x: rect.minX + 260, yCenter: cy,
-                       valueFont: Self.digitFont(20), unitFont: Self.labelFont(11, weight: .semibold),
+        drawMetricPair(value: powerStr, unit: regen ? "kW 回充" : "kW", x: rect.minX + 288, yCenter: cy,
+                       valueFont: Self.digitFont(26), unitFont: Self.labelFont(13, weight: .semibold),
                        valueColor: powerColor, unitColor: regen ? Self.kelp : Self.ash, anchor: .left, spacing: 3)
 
         // Separator
-        drawDivider(x: rect.minX + 388, cy: cy, height: 20)
+        drawDivider(x: rect.minX + 424, cy: cy, height: 28)
 
         // SOC
         let socVal = batteryFresh ? telemetry.soc : nil
@@ -715,46 +715,46 @@ final class ZeehoUltraRenderer {
             if socVal <= 30 { return Self.amber }
             return Self.kelp
         }()
-        drawMetricPair(value: socStr, unit: "%", x: rect.minX + 404, yCenter: cy,
-                       valueFont: Self.digitFont(21), unitFont: Self.digitFont(12),
+        drawMetricPair(value: socStr, unit: "%", x: rect.minX + 436, yCenter: cy,
+                       valueFont: Self.digitFont(28), unitFont: Self.digitFont(15),
                        valueColor: socColor, unitColor: socColor.withAlphaComponent(0.8), anchor: .left, spacing: 2)
 
         // Mini SOC bar
-        let barRect = CGRect(x: rect.minX + 464, y: cy - 4, width: 52, height: 8)
+        let barRect = CGRect(x: rect.minX + 522, y: cy - 5, width: 62, height: 10)
         UIColor(white: 1, alpha: 0.14).setFill()
-        UIBezierPath(roundedRect: barRect, cornerRadius: 4).fill()
+        UIBezierPath(roundedRect: barRect, cornerRadius: 5).fill()
         if let socVal {
             let frac = CGFloat(min(1.0, max(0.0, socVal / 100.0)))
-            let fillW = max(4, barRect.width * frac)
+            let fillW = max(5, barRect.width * frac)
             socColor.setFill()
             UIBezierPath(roundedRect: CGRect(x: barRect.minX, y: barRect.minY, width: fillW, height: barRect.height),
-                         cornerRadius: 4).fill()
+                         cornerRadius: 5).fill()
         }
 
         // Range
         let effRange = telemetry.effectiveRange(at: now)
         let rangeStr = effRange.map { String(format: "%.0f", max(0, $0.km)) } ?? "--"
-        drawMetricPair(value: "续航 \(rangeStr)", unit: "km", x: rect.minX + 534, yCenter: cy,
-                       valueFont: Self.labelFont(14, weight: .semibold), unitFont: Self.labelFont(11, weight: .medium),
-                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left, spacing: 3)
+        drawMetricPair(value: "续航 \(rangeStr)", unit: "km", x: rect.minX + 596, yCenter: cy,
+                       valueFont: Self.labelFont(17, weight: .semibold), unitFont: Self.labelFont(13, weight: .medium),
+                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left, spacing: 4)
 
-        drawDivider(x: rect.minX + 642, cy: cy, height: 20)
+        drawDivider(x: rect.minX + 724, cy: cy, height: 28)
 
         // Voltage
         let voltVal = (batteryFresh || motorFresh) ? telemetry.voltageV : nil
         let voltStr = voltVal.map { String(format: "%.1f", $0) } ?? "--"
-        drawMetricPair(value: voltStr, unit: "V", x: rect.minX + 658, yCenter: cy,
-                       valueFont: Self.digitFont(18), unitFont: Self.labelFont(11, weight: .semibold),
+        drawMetricPair(value: voltStr, unit: "V", x: rect.minX + 740, yCenter: cy,
+                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(13, weight: .semibold),
                        valueColor: Self.iceCyan, unitColor: Self.ash, anchor: .left, spacing: 2)
 
         // Headlight indicator on right
         let headOn = dashFresh && (telemetry.highBeam || telemetry.lowBeam || telemetry.positionLamp)
         let headColor: UIColor = !dashFresh ? Self.ash
             : (telemetry.highBeam ? Self.iceCyan : (telemetry.lowBeam ? Self.bone : Self.ash))
-        drawHeadlightIcon(cx: rect.maxX - 96, cy: cy, size: 15, on: headOn,
+        drawHeadlightIcon(cx: rect.maxX - 108, cy: cy, size: 18, on: headOn,
                           highBeam: telemetry.highBeam, color: headColor)
-        drawText(dashFresh ? telemetry.headlightText : "--", x: rect.maxX - 78, yCenter: cy,
-                 font: Self.labelFont(12, weight: .semibold), color: headColor, anchor: .left)
+        drawText(dashFresh ? telemetry.headlightText : "--", x: rect.maxX - 88, yCenter: cy,
+                 font: Self.labelFont(14, weight: .semibold), color: headColor, anchor: .left)
     }
 
     // MARK: - Full Screen Ultra Cluster (1024 x 600)
