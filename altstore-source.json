@@ -26,8 +26,8 @@
           "buildVersion": "1",
           "date": "2026-12-14T15:56:56Z",
           "localizedDescription": "版本号重新起头：仓库里之前的 28 个 Release（v2.0.0 – v2.1.59）连同标签全部删除，只保留这一个 1.0。 代码就是 2.1.59 那一份，功能没有回退，只是把版本、发布线、品牌一次性归零对齐。 v2.0.0、v2.1.8、v2.1.15、v2.1.30、v2.1.35 – v2.1.59，共 28 个 Release，资产与标签一并清空。软件源里也只剩 1.0 一条，MI…",
-          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0/ZEENO-v1.0.0-unsigned.ipa",
-          "size": 15029373,
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0/ZEENO-1.0-.-unsigned.ipa",
+          "size": 15041322,
           "minOSVersion": "16.0"
         }
       ],
