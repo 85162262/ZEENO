@@ -342,7 +342,7 @@ enum BackupProbeEngine {
     static let ports: [(UInt16, String)] = [
         (23, "Telnet"),
         (5555, "ADB"),
-        (10086, "仪表 OTA"),
+        (10086, "Key OTA"),
         (8080, "HTTP 文件服务"),
         (80, "HTTP")
     ]
