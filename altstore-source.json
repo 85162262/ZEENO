@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.4",
+          "buildVersion": "9",
+          "date": "2026-12-16T09:24:49Z",
+          "localizedDescription": "ZEENO 1.0.4（build 9） - 「融合地图仪表」重做为三栏布局：左右为极核实车数字仪表卡片，中间独立圆角视窗等比居中显示 CarPlay / 地图画面（500×460 视窗内按 1024:600 等比居中，不再被左右卡片遮挡割裂），中间视窗加玻璃边框与深色仪表底色。 - 修正融合模式下 CarPlay 触摸坐标映射：把全屏坐标按中间视窗（x 262..762、y 149.5..442…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.4/ZEENO-1.0.4-unsigned.ipa",
+          "size": 15069772,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.3",
           "buildVersion": "8",
           "date": "2026-12-16T08:17:50Z",
