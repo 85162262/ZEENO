@@ -85,7 +85,8 @@ enum BatteryHealthEvaluator {
         let soh = bmsSoh ?? cloudSoh
         let cycles = cloud?.cycleCount ?? fallbackCycleCount
         let hasBMSData = bms != nil
-        guard hasBMSData || soh != nil || cycles != nil || cloud?.score != nil else { return nil }
+        // 只有云端 score「优」而无 SOH/循环/保护板数据时不出综合评分，避免空维度算成 100 分
+        guard hasBMSData || soh != nil || cycles != nil else { return nil }
 
         var reasons: [BatteryHealthReason] = []
         var deduction = 0
