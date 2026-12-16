@@ -215,40 +215,15 @@ struct SystemDiagnosticsView: View {
         updateText = "检查中…"
 
         Task {
-            do {
-                var request = URLRequest(url: URL(string: "https://api.github.com/repos/85162262/ZEENO/releases/latest")!)
-                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-                request.timeoutInterval = 12
-                let (data, _) = try await URLSession.shared.data(for: request)
-                struct Release: Decodable { let tag_name: String }
-                let release = try JSONDecoder().decode(Release.self, from: data)
-                let latest = release.tag_name.replacingOccurrences(of: "v", with: "")
-                let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-                let newer = compareVersion(latest, current)
-                await MainActor.run {
-                    checkingUpdate = false
-                    updateText = newer ? "有新版本 v\(latest)" : "已是最新 \(current)"
-                    DiagnosticsLog.shared.append("update", "检查更新：本地 \(current)，远端 \(latest)", tone: newer ? 2 : 1)
-                }
-            } catch {
-                await MainActor.run {
-                    checkingUpdate = false
-                    updateText = "检查失败"
-                    DiagnosticsLog.shared.append("update", "检查更新失败：\(error.localizedDescription)", tone: 3)
+            let result = await AppUpdatePrompt.shared.checkManually()
+            await MainActor.run {
+                checkingUpdate = false
+                switch result {
+                case .newer(let text), .upToDate(let text), .failed(let text):
+                    updateText = text
                 }
             }
         }
-    }
-
-    private func compareVersion(_ lhs: String, _ rhs: String) -> Bool {
-        let a = lhs.split(separator: ".").compactMap { Int($0) }
-        let b = rhs.split(separator: ".").compactMap { Int($0) }
-        for index in 0..<max(a.count, b.count) {
-            let x = index < a.count ? a[index] : 0
-            let y = index < b.count ? b[index] : 0
-            if x != y { return x > y }
-        }
-        return false
     }
 }
 

@@ -34,6 +34,9 @@ struct RootView: View {
         .animation(Motion.spring, value: model.isLoggedIn)
         .animation(nil, value: appearance.resolvedScheme)
         .task {
+            await AppUpdatePrompt.shared.checkOnLaunchIfNeeded()
+        }
+        .task {
             await model.bootstrap()
             if let video = themeStore.resolvedVideoURL(local: videoStore.url) {
                 _ = await ResourceCache.file(for: video, folder: "videos")
