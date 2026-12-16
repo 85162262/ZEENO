@@ -121,13 +121,16 @@ struct VehicleDataView: View {
                 VStack(spacing: 16) {
                     tabBar
                         .padding(.bottom, 2)
-                    deviceHero
-                        .padding(.top, 4)
-                    connectionStageCard
                     switch tab {
-                    case .obd: obdPage
-                    case .controller: controllerPage
-                    case .bms: bmsPage
+                    case .obd:
+                        deviceHero
+                            .padding(.top, 4)
+                        connectionStageCard
+                        obdPage
+                    case .controller:
+                        ControllerTelemetrySectionView()
+                    case .bms:
+                        BMSTelemetrySectionView()
                     }
                 }
                 .padding(.horizontal, 16)
@@ -967,6 +970,11 @@ struct OBDDongleGlyph: View {
 struct VehicleDataSourceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var snapshot = ZeehoOBDBleManager.shared.currentSnapshot()
+    @ObservedObject private var extController = ExternalControllerManager.shared
+    @ObservedObject private var bmsLive = BMSLiveStore.shared
+    @State private var bmsPresentation = ANTBMSClient.shared.presentation
+    @State private var bmsName = ANTBMSClient.shared.selectedName
+    @State private var bmsFamily = ANTBMSClient.shared.selectedFamily
     @State private var note: String?
 
     private let timer = Timer.publish(every: 0.6, on: .main, in: .common).autoconnect()
@@ -982,21 +990,25 @@ struct VehicleDataSourceSheet: View {
                               active: snapshot.connectionState == .connected,
                               tone: Theme.brand)
                     sourceRow(icon: "cpu",
-                              title: "控制器",
-                              detail: "0x59 帧 · 经 OBD 只读透传",
-                              status: snapshot.totalFrames > 0 ? "有数据" : "等待帧",
-                              active: snapshot.totalFrames > 0,
+                              title: "控制器蓝牙",
+                              detail: extController.config.isDeviceConfigured
+                                  ? "\(extController.config.kind.displayName) · \(extController.config.deviceNameHint)"
+                                  : "\(extController.config.kind.displayName) · 未绑定设备",
+                              status: extController.state.statusText,
+                              active: extController.state.isConnected,
                               tone: Theme.indigo)
                     sourceRow(icon: "battery.100.bolt",
-                              title: "保护板",
-                              detail: "0x49 / 0x51 帧 · 经 OBD 只读透传",
-                              status: snapshot.totalFrames > 0 ? "有数据" : "等待帧",
-                              active: snapshot.totalFrames > 0,
+                              title: "保护板蓝牙",
+                              detail: ANTBMSClient.shared.selectedID != nil
+                                  ? "\(bmsFamily.title) · \(bmsName)"
+                                  : "独立 BMS 蓝牙 · 未选择设备",
+                              status: bmsPresentation.title,
+                              active: ANTBMSClient.shared.phase == .receiving || (bmsLive.fresh && bmsLive.latest != nil),
                               tone: Theme.green)
                 } header: {
-                    Text("当前数据源")
+                    Text("当前数据源（三条独立蓝牙通道）")
                 } footer: {
-                    Text("三个页面共用同一条 OBD BLE 链路：控制器走 0x59，保护板走 0x49/0x51，仪表走 0x81。不存在第二条独立蓝牙连接。")
+                    Text("OBD 模块、外接控制器、电池保护板各自使用独立 CoreBluetooth 链路并行工作，互不抢占。")
                 }
 
                 Section {
@@ -1009,16 +1021,24 @@ struct VehicleDataSourceSheet: View {
                     }
                     Button {
                         ZeehoOBDBleManager.shared.reconnectBound()
-                        note = "已请求重连绑定的 OBD 模块"
+                        if extController.config.isDeviceConfigured {
+                            extController.connect()
+                        }
+                        if UserDefaults.standard.bool(forKey: "antBMSEnabled") && ANTBMSClient.shared.selectedID != nil {
+                            ANTBMSClient.shared.retry()
+                        }
+                        note = "已触发已绑定蓝牙通道重连"
                     } label: {
-                        Label("重连已绑定模块", systemImage: "link")
+                        Label("重连全部已绑定设备", systemImage: "link")
                             .font(.system(size: 15, weight: .medium))
                     }
                     Button(role: .destructive) {
                         ZeehoOBDBleManager.shared.disconnectKeepingBinding()
-                        note = "已断开当前链路，绑定关系保留"
+                        extController.disconnect()
+                        ANTBMSClient.shared.cancelConnection()
+                        note = "已断开当前所有蓝牙链路，绑定关系保留"
                     } label: {
-                        Label("断开当前链路", systemImage: "bolt.slash")
+                        Label("断开当前全部链路", systemImage: "bolt.slash")
                             .font(.system(size: 15, weight: .medium))
                     }
                 } header: {
@@ -1027,21 +1047,7 @@ struct VehicleDataSourceSheet: View {
                     if let note {
                         Text(note)
                     } else {
-                        Text("断开不会清除绑定；下次打开 App 仍会自动重连。")
-                    }
-                }
-
-                Section {
-                    Button {
-                        ZeehoOBDBleManager.shared.disconnectKeepingBinding()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            ZeehoOBDBleManager.shared.startScan(showAll: false)
-                        }
-                        note = "已恢复全部默认数据源"
-                    } label: {
-                        Text("恢复全部默认数据源")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
+                        Text("断开不会清除绑定；请在对应标签页中分别扫描或配置控制器与保护板。")
                     }
                 }
             }
@@ -1055,6 +1061,9 @@ struct VehicleDataSourceSheet: View {
             }
             .onReceive(timer) { _ in
                 snapshot = ZeehoOBDBleManager.shared.currentSnapshot()
+                bmsPresentation = ANTBMSClient.shared.presentation
+                bmsName = ANTBMSClient.shared.selectedName
+                bmsFamily = ANTBMSClient.shared.selectedFamily
             }
         }
     }
@@ -1073,6 +1082,7 @@ struct VehicleDataSourceSheet: View {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: 6)
             HStack(spacing: 5) {
@@ -1082,6 +1092,7 @@ struct VehicleDataSourceSheet: View {
                 Text(status)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(active ? Theme.green : Theme.secondary)
+                    .lineLimit(1)
             }
         }
         .padding(.vertical, 2)
