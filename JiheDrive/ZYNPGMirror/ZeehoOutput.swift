@@ -561,7 +561,8 @@ final class ZeehoOutput {
                 mainSlot.setPaused(false)
                 altSlot.setPaused(true)
             case .fusionMap:
-                mainSlot.setPaused(!preview)
+                // 融合地图在未开启或无副屏111时回退主屏110作为底图，锁屏/无预览时也不能暂停主屏解码
+                mainSlot.setPaused(false)
                 altSlot.setPaused(false)
             case .fullCluster:
                 mainSlot.setPaused(!preview)
