@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.3",
+          "buildVersion": "8",
+          "date": "2026-12-16T08:17:50Z",
+          "localizedDescription": "ZEENO 1.0.3（build 8） - 分片发送完毕后立即发送 OTA_END（与官方安卓及 AE5I-OTA-Tool 一致），去掉原先最长 90 秒的排空等待，避免干等触发仪表端短超时断开。 - 连接阶段记录 NWConnection 的 waiting 原因，超时提示会带出具体原因（热点 / 本地网络权限）。 - 推送结束释放连接，避免状态残留。 - Key OTA 页不再因 AE5 …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.3/ZEENO-1.0.3-unsigned.ipa",
+          "size": 15066636,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.2",
           "buildVersion": "6",
           "date": "2026-12-16T06:40:51Z",
