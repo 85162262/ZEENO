@@ -68,3 +68,8 @@ jobs:
             git pull --rebase --autostash origin main
             git push
           fi
+
+      - name: Purge jsDelivr cache
+        run: |
+          # App 内更新检查会优先走 jsDelivr，这里主动清一下 @main 的 CDN 缓存，避免迟迟读到旧版本
+          curl -sS -m 20 "https://purge.jsdelivr.net/gh/85162262/ZEENO@main/altstore-source.json" || true
