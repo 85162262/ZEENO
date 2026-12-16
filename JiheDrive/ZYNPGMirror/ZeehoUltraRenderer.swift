@@ -129,6 +129,7 @@ final class ZeehoUltraRenderer {
         let lowBeam: Bool
         let positionLamp: Bool
         let overlayState: FusionOverlayState
+        let themeVersion: Int
     }
 
     init() {
@@ -229,7 +230,8 @@ final class ZeehoUltraRenderer {
             uptime: uptime,
             displaySpeed: speedVal,
             displayPowerKw: powerVal,
-            overlayState: overlayState
+            overlayState: overlayState,
+            themeVersion: themeVersion
         ) else {
             return nil
         }
@@ -412,6 +414,7 @@ final class ZeehoUltraRenderer {
         let dashFresh = telemetry.isDashFresh(at: now)
         let effectiveRange = telemetry.effectiveRange(at: now)
         let blinkOn = (Int(now * 1000.0) / 350) % 2 == 0
+        let themeVersion = DashboardThemeStore.shared.renderSnapshot.version
         return DashboardCacheKey(
             hasMapBackground: hasMapBackground,
             connected: connected,
@@ -798,6 +801,7 @@ final class ZeehoUltraRenderer {
         let powerReady = motorFresh || batteryFresh
         let blinkOn = (Int(now * 1000.0) / 350) % 2 == 0
 
+        let themeSnap = DashboardThemeStore.shared.renderSnapshot
         let auraColor: UIColor
         if regen {
             auraColor = Self.kelp
@@ -806,16 +810,23 @@ final class ZeehoUltraRenderer {
         } else if displaySpeed >= 18 || telemetry.isDischarge(at: now) {
             auraColor = Self.amber
         } else {
-            auraColor = Self.iceCyan
+            auraColor = themeSnap.theme.accentUIColor
         }
 
-        // Backdrop
-        Self.obsidian.setFill()
+        // Backdrop (支持自定义壁纸与主题底色)
+        themeSnap.theme.backdropUIColor.setFill()
         UIRectFill(rect)
+        if themeSnap.wallpaperEnabled, let wp = themeSnap.wallpaperImage {
+            UIImage(cgImage: wp).draw(in: rect)
+            if themeSnap.wallpaperDimAlpha > 0 {
+                UIColor.black.withAlphaComponent(themeSnap.wallpaperDimAlpha).setFill()
+                UIRectFill(rect)
+            }
+        }
         if let ctx = UIGraphicsGetCurrentContext() {
             let center = CGPoint(x: W * 0.5, y: H * 0.48)
-            let colors = [auraColor.withAlphaComponent(0.22).cgColor,
-                          Self.obsidian.withAlphaComponent(0.0).cgColor] as CFArray
+            let colors = [auraColor.withAlphaComponent(themeSnap.wallpaperEnabled ? 0.16 : 0.24).cgColor,
+                          themeSnap.theme.backdropUIColor.withAlphaComponent(0.0).cgColor] as CFArray
             if let grad = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0, 1]) {
                 ctx.drawRadialGradient(grad, startCenter: center, startRadius: 10,
                                        endCenter: center, endRadius: W * 0.45, options: [])
@@ -1035,6 +1046,7 @@ final class ZeehoUltraRenderer {
         let powerReady = motorFresh || batteryFresh
         let blinkOn = (Int(now * 1000.0) / 350) % 2 == 0
 
+        let themeSnap = DashboardThemeStore.shared.renderSnapshot
         let auraColor: UIColor
         if regen {
             auraColor = Self.kelp
@@ -1043,7 +1055,7 @@ final class ZeehoUltraRenderer {
         } else if displaySpeed >= 18 || telemetry.isDischarge(at: now) {
             auraColor = Self.amber
         } else {
-            auraColor = Self.iceCyan
+            auraColor = themeSnap.theme.accentUIColor
         }
 
         // Top Bar (y: 10..54)

@@ -765,6 +765,11 @@ struct KeyOTAPushView: View {
     @State private var probeText: String?
     @State private var probeOK = false
     @State private var copiedLog = false
+    @State private var preflight = OTAPreflightSnapshot.capture()
+    @State private var guideModel = 0 // 0: AE5, 1: AE4
+    @State private var holdSecondsLeft = 0
+    @State private var holdTimer: Timer?
+    @State private var showStagedConfirm = false
 
     private var cardTitle: String {
         if preparing { return "正在解压 / 校验固件包…" }
@@ -806,6 +811,8 @@ struct KeyOTAPushView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
                 progressCard
+                preflightCard
+                guideCard
                 controlCard
                 if let analysis { packageCard(analysis) }
                 logCard
@@ -1168,6 +1175,35 @@ struct KeyOTAPushView: View {
                 .disabled(!engine.phase.isBusy && pushDisabled)
                 .opacity(!engine.phase.isBusy && pushDisabled ? 0.45 : 1)
             }
+
+            if engine.phase == .staged {
+                Button {
+                    showStagedConfirm = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bolt.circle.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("发送独立触发命令（开始刷写）")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(OTAPalette.greenText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(OTAPalette.greenFill)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .alert("确认发送独立 OTA 触发命令？", isPresented: $showStagedConfirm) {
+            Button("确认触发刷写", role: .destructive) {
+                triggerStaged()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("升级包已落盘至仪表。点击后将直接向 \(host):\(OTAWire.defaultPort) 发送 OTA_END 与校验指令，仪表将立即开始刷写并重启，期间请勿断电。")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1508,6 +1544,134 @@ struct KeyOTAPushView: View {
         }
     }
 
+    private var preflightCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("整车安全预检", systemImage: preflight.allPassed ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(preflight.allPassed ? OTAPalette.greenText : Color(hex: 0xE0A458))
+                Spacer()
+                Button("刷新") {
+                    preflight = OTAPreflightSnapshot.capture()
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(OTAPalette.secondary)
+            }
+            Text(preflight.summaryText)
+                .font(.system(size: 12))
+                .foregroundStyle(OTAPalette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                preflightPill("档位 \(preflight.gearText)", ok: preflight.obdConnected && preflight.isParkOrStopped)
+                preflightPill("电量 \(preflight.socPercent.map { String(format: "%.0f%%", $0) } ?? "--")", ok: preflight.obdConnected && preflight.hasEnoughSoc)
+                preflightPill(preflight.obdConnected ? "总线在线" : "OBD 离线", ok: preflight.obdConnected)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(OTAPalette.card)
+        )
+        .onAppear { preflight = OTAPreflightSnapshot.capture() }
+    }
+
+    private func preflightPill(_ title: String, ok: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(ok ? OTAPalette.greenText : Color(hex: 0xE0A458))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule()
+                    .fill(ok ? OTAPalette.greenFill.opacity(0.65) : Color(hex: 0x2A2319))
+            )
+    }
+
+    private var guideCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("进 OTA 引导与 10 秒计时器", systemImage: "hand.tap.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(OTAPalette.primary)
+                Spacer()
+                Picker("", selection: $guideModel) {
+                    Text("AE5").tag(0)
+                    Text("AE4").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 110)
+            }
+
+            Text(guideModel == 0
+                 ? "AE5：主界面先按住「下 (Down)」，再按住「SET」满 10 秒直至出现 OTA Update…（按反会误入 BT960，单按下超 30 秒卡键）。"
+                 : "AE4：主界面手把两侧两个摇杆同时往下按住（右边先快一点、左边慢一点）满 10 秒直至出现 OTA Update…（锁车/密码页会被拦截）。")
+                .font(.system(size: 12))
+                .foregroundStyle(OTAPalette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                startHoldTimer()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: holdSecondsLeft > 0 ? "timer" : "play.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(holdSecondsLeft > 0 ? "长按保持中：剩余 \(holdSecondsLeft) 秒（满 10 秒松开）" : "开始 10 秒长按计时")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(holdSecondsLeft > 0 ? Color(hex: 0xE0A458) : OTAPalette.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(OTAPalette.field)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(OTAPalette.card)
+        )
+        .onDisappear {
+            holdTimer?.invalidate()
+            holdTimer = nil
+        }
+    }
+
+    private func startHoldTimer() {
+        holdTimer?.invalidate()
+        holdSecondsLeft = 10
+        let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { timer in
+            if holdSecondsLeft > 1 {
+                holdSecondsLeft -= 1
+            } else {
+                holdSecondsLeft = 0
+                timer.invalidate()
+                holdTimer = nil
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                DiagnosticsLog.shared.append("ota", "10 秒长按计时结束，请松开按键并确认仪表出现 OTA Update…", tone: 1)
+            }
+        }
+        holdTimer = t
+    }
+
+    private func triggerStaged() {
+        let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            errorText = "仪表地址不能为空"
+            return
+        }
+        errorText = nil
+        UIApplication.shared.isIdleTimerDisabled = true
+        Task {
+            await engine.triggerStagedFlash(host: target, port: OTAWire.defaultPort)
+            await MainActor.run {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+        }
+    }
+
     private func probePort() {
         probing = true
         probeText = nil
@@ -1515,12 +1679,16 @@ struct KeyOTAPushView: View {
         TCPProbe.probe(host: target, port: OTAWire.defaultPort) { ok, ms, message in
             probing = false
             probeOK = ok
-            probeText = ok ? String(format: "10086 可连通 · %.0f ms", ms) : "10086 不可达 · \(message)"
+            probeText = ok ? String(format: "10086 可连通 · %.0f ms", ms) : "10086 不可达（\(message)）：请核对组合键/SW.1.01.15 0x137B4/TIME_WAIT 或改连 ZEEHO- 热点"
             DiagnosticsLog.shared.append("ota", "探测 \(target):10086 \(ok ? "可连通" : "不可达") · \(message)", tone: ok ? 1 : 2)
         }
     }
 
     private func startPush() {
+        preflight = OTAPreflightSnapshot.capture()
+        if !preflight.allPassed {
+            DiagnosticsLog.shared.append("ota", "预检提示：\(preflight.summaryText)", tone: 2)
+        }
         guard let url = pickedURL else { return }
         if let compliance = analysis?.compliance, !compliance.passed {
             DiagnosticsLog.shared.append("ota", "警告：AE5 出包标准未完全通过（\(compliance.summary)），用户确认继续推送", tone: 2)

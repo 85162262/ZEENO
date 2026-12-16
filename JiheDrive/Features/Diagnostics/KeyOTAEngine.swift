@@ -101,6 +101,62 @@ enum OTAError: LocalizedError, Equatable {
     }
 }
 
+extension Notification.Name {
+    static let zynpgOTAExclusiveSilenceDidChange = Notification.Name("ZYNPGOTAExclusiveSilenceDidChange")
+}
+
+struct OTAPreflightSnapshot {
+    let obdConnected: Bool
+    let gearText: String
+    let speedText: String
+    let socPercent: Double?
+    let isParkOrStopped: Bool
+    let hasEnoughSoc: Bool
+
+    var allPassed: Bool {
+        obdConnected && isParkOrStopped && hasEnoughSoc
+    }
+
+    var summaryText: String {
+        if !obdConnected {
+            return "未连接车机 OBD 蓝牙（无法读取实时档位与总线状态，请确认车辆通电、挂 P 档且电量 ≥ 30%）"
+        }
+        var issues: [String] = []
+        if !isParkOrStopped { issues.append("请挂 P 档并保持静止（当前 \(gearText) · \(speedText)）") }
+        if !hasEnoughSoc {
+            let socStr = socPercent.map { String(format: "%.0f%%", $0) } ?? "--"
+            issues.append("动力电池电量需 ≥ 30%（当前 \(socStr)）")
+        }
+        if issues.isEmpty {
+            let socStr = socPercent.map { String(format: "%.0f%%", $0) } ?? "--"
+            return "整车预检通过 · \(gearText) · \(speedText) · 电量 \(socStr) · 总线在线"
+        }
+        return issues.joined(separator: "；")
+    }
+
+    static func capture() -> OTAPreflightSnapshot {
+        let now = Date().timeIntervalSince1970
+        let summary = ZeehoOBDBleManager.shared.currentConnectionSummary()
+        let tel = summary.telemetry
+        let obdOK = summary.connected && tel.isAnyFresh(at: now)
+        let gear = (tel.driveGear?.isEmpty == false) ? (tel.driveGear ?? "--") : (tel.runState == 0 ? "P" : "--")
+        let speed = tel.speedKmh ?? 0
+        let speedStr = tel.speedKmh.map { String(format: "%.0f km/h", $0) } ?? "--"
+        let parkOK = !obdOK || tel.driveGear == "P" || (tel.runState == 0 && speed <= 0.5)
+        let bmsSoc = BMSLiveStore.shared.snapshot.socPercent
+        let soc = tel.soc ?? bmsSoc
+        let socOK = soc.map { $0 >= 30.0 } ?? true
+        return OTAPreflightSnapshot(
+            obdConnected: obdOK,
+            gearText: gear,
+            speedText: speedStr,
+            socPercent: soc,
+            isParkOrStopped: parkOK,
+            hasEnoughSoc: socOK
+        )
+    }
+}
+
 // MARK: - 推送引擎
 
 final class KeyOTAEngine: ObservableObject {
@@ -209,6 +265,54 @@ final class KeyOTAEngine: ObservableObject {
         }
     }
 
+    private static func postExclusiveSilence(_ active: Bool, reason: String) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .zynpgOTAExclusiveSilenceDidChange,
+                object: nil,
+                userInfo: ["active": active, "reason": reason]
+            )
+        }
+    }
+
+    func triggerStagedFlash(host: String, port: UInt16) async {
+        self.host = host.isEmpty ? OTAWire.defaultHost : host
+        self.port = port
+        isCancelled = false
+        buffer = []
+        verifyResponse = "—"
+        Self.postExclusiveSilence(true, reason: "正在发送独立 OTA 触发命令")
+        defer {
+            Self.postExclusiveSilence(false, reason: "独立 OTA 触发完成")
+            queue.async {
+                self.connection?.stateUpdateHandler = nil
+                self.connection?.cancel()
+                self.connection = nil
+            }
+        }
+        do {
+            log("OTA：已进入独占静默模式，准备发送独立 OTA 触发命令…", tone: 1)
+            try await connect()
+            guard !isCancelled else { throw OTAError.cancelled }
+            setPhase(.ending)
+            log("[4/4] 已通过独立连接发送 OTA_END 触发命令")
+            let verify = try await request(.otaEnd, timeout: 60, expecting: .otaVerify)
+            setPhase(.verifying)
+            let verifyText = String(data: verify, encoding: .utf8) ?? "\(verify.count) 字节"
+            DispatchQueue.main.async { self.verifyResponse = verifyText }
+            log("校验响应：\(verifyText)", tone: 1)
+            setPhase(.success)
+            log("已发送独立 OTA 命令；仪表开始 VerifyChecksum 与底层刷写", tone: 1)
+        } catch {
+            if isCancelled || (error as? OTAError) == .cancelled {
+                setPhase(.cancelled)
+            } else {
+                setPhase(.failed(error.localizedDescription))
+                log("独立触发 OTA 失败：\(error.localizedDescription)", tone: 3)
+            }
+        }
+    }
+
     func push(fileURL: URL, host: String, port: UInt16, triggerFlash: Bool = true) async {
         self.host = host.isEmpty ? OTAWire.defaultHost : host
         self.port = port
@@ -225,14 +329,11 @@ final class KeyOTAEngine: ObservableObject {
         loggedFirstInbound = false
         inboundLock.unlock()
 
+        Self.postExclusiveSilence(true, reason: "Wi-Fi OTA 推送中")
+        log("OTA：已进入独占静默模式（暂停 CarPlay 投屏与 10930 探测）", tone: 1)
         defer {
-            queue.async {
-                self.connection?.stateUpdateHandler = nil
-                self.connection?.cancel()
-                self.connection = nil
-            }
-        }
-        defer {
+            Self.postExclusiveSilence(false, reason: "Wi-Fi OTA 结束")
+            log("OTA：已退出独占静默模式，恢复正常投屏通道")
             queue.async {
                 self.connection?.stateUpdateHandler = nil
                 self.connection?.cancel()
@@ -396,10 +497,11 @@ final class KeyOTAEngine: ObservableObject {
         stateLock.lock()
         let waitDetail = waitingReason
         stateLock.unlock()
+        let diagHint = "常见原因：① 组合键未按准或被锁车界面拦截；② 原厂 SW.1.01.15 0x137B4 缺陷导致 p2p 服务退出；③ 10086 处于 TIME_WAIT 占用（断电重启车机或等 60 秒）；④ KeyOTA- 热点未触发 P2P 事件（建议优先连 ZEEHO- 热点 192.168.0.1）。"
         if let waitDetail, !waitDetail.isEmpty {
-            throw OTAError.rejected("连接 \(host):\(port) 超时（\(waitDetail)）；请确认已连接仪表热点并允许「本地网络」权限")
+            throw OTAError.rejected("连接 \(host):\(port) 超时（\(waitDetail)）。\(diagHint)")
         }
-        throw OTAError.rejected("连接 \(host):\(port) 超时；请确认已连接仪表热点（ZEEHO-xxxx 或 KeyOTA-xxxx）")
+        throw OTAError.rejected("连接 \(host):\(port) 超时。\(diagHint)")
     }
 
     // MARK: 收发

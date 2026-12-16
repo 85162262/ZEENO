@@ -3,6 +3,7 @@ import CoreBluetooth
 import CoreLocation
 import Network
 import NetworkExtension
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -178,6 +179,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var lastAutoWakeTimeoutAt: TimeInterval?
     private var lastAutoWakeTriggerReason: String?
     private var autoStartBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var otaExclusiveSilenceActive = false
 
     private var probeStep: SameDeviceProbe.Step = .idle
     /// 应用市场打开时暂停了还在等 7000 的配件探针；回 CarPlay 时需要整体重启会话。
@@ -364,6 +366,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         // 锁屏（设备上锁）不会稳定地触发 didEnterBackground，单独盯这个通知。
         NotificationCenter.default.addObserver(self, selector: #selector(deviceProtectedDataGone),
                                                name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(handleOTAExclusiveSilence(_:)),
+                                               name: .zynpgOTAExclusiveSilenceDidChange, object: nil)
     }
 
     deinit {
@@ -2284,6 +2288,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func handleAutoStartTrigger(reason: String) {
+        if otaExclusiveSilenceActive {
+            log("OTA 刷写独占静默中：忽略自动唤醒（\(reason)）")
+            return
+        }
         if LANSimulator.isActive {
             log("局域网投屏模拟器：忽略车机蓝牙自动唤醒（\(reason)），该模式不依赖蓝牙绑定")
             return
@@ -2808,6 +2816,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     // MARK: - Lifecycle & Background Keep-Alive
 
     private func startIdleNetworkPoller() {
+        guard !otaExclusiveSilenceActive else { return }
         guard idleNetworkPollTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 2, repeating: 2)
@@ -2822,6 +2831,30 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func stopIdleNetworkPoller() {
         idleNetworkPollTimer?.cancel()
         idleNetworkPollTimer = nil
+    }
+
+    @objc private func handleOTAExclusiveSilence(_ note: Notification) {
+        let active = (note.userInfo?["active"] as? Bool) ?? false
+        let reason = (note.userInfo?["reason"] as? String) ?? "OTA 固件刷写"
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.otaExclusiveSilenceActive = active
+            if active {
+                self.stopIdleNetworkPoller()
+                if self.running || self.waitingForNetwork {
+                    self.log("进入 OTA 独占静默（\(reason)）：暂停 CarPlay 投屏与 :10930 探测")
+                    self.stop(preserveFailure: false, endNavigationIfEnabled: false, reason: reason)
+                } else {
+                    self.log("进入 OTA 独占静默（\(reason)）：已暂停 :10930 空闲探测")
+                }
+            } else {
+                self.log("退出 OTA 独占静默（\(reason)）：恢复空闲探测与状态刷新")
+                self.startIdleNetworkPoller()
+                if !self.running && !self.waitingForNetwork {
+                    self.updateIdleSummary()
+                }
+            }
+        }
     }
 
     @objc private func willResignActive() {
@@ -3462,6 +3495,13 @@ extension ReceiverViewController {
                     }) { [unowned self] in self.audioRoutePage() }
                 ]),
                 SettingsSection("仪表画面", footer: editingLockedFooter ?? "30 FPS 是推荐档；60 FPS 是 2.1.35 重新放开的实验档，选中会把 CarPlay 主屏请求一起抬到 60（否则极核只是把同一批 30 FPS 帧重复编码，不会更流畅），采集、解码、重编码全线翻倍。2.1.22 实车在 60 档出过锁屏时仪表关 10922 会话，以及 VideoToolbox 堆损坏崩溃（后者已在 2.1.23 修掉，VT 回调盒常驻）。25 / 20 FPS 是省电档。锁屏与切后台一律降到 15 FPS，低电量钳到 30，热压力降到 25。", [
+                    .page("仪表自定义壁纸与主题", icon: ("photo.on.rectangle.angled", .systemPink), detail: {
+                        DashboardThemeStore.shared.summaryLabel
+                    }) {
+                        let vc = UIHostingController(rootView: DashboardThemeWallpaperView())
+                        vc.title = "仪表自定义壁纸与主题"
+                        return vc
+                    },
                     .control("投屏帧率", icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl),
                     .control("CarPlay 图标大小", icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl),
                     .control("CarPlay 外观", icon: ("circle.lefthalf.filled", .systemBlue), appearanceControl)
