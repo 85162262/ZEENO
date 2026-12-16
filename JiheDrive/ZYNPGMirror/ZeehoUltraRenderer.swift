@@ -230,8 +230,7 @@ final class ZeehoUltraRenderer {
             uptime: uptime,
             displaySpeed: speedVal,
             displayPowerKw: powerVal,
-            overlayState: overlayState,
-            themeVersion: themeVersion
+            overlayState: overlayState
         ) else {
             return nil
         }
@@ -460,7 +459,8 @@ final class ZeehoUltraRenderer {
             highBeam: dashFresh && telemetry.highBeam,
             lowBeam: dashFresh && telemetry.lowBeam,
             positionLamp: dashFresh && telemetry.positionLamp,
-            overlayState: overlayState
+            overlayState: overlayState,
+            themeVersion: themeVersion
         )
     }
 
