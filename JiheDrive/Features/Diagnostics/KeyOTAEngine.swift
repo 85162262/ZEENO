@@ -143,7 +143,9 @@ struct OTAPreflightSnapshot {
         let speed = tel.speedKmh ?? 0
         let speedStr = tel.speedKmh.map { String(format: "%.0f km/h", $0) } ?? "--"
         let parkOK = !obdOK || tel.driveGear == "P" || (tel.runState == 0 && speed <= 0.5)
-        let bmsSoc = BMSLiveStore.shared.snapshot.socPercent
+        let bmsSoc: Double? = BMSLiveStore.shared.isFresh
+            ? BMSLiveStore.shared.latest.map { Double($0.stateOfCharge) }
+            : nil
         let soc = tel.soc ?? bmsSoc
         let socOK = soc.map { $0 >= 30.0 } ?? true
         return OTAPreflightSnapshot(
