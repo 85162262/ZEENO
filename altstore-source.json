@@ -23,11 +23,11 @@
       "versions": [
         {
           "version": "1.0.1",
-          "buildVersion": "4",
+          "buildVersion": "5",
           "date": "2026-12-15T13:45:39Z",
-          "localizedDescription": "ZEENO 1.0.1（build 4） - 推送前把包名统一改成 GEMINI_PACK.BIN（OTA_START 的 name 固定，不再带本地时间戳/中文文件名），界面「固件包结构」卡与导出日志同步显示推送名。 - 设置页里重复的「仪表 Wi-Fi OTA」整项移除（连同 ZeehoMeterOTA.swift 旧实现），只保留系统诊断里的 Key OTA 推包。 - 点预览卡右上角放大按…",
+          "localizedDescription": "ZEENO 1.0.1（build 5） - 修复「检查失败」：不再只请求 api.github.com，改为并行尝试 jsDelivr CDN / Fastly CDN / raw.githubusercontent / GitHub API，谁先返回合法结果用谁，8 秒超时。 - 冷启动自动检查更新：有新版且与当前版本号或 build 不同时自动弹框，给出 IPA 下载地址、AltStore …",
           "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.1/ZEENO-1.0.1-unsigned.ipa",
-          "size": 15009449,
+          "size": 15031577,
           "minOSVersion": "16.0"
         },
         {
