@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.2",
+          "buildVersion": "6",
+          "date": "2026-12-16T06:40:51Z",
+          "localizedDescription": "ZEENO 1.0.2（build 6） - 「电池」页健康状态卡不再直接显示云端的「状态评分 优 / 电池等级 100%」，改为结合 BMS 保护板实时数据综合评分（满分 100），展示综合评分、评级、容量保持率、电芯压差、最高温度、循环次数等。 - 评估维度与规则（参考工信部《电动自行车用锂离子电池健康评估工作指引》、IEEE 1188 容量分档、宁德时代电芯压差参考范围、T/CAAMTB 电…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.2/ZEENO-1.0.2-unsigned.ipa",
+          "size": 15069292,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.1",
           "buildVersion": "5",
           "date": "2026-12-15T13:45:39Z",
