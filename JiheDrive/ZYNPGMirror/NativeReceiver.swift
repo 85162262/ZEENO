@@ -483,9 +483,12 @@ final class NativeReceiver {
             var mappedX = x
             var mappedY = y
             if self.zeeho.currentUltraDisplayMode() == .fusionMap {
-                // 融合模式下 CarPlay 等比居中绘制在 (x: 262..762, y: 149.5..442.5)
-                let relX = (Double(x) - 262.0) / 500.0
-                let relY = (Double(y) - 149.5) / 293.0
+                // 融合模式下 CarPlay 等比铺满中间视窗 (x: 262..762, y: 66..526，尺寸 500×460)
+                let drawH = 460.0
+                let drawW = max(500.0, drawH * Double(width) / Double(height))
+                let drawX = 512.0 - drawW * 0.5
+                let relX = (Double(x) - drawX) / drawW
+                let relY = (Double(y) - 66.0) / drawH
                 mappedX = max(0, min(width - 1, Int((relX * Double(width)).rounded())))
                 mappedY = max(0, min(height - 1, Int((relY * Double(height)).rounded())))
             }

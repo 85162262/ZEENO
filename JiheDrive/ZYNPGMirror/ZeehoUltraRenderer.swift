@@ -308,13 +308,15 @@ final class ZeehoUltraRenderer {
                     ctx.clip()
                     ctx.setFillColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1)
                     ctx.fill(centerSlotCG)
-                    // 保持 1024:600 原始比例等比缩放居中（500×293），完整显示 CarPlay 停靠栏与地图
-                    let aspectH = centerSlotCG.width * CGFloat(Self.height) / CGFloat(Self.width)
+                    // 等比铺满中间 500×460 圆角视窗（Aspect Fill），消除上下黑边并保持地图不变形
+                    let aspectW = centerSlotCG.height * CGFloat(Self.width) / CGFloat(Self.height)
+                    let drawW = max(centerSlotCG.width, aspectW)
+                    let drawH = drawW * CGFloat(Self.height) / CGFloat(Self.width)
                     let drawRect = CGRect(
-                        x: centerSlotCG.minX,
-                        y: centerSlotCG.midY - aspectH * 0.5,
-                        width: centerSlotCG.width,
-                        height: aspectH
+                        x: centerSlotCG.midX - drawW * 0.5,
+                        y: centerSlotCG.midY - drawH * 0.5,
+                        width: drawW,
+                        height: drawH
                     )
                     ctx.interpolationQuality = .medium
                     ctx.draw(mapCG, in: drawRect)
