@@ -216,6 +216,28 @@ enum ChargeSession {
         return state
     }
 
+    /// 每 1% SOC 对应多少 kWh。优先级：本地充电记录反推 → 充电时学习值 → 容量×电压模型。
+    static func kWhPerPercent(capacityAh: Double = 0, voltage: Double = 0) -> Double? {
+        var kWh = 0.0
+        var pct = 0.0
+        for r in loadRecords() where r.endSOC > r.startSOC && r.kWh > 0.01 {
+            kWh += r.kWh
+            pct += Double(r.endSOC - r.startSOC)
+        }
+        if pct >= 5, kWh > 0 {
+            let value = kWh / pct
+            if value > 0.0005, value < 0.15 { return value }
+        }
+        let learned = store.object(forKey: learnedKey) as? Double
+            ?? UserDefaults.standard.object(forKey: learnedKey) as? Double ?? 0
+        if learned > 0.0005, learned < 0.15 { return learned }
+        if capacityAh > 0, voltage > 20 {
+            let value = capacityAh * voltage / 1000 / 100
+            if value > 0.0005, value < 0.15 { return value }
+        }
+        return nil
+    }
+
     /// 会话结束时的充入电量：优先功率积分，缺失时退回容量 × 电量差
     static func energy(of state: ChargeSessionState) -> Double {
         if state.energyKWh > 0.01 { return state.energyKWh }

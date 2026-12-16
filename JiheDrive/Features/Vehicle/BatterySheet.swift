@@ -6,6 +6,7 @@ struct BatterySheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var chargeStore = ChargeCenterStore.shared
+    @ObservedObject private var bmsLive = BMSLiveStore.shared
     let vehicle: Vehicle
 
     @State private var refreshing = false
@@ -118,15 +119,58 @@ struct BatterySheet: View {
         charging || !(battery?.chargeTimeString ?? "").isEmpty
     }
 
+    private var healthReport: BatteryHealthReport? {
+        BatteryHealthEvaluator.evaluate(
+            bms: bmsLive.latest,
+            bmsFresh: bmsLive.isFresh,
+            cloud: battery,
+            fallbackCycleCount: vehicle.cycleCount
+        )
+    }
+
     private var hasHealth: Bool {
-        battery?.soh != nil
+        healthReport != nil
+            || battery?.soh != nil
             || battery?.score != nil
             || battery?.cycleCount != nil
             || battery?.capacity != nil
             || battery?.batteryLevel != nil
     }
 
-    private var hasUsage: Bool { battery?.hasUsage == true }
+    private var usageStats: EnergyUsageStore.Totals {
+        EnergyUsageStore.shared.totals(vin: vehicle.vinNo)
+    }
+
+    /// 云端用电字段一直返回 0 时，用本地按 SOC 下降量累计的估算值。
+    private var displayTodayUsage: Double? {
+        if let cloud = battery?.powerUseToday, cloud > 0.005 { return cloud }
+        let local = usageStats.todayKWh
+        if local > 0.005 { return local }
+        if battery?.powerUseToday != nil || usageStats.seeded { return 0 }
+        return nil
+    }
+
+    private var displayMonthUsage: Double? {
+        if let cloud = battery?.powerUseMonth, cloud > 0.005 { return cloud }
+        let local = usageStats.monthKWh
+        if local > 0.005 { return local }
+        if battery?.powerUseMonth != nil || usageStats.seeded { return 0 }
+        return nil
+    }
+
+    private var usageSourceText: String {
+        if let cloud = battery?.powerUseMonth, cloud > 0.005 {
+            return "用电来自云端 · 充电由 App 统计"
+        }
+        return "本月充电 / 用电由 App 本地估算"
+    }
+
+    private var hasUsage: Bool {
+        battery?.hasUsage == true
+            || chargeStore.monthlyStats(battery: battery).kWh > 0.005
+            || usageStats.monthKWh > 0.005
+            || usageStats.todayKWh > 0.005
+    }
 
     private var etaText: String {
         guard charging else { return "" }
@@ -390,34 +434,140 @@ struct BatterySheet: View {
     private var healthCard: some View {
         AppleCard {
             VStack(alignment: .leading, spacing: 12) {
-                Text("健康状态")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                let chips: [(String, String, String?, String, Color)] = {
-                    var rows: [(String, String, String?, String, Color)] = []
-                    if let soh = battery?.soh {
-                        rows.append(("健康度", String(format: "%.0f", soh), "%", "heart.fill", Theme.green))
+                HStack(spacing: 8) {
+                    Text("健康状态")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                    Spacer(minLength: 6)
+                    if let report = healthReport {
+                        Text(report.source.badge)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(report.source == .bmsLive ? Theme.green : Theme.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule(style: .continuous).fill(Theme.surfaceAlt))
                     }
-                    if let score = battery?.score, !score.isEmpty {
-                        rows.append(("状态评分", score, nil, "star.fill", Theme.orange))
+                }
+
+                if let report = healthReport {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        MetricChip(title: "综合评分", value: "\(report.score)", unit: "分",
+                                   icon: "heart.fill", color: healthGradeColor(report.grade))
+                        MetricChip(title: "综合评级", value: report.grade.title, unit: nil,
+                                   icon: "star.fill", color: healthGradeColor(report.grade))
+                        if let soh = report.soh {
+                            MetricChip(title: "容量保持率", value: String(format: "%.0f", soh), unit: "%",
+                                       icon: "battery.75percent", color: Theme.green)
+                        }
+                        if let delta = report.cellDeltaMV {
+                            MetricChip(title: "电芯压差", value: String(format: "%.0f", delta), unit: "mV",
+                                       icon: "arrow.up.arrow.down", color: Theme.brand)
+                        }
+                        if let temp = report.maxTemp {
+                            MetricChip(title: "最高温度", value: String(format: "%.0f", temp), unit: "℃",
+                                       icon: "thermometer.medium", color: Theme.orange)
+                        }
+                        if let cycles = report.cycles {
+                            MetricChip(title: "循环次数", value: "\(cycles)", unit: "次",
+                                       icon: "arrow.triangle.2.circlepath", color: Theme.indigo)
+                        }
+                        if let cap = battery?.capacity {
+                            MetricChip(title: "额定容量", value: String(format: "%.1f", cap), unit: "Ah",
+                                       icon: "battery.100percent", color: Theme.teal)
+                        }
+                        if let grade = battery?.batteryLevel {
+                            MetricChip(title: "电池等级", value: "\(grade)", unit: "%",
+                                       icon: "gauge", color: Theme.brand)
+                        }
                     }
-                    if let grade = battery?.batteryLevel {
-                        rows.append(("电池等级", "\(grade)", "%", "gauge", Theme.brand))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("评估依据")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                        ForEach(report.reasons) { item in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: item.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(item.ok ? Theme.green : Theme.orange)
+                                    .padding(.top, 1)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 4) {
+                                        Text(item.title)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(Theme.label)
+                                        if item.deduction > 0 {
+                                            Text("-\(item.deduction) 分")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(Theme.orange)
+                                        }
+                                    }
+                                    Text(item.detail)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
                     }
-                    if let cycles = battery?.cycleCount ?? vehicle.cycleCount {
-                        rows.append(("循环次数", "\(cycles)", "次", "arrow.triangle.2.circlepath", Theme.indigo))
+
+                    Text(report.verdict)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.label)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("规则：容量保持率 45 分 + 电芯压差 25 分 + 温度 10 分 + 循环次数 15 分 + 保护状态 15 分，满分 100 分；压差 / 温度阈值参考宁德时代参考范围与 T/CAAMTB 电池评估指标，容量 <80% 为行业更换参考线，<50% 参考工信部电动自行车锂电池健康评估指引。")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    let chips: [(String, String, String?, String, Color)] = {
+                        var rows: [(String, String, String?, String, Color)] = []
+                        if let soh = battery?.soh {
+                            rows.append(("健康度", String(format: "%.0f", soh), "%", "heart.fill", Theme.green))
+                        }
+                        if let score = battery?.score, !score.isEmpty {
+                            rows.append(("状态评分", score, nil, "star.fill", Theme.orange))
+                        }
+                        if let grade = battery?.batteryLevel {
+                            rows.append(("电池等级", "\(grade)", "%", "gauge", Theme.brand))
+                        }
+                        if let cycles = battery?.cycleCount ?? vehicle.cycleCount {
+                            rows.append(("循环次数", "\(cycles)", "次", "arrow.triangle.2.circlepath", Theme.indigo))
+                        }
+                        if let cap = battery?.capacity {
+                            rows.append(("额定容量", String(format: "%.1f", cap), "Ah", "battery.100percent", Theme.teal))
+                        }
+                        return rows
+                    }()
+                    if !chips.isEmpty {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                            ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                                MetricChip(title: chip.0, value: chip.1, unit: chip.2, icon: chip.3, color: chip.4)
+                            }
+                        }
                     }
-                    if let cap = battery?.capacity {
-                        rows.append(("额定容量", String(format: "%.1f", cap), "Ah", "battery.100percent", Theme.teal))
-                    }
-                    return rows
-                }()
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                        MetricChip(title: chip.0, value: chip.1, unit: chip.2, icon: chip.3, color: chip.4)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("尚未读取到 BMS 保护板数据")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.label)
+                        Text("连接 BMS 保护板后会按容量保持率、电芯压差、温度、循环次数与保护告警综合评估健康度。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
+        }
+    }
+
+    private func healthGradeColor(_ grade: BatteryHealthReport.Grade) -> Color {
+        switch grade {
+        case .excellent: return Theme.green
+        case .good: return Theme.teal
+        case .fair: return Theme.orange
+        case .poor: return Color(hex: 0xE0716F)
+        case .bad: return Theme.red
         }
     }
 
@@ -429,14 +579,14 @@ struct BatterySheet: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Theme.label)
                     Spacer(minLength: 0)
-                    Text("本月充电由 App 实时统计")
+                    Text(usageSourceText)
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.tertiary)
                 }
                 let stats = chargeStore.monthlyStats(battery: battery)
                 HStack(spacing: 10) {
-                    MetricChip(title: "今日用电", value: battery?.powerUseToday.map { String(format: "%.1f", $0) } ?? "--", unit: "度", icon: "sun.max", color: Theme.orange)
-                    MetricChip(title: "本月用电", value: battery?.powerUseMonth.map { String(format: "%.1f", $0) } ?? "--", unit: "度", icon: "calendar", color: Theme.brand)
+                    MetricChip(title: "今日用电", value: displayTodayUsage.map { String(format: "%.2f", $0) } ?? "--", unit: "度", icon: "sun.max", color: Theme.orange)
+                    MetricChip(title: "本月用电", value: displayMonthUsage.map { String(format: "%.2f", $0) } ?? "--", unit: "度", icon: "calendar", color: Theme.brand)
                 }
                 HStack(spacing: 10) {
                     MetricChip(title: "本月充电量", value: String(format: "%.2f", stats.kWh), unit: "度", icon: "bolt.circle", color: Theme.green)

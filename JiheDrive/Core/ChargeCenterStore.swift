@@ -92,6 +92,13 @@ final class ChargeCenterStore: ObservableObject {
     /// 每次拿到新的电池读数时调用。充电中实时累计电量；“充电中 -> 非充电”落一条月度记录。
     func ingest(battery: BatteryInfo?, vin: String? = nil) {
         guard let battery else { return }
+        EnergyUsageStore.shared.ingest(
+            soc: battery.level,
+            charging: battery.isCharging || battery.isLiveCharging,
+            vin: vin ?? "",
+            capacityAh: battery.capacity ?? 0,
+            voltage: battery.voltage
+        )
         let previous = session
         let updated = ChargeSession.ingest(battery, vin: vin)
         session = updated
