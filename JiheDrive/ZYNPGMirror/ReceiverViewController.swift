@@ -984,6 +984,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         AppScreenHost.shared.onRequestCarPlay = { [weak self] in
             self?.resumeCarPlayFromMarket()
         }
+        // 仪表市场里选中全屏数字仪表：退出市场并切换到全屏数字仪表模式。
+        AppScreenHost.shared.onRequestFullCluster = { [weak self] in
+            self?.receiver.switchUltraMode(.fullCluster, reason: "应用市场：已切换为全屏数字仪表")
+        }
         receiver.onUltraProbeUpdate = { [weak self] report in
             guard let self else { return }
             self.ultraProbeReport = report

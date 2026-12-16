@@ -200,7 +200,13 @@ final class TaskCenter: ObservableObject {
             let result = await CommunityTask.publish(content: content, userId: uid, deleteAfter: deleteAfterPost)
             append(result.summary, tone: result.success ? .ok : .fail)
             guard result.success else { return false }
-            return await verify(code: code, uid: uid)
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            let verified = await verify(code: code, uid: uid)
+            if let articleId = result.cleanupArticleId {
+                let deleted = await CommunityTask.cleanupPublishedPost(articleId: articleId, userId: uid)
+                append(deleted ? "临时动态已自动删除" : "删帖:稍后自动清理", tone: deleted ? .info : .info)
+            }
+            return verified
         case "1026":
             let result = await CommunityTask.likeFromSquare()
             append(result.summary, tone: result.success ? .ok : .fail)

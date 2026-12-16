@@ -53,6 +53,7 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
     case siri
     case hookSwitch
     case toggleUltraCluster
+    case switchFullCluster
     case openAppMarket
 
     var title: String {
@@ -69,6 +70,7 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .siri: "唤醒 Siri"
         case .hookSwitch: "接听 / 挂断电话"
         case .toggleUltraCluster: "切换融合地图仪表"
+        case .switchFullCluster: "切换全屏数字仪表"
         case .openAppMarket: "打开 / 关闭应用市场"
         }
     }
@@ -87,6 +89,7 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .siri: "Siri"
         case .hookSwitch: "通话"
         case .toggleUltraCluster: "融合屏"
+        case .switchFullCluster: "全屏表"
         case .openAppMarket: "应用市场"
         }
     }
@@ -105,6 +108,7 @@ enum ZeehoButtonAction: String, CaseIterable, Codable, Sendable {
         case .siri: .siri
         case .hookSwitch: .hookSwitch
         case .toggleUltraCluster: .toggleUltraCluster
+        case .switchFullCluster: .switchFullCluster
         case .openAppMarket: .openAppMarket
         }
     }

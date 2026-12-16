@@ -33,6 +33,8 @@ final class AppScreenHost {
     var onWillActivate: (() -> Void)?
     /// 在市场里选中 CarPlay：退出市场后由上层把 CarPlay 会话拉起来。
     var onRequestCarPlay: (() -> Void)?
+    /// 在市场里选中全屏数字仪表：退出市场并切换到 `.fullCluster` 模式。
+    var onRequestFullCluster: (() -> Void)?
 
     /// 核心还在启动时要执行的动作。核心就绪后自动补跑，避免用户按了一次
     /// “红果短剧”只得到一句“核心未启动”、页面停在空列表里。
@@ -211,6 +213,11 @@ final class AppScreenHost {
         if action == .carplay {
             deactivate()
             onRequestCarPlay?()
+            return
+        }
+        if action == .fullCluster {
+            deactivate()
+            onRequestFullCluster?()
             return
         }
         if !isActive {
@@ -508,6 +515,10 @@ final class AppScreenHost {
             AppDebugLog.shared.log(.market, "打开应用：CarPlay（返回仪表投屏）")
             deactivate()
             onRequestCarPlay?()
+        case .fullCluster:
+            AppDebugLog.shared.log(.market, "打开应用：全屏数字仪表")
+            deactivate()
+            onRequestFullCluster?()
         case .hongguo:
             AppDebugLog.shared.log(.market, "打开应用：红果短剧")
             openHongguo(tab: .recommend)

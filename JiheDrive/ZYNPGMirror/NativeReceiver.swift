@@ -377,12 +377,25 @@ final class NativeReceiver {
             }
             return
         }
+        let current = zeeho.currentUltraDisplayMode()
+        if control == .switchFullCluster {
+            let wasMarketActive = AppScreenHost.shared.isActive
+            if wasMarketActive {
+                if Thread.isMainThread {
+                    AppScreenHost.shared.deactivate()
+                } else {
+                    DispatchQueue.main.async { AppScreenHost.shared.deactivate() }
+                }
+            }
+            let next: ReceiverConfiguration.UltraDisplayMode = (!wasMarketActive && current == .fullCluster) ? .overlayBar : .fullCluster
+            switchUltraMode(next, reason: "已切换仪表显示模式：\(next.title)")
+            return
+        }
         // 应用市场占前台时，把件先交给应用自己：上下移动、SET 确认、BACK 退出。
         // 应用不消费的按键才会落到 CarPlay 注入逻辑。
         if AppScreenHost.shared.isActive, AppScreenHost.shared.handleOnMain(control) {
             return
         }
-        let current = zeeho.currentUltraDisplayMode()
         if control == .toggleUltraCluster {
             let next: ReceiverConfiguration.UltraDisplayMode = (current == .fusionMap || current == .fullCluster) ? .overlayBar : .fusionMap
             switchUltraMode(next, reason: "已切换仪表显示模式：\(next.title)")
@@ -429,7 +442,7 @@ final class NativeReceiver {
             case .next: media.pressHID(CarPlayInfo.HID.media, Data([CarPlayInfo.MediaKey.next.rawValue]), release: Data([0]))
             case .siri: media.requestSiri()
             case .hookSwitch: media.pressHID(CarPlayInfo.HID.telephony, Data([CarPlayInfo.TelephonyKey.hookSwitch.rawValue]), release: Data([0]))
-            case .toggleUltraCluster, .openAppMarket: break
+            case .toggleUltraCluster, .switchFullCluster, .openAppMarket: break
             }
         }
     }
@@ -477,7 +490,7 @@ final class NativeReceiver {
         }
     }
 
-    private func switchUltraMode(_ next: ReceiverConfiguration.UltraDisplayMode, reason: String) {
+    func switchUltraMode(_ next: ReceiverConfiguration.UltraDisplayMode, reason: String) {
         if next != .fusionMap && next != .fullCluster {
             fusionController.closeMenu()
         }

@@ -57,6 +57,7 @@ enum CommunityTask {
     struct Result: Sendable {
         var success: Bool
         var summary: String
+        var cleanupArticleId: String? = nil
     }
 
     static func run(userId: String) async -> Result {
@@ -299,20 +300,26 @@ enum CommunityTask {
         let today = todayKey()
         var post = false, like = false, share = false
         for item in list {
+            let code = "\(item["code"] ?? "")".trimmingCharacters(in: .whitespacesAndNewlines)
+            let completeFlag = "\(item["completeFlag"] ?? "")".trimmingCharacters(in: .whitespacesAndNewlines)
             let name = "\(item["name"] ?? item["integralName"] ?? item["ruleName"] ?? item["title"] ?? "")"
             let remarks = "\(item["remarks"] ?? "")"
             if (name + remarks).contains("社区任务") { return true }
             let when = "\(item["createDate"] ?? item["updateDate"] ?? item["createTime"] ?? "")"
             let key = dayKey(when)
-            let todayHit = key == today || (quotaFull(remarks) && (key == nil || key == today))
+            let isItemDone = completeFlag == "0" || quotaFull(remarks)
+            let todayHit = key == today || (isItemDone && (key == nil || key == today))
             guard todayHit else { continue }
-            if name.contains("发帖") || name.contains("帖子") || name.contains("发布") { post = true }
-            else if name.contains("点赞") { like = true }
-            else if name.contains("分享") { share = true }
-            if quotaFull(remarks) { return true }
+            if code == "1023" || name.contains("发帖") || name.contains("帖子") || name.contains("发布") {
+                if completeFlag.isEmpty || isItemDone { post = true }
+            } else if code == "1026" || name.contains("点赞") {
+                if completeFlag.isEmpty || isItemDone { like = true }
+            } else if code == "1024" || name.contains("分享") {
+                if completeFlag.isEmpty || isItemDone { share = true }
+            }
         }
-        // 今天已经拿过发帖分，就视为做过，绝不再 create
-        return post || (like && share)
+        // 只有发帖/点赞/分享三项都完成（或至少发帖与互动都完成）才算整套社区任务完成，避免其它任务满额误标发帖已完成
+        return post && like && share
     }
 
     /// 我的帖子里今天已经有文，同样视为已发过
@@ -365,6 +372,13 @@ enum CommunityTask {
     }
 
     private static func firstID(_ data: Any?, keys: [String] = ["postId", "postid", "uuid", "tuuid", "id", "articleId"]) -> String? {
+        if let text = data as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed != "<null>", trimmed != "null" { return trimmed }
+        }
+        if let number = data as? NSNumber {
+            return "\(number.int64Value)"
+        }
         let item: [String: Any]?
         if let list = data as? [[String: Any]] {
             item = list.first
@@ -456,17 +470,15 @@ enum CommunityTask {
         }
     }
 
-    /// 每日首次发帖：用设置里的文案发一条，按开关决定发完要不要删。
+    /// 每日首次发帖：先核对服务端 1023 任务是否已完成；未完成时真实发帖，并把待删帖 ID 交给上层在复核完成后清理。
     static func publish(content: String, userId: String, deleteAfter: Bool) async -> Result {
         await lock.run {
-            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
                 return Result(success: false, summary: "发帖:文案为空")
             }
-            if isDoneToday(userId: userId) {
+            if await isTaskDoneOnServer(code: "1023", userId: userId) {
                 return Result(success: true, summary: "发帖:今日已完成")
-            }
-            if await postedToday(userId: userId) {
-                return Result(success: true, summary: "发帖:今日已有动态")
             }
             do {
                 let create = try await ZeehoClient.shared.post(
@@ -474,28 +486,51 @@ enum CommunityTask {
                     body: [
                         "postSubInfo": ["topicList": []],
                         "topicid": "",
-                        "postcontent": content,
+                        "postcontent": trimmed,
                     ]
                 )
                 let code = ZeehoClient.codeString(create["code"])
                 guard code == "10000" else {
                     return Result(success: false, summary: "发帖:\(ZeehoClient.errorText(create) ?? code)")
                 }
-                var postId = firstID(create["data"])
-                if postId == nil { postId = await todayPost(userId: userId)?.id }
-                if let postId {
-                    addPending(postId, userId: userId)
-                    if deleteAfter {
-                        try? await Task.sleep(nanoseconds: 800_000_000)
-                        if await deleteArticle(postId) {
-                            removePending(postId, userId: userId)
-                        }
-                    }
+                var articleId = firstID(create["data"], keys: ["articleId", "articleID", "tuuid", "uuid", "postId", "postid", "id"])
+                if articleId == nil {
+                    let existing = await todayPost(userId: userId)
+                    articleId = existing?.articleId ?? existing?.id
                 }
-                return Result(success: true, summary: "发帖:OK")
+                if let articleId {
+                    addPending(articleId, userId: userId)
+                }
+                return Result(
+                    success: true,
+                    summary: "发帖:OK",
+                    cleanupArticleId: deleteAfter ? articleId : nil
+                )
             } catch {
                 return Result(success: false, summary: "发帖:\(error.localizedDescription)")
             }
+        }
+    }
+
+    /// 复核 1023 完成后再清理本次临时动态，避免未计分前就删帖。
+    static func cleanupPublishedPost(articleId: String, userId: String) async -> Bool {
+        let ok = await deleteArticle(articleId)
+        if ok {
+            removePending(articleId, userId: userId)
+        }
+        return ok
+    }
+
+    private static func isTaskDoneOnServer(code targetCode: String, userId: String) async -> Bool {
+        guard let res = try? await ZeehoClient.shared.get(
+            "\(mine)/integral/getByUserId",
+            query: ["userId": userId, "page": "1", "pageSize": "30"]
+        ) else { return false }
+        let list = integralList(res["data"])
+        return list.contains { item in
+            let code = "\(item["code"] ?? "")".trimmingCharacters(in: .whitespacesAndNewlines)
+            let flag = "\(item["completeFlag"] ?? "")".trimmingCharacters(in: .whitespacesAndNewlines)
+            return code == targetCode && flag == "0"
         }
     }
 }

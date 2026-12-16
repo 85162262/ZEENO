@@ -6,6 +6,8 @@ enum CarPlayControl: String, CaseIterable {
     case previous, playPause, next
     case siri, hookSwitch
     case toggleUltraCluster
+    /// 直接切换「全屏数字仪表」与 CarPlay 画面。
+    case switchFullCluster
     /// 不注入 CarPlay，而是在本机打开 / 关闭应用市场。
     case openAppMarket
 
@@ -22,6 +24,7 @@ enum CarPlayControl: String, CaseIterable {
         case .siri: "Siri"
         case .hookSwitch: "接听/挂断"
         case .toggleUltraCluster: "切换 Ultra 仪表"
+        case .switchFullCluster: "全屏数字仪表"
         case .openAppMarket: "打开应用市场"
         }
     }
@@ -39,6 +42,7 @@ enum CarPlayControl: String, CaseIterable {
         case .siri: "mic.fill"
         case .hookSwitch: "phone.fill"
         case .toggleUltraCluster: "gauge.with.dots.needle.67percent"
+        case .switchFullCluster: "speedometer"
         case .openAppMarket: "square.grid.2x2.fill"
         }
     }
