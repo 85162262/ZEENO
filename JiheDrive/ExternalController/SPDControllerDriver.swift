@@ -11,8 +11,11 @@ import Foundation
 public enum SPDBLEConstants {
     public static let primaryServiceUUID = "0000F1F0-0000-1000-8000-00805F9B34FB"
 
+    public static let lanshiServiceUUID = "00002760-08C2-11E1-9073-0E8AC72E1001"
+
     /// Fallback pass-through GATT services; explicitly excludes Ninebot's Nordic UART (`6E400001`).
     public static let fallbackServiceUUIDs = [
+        lanshiServiceUUID,
         "0000FFE0-0000-1000-8000-00805F9B34FB",
         "0000FFF0-0000-1000-8000-00805F9B34FB",
         "0000FF00-0000-1000-8000-00805F9B34FB"
@@ -21,6 +24,7 @@ public enum SPDBLEConstants {
     public static let preferredNotifyUUIDs = [
         "0000F1F2-0000-1000-8000-00805F9B34FB",
         "0000F1F1-0000-1000-8000-00805F9B34FB",
+        "00002760-08C2-11E1-9073-0E8AC72E0002",
         "0000FFE1-0000-1000-8000-00805F9B34FB",
         "0000FFF1-0000-1000-8000-00805F9B34FB",
         "0000FF01-0000-1000-8000-00805F9B34FB"
@@ -29,6 +33,7 @@ public enum SPDBLEConstants {
     public static let preferredWriteUUIDs = [
         "0000F1F1-0000-1000-8000-00805F9B34FB",
         "0000F1F2-0000-1000-8000-00805F9B34FB",
+        "00002760-08C2-11E1-9073-0E8AC72E0001",
         "0000FFE2-0000-1000-8000-00805F9B34FB",
         "0000FFE1-0000-1000-8000-00805F9B34FB",
         "0000FFF2-0000-1000-8000-00805F9B34FB",
@@ -69,7 +74,7 @@ public enum SPDBLEConstants {
     public static let cmdInfoSoftVersion = Data([0x0A, 0x55, 0x01, 0x06, 0x08, 0x04, 0xE7, 0xDA])
 
     public static let knownNameKeywords: [String] = [
-        "HW_", "HW-", "SPD-", "SPD_", "HOBBYWING", "好盈"
+        "HW_", "HW-", "SPD-", "SPD_", "BST-", "BST_", "HOBBYWING", "好盈", "LANSHI", "蓝石"
     ]
 
     public static let excludedNameKeywords: [String] = [
@@ -204,7 +209,7 @@ public final class SPDControllerDriver: ExternalControllerDriver {
         fallbackServiceUUIDs: SPDBLEConstants.fallbackServiceUUIDs,
         preferredNotifyUUIDs: SPDBLEConstants.preferredNotifyUUIDs,
         preferredWriteUUIDs: SPDBLEConstants.preferredWriteUUIDs,
-        nameHintPrefixes: ["HW_", "SPD"],
+        nameHintPrefixes: ["HW_", "SPD", "BST-"],
         skipMtuRequest: true,
         usesRandomAddressPerBoot: true,
         allowAnyNotifyCharacteristicFallback: true
@@ -286,7 +291,7 @@ public final class SPDControllerDriver: ExternalControllerDriver {
             }
         }
         let upperUUIDs = device.advertisedServiceUUIDs.map { $0.uppercased() }
-        if upperUUIDs.contains(where: { $0 == SPDBLEConstants.primaryServiceUUID || $0 == "F1F0" }) {
+        if upperUUIDs.contains(where: { $0 == SPDBLEConstants.primaryServiceUUID || $0 == "F1F0" || $0 == SPDBLEConstants.lanshiServiceUUID }) {
             return true
         }
         return false

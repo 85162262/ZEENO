@@ -580,7 +580,7 @@ final class ExternalControllerBLETransport: NSObject, ControllerBLETransport, CB
             self.central?.cancelPeripheralConnection(peripheral)
         }
         setupTimeoutWork = timeout
-        queue.asyncAfter(deadline: .now() + 6.0, execute: timeout)
+        queue.asyncAfter(deadline: .now() + 25.0, execute: timeout)
 
         for svc in toDiscover {
             peripheral.discoverCharacteristics(nil, for: svc)
