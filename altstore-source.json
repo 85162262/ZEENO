@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.4",
+          "buildVersion": "8",
+          "date": "2026-12-16T08:56:51Z",
+          "localizedDescription": "ZEENO 1.0.4（build 8） - 应用市场列表新增「全屏数字仪表」卡片（OBD 转速 · 时速 · 挡位全屏数字表盘），点击后退出应用市场并直接切换到全屏数字仪表模式。 - 之前 1.0.3 只做了全屏数字仪表显示模式和按键切换，没有把入口注册进应用市场列表，所以应用商店里看不到；1.0.4 已补上。 - 把手按键映射新增「切换全屏数字仪表」动作：全屏表与 CarPlay 画面一键互切…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.4/ZEENO-1.0.4-unsigned.ipa",
+          "size": 15067637,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.3",
           "buildVersion": "8",
           "date": "2026-12-16T08:17:50Z",
