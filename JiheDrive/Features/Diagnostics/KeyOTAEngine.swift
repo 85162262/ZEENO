@@ -166,6 +166,7 @@ final class KeyOTAEngine: ObservableObject {
     @Published private(set) var fileName = ""
 
     private var connection: NWConnection?
+    private var waitingReason: String?
     private var host = OTAWire.defaultHost
     private var port = OTAWire.defaultPort
     private var isCancelled = false
@@ -224,6 +225,13 @@ final class KeyOTAEngine: ObservableObject {
         loggedFirstInbound = false
         inboundLock.unlock()
 
+        defer {
+            queue.async {
+                self.connection?.stateUpdateHandler = nil
+                self.connection?.cancel()
+                self.connection = nil
+            }
+        }
         defer {
             queue.async {
                 self.connection?.stateUpdateHandler = nil
@@ -312,33 +320,8 @@ final class KeyOTAEngine: ObservableObject {
                 return
             }
 
-            // 排空等待只在「仪表真的会回包」时才有意义：
-            //  - 有回包：真表收完 128 MB 还在写闪存，等它安静下来再发 END；
-            //  - 全程 0 回包（沉默型仪表 / 单连接服务没在跑）：空等 30 秒纯属浪费，
-            //    而且原版就是传完直接发 END。这种情况直接进入结束流程。
-            let sawInbound = inboundCount() > 0
-            if sawInbound {
-                // 上限 90 秒：一直有回包说明仪表仍在忙。
-                let quietNeeded: TimeInterval = 6
-                let minimumHold: TimeInterval = 6
-                let maximumWait: TimeInterval = 90
-                setPhase(.draining)
-                log("[3/4] 等待仪表排空 ACK（≥\(Int(minimumHold)) 秒且静默 \(Int(quietNeeded)) 秒）…")
-                let drainStart = Date()
-                while true {
-                    if isCancelled { throw OTAError.cancelled }
-                    let elapsed = Date().timeIntervalSince(drainStart)
-                    let quiet = Date().timeIntervalSince(lastInbound())
-                    if quiet >= quietNeeded && elapsed >= minimumHold { break }
-                    if elapsed > maximumWait {
-                        throw OTAError.rejected("排空等待超过 \(Int(maximumWait)) 秒仍有回包，仪表可能仍在写入；为防止误触发刷写已中止")
-                    }
-                    try await Task.sleep(nanoseconds: 200_000_000)
-                }
-                log("排空完成，共等待 \(String(format: "%.1f", Date().timeIntervalSince(drainStart))) 秒")
-            } else {
-                log("[3/4] 全程未收到仪表回包（沉默型），不空等排空，直接发 OTA_END", tone: 2)
-            }
+            // 与官方安卓及 AE5I-OTA-Tool 一致：分片传完后立即发送 OTA_END，避免干等触发仪表端短超时断开
+            log("[3/4] 分片发送完毕，准备发送 OTA_END")
 
             setPhase(.ending)
             log("[4/4] 发送 OTA_END")
@@ -370,17 +353,29 @@ final class KeyOTAEngine: ObservableObject {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw OTAError.notConnected }
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
         connection = conn
+        stateLock.lock()
+        waitingReason = nil
+        stateLock.unlock()
 
         conn.stateUpdateHandler = { [weak self] state in
             guard let self else { return }
             switch state {
             case .ready:
+                self.stateLock.lock()
+                self.waitingReason = nil
+                self.stateLock.unlock()
                 self.inboundLock.lock()
                 self.lastInboundAt = Date()
                 self.inboundLock.unlock()
                 self.setPhase(.connected)
                 self.log("10086 已连通")
                 self.receiveLoop()
+            case .waiting(let error):
+                let reason = error.localizedDescription
+                self.stateLock.lock()
+                self.waitingReason = reason
+                self.stateLock.unlock()
+                self.log("连接等待中：\(reason)", tone: 2)
             case .failed(let error):
                 self.setPhase(.failed("连接失败：\(error.localizedDescription)"))
                 self.log("连接失败：\(error.localizedDescription)", tone: 3)
@@ -398,7 +393,13 @@ final class KeyOTAEngine: ObservableObject {
             if case .failed(let message) = currentPhaseSnapshot() { throw OTAError.rejected(message) }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw OTAError.rejected("连接 10086 超时；请先让仪表进入 Key OTA 并完成 P2P 组网")
+        stateLock.lock()
+        let waitDetail = waitingReason
+        stateLock.unlock()
+        if let waitDetail, !waitDetail.isEmpty {
+            throw OTAError.rejected("连接 \(host):\(port) 超时（\(waitDetail)）；请确认已连接仪表热点并允许「本地网络」权限")
+        }
+        throw OTAError.rejected("连接 \(host):\(port) 超时；请确认已连接仪表热点（ZEEHO-xxxx 或 KeyOTA-xxxx）")
     }
 
     // MARK: 收发

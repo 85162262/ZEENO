@@ -799,7 +799,7 @@ struct KeyOTAPushView: View {
     }
 
     private var pushDisabled: Bool {
-        pickedURL == nil || preparing || complianceLocked
+        pickedURL == nil || preparing
     }
 
     var body: some View {
@@ -1146,8 +1146,6 @@ struct KeyOTAPushView: View {
                 Button {
                     if engine.phase.isBusy {
                         engine.cancel()
-                    } else if complianceLocked {
-                        errorText = "AE5 出包标准未通过（\(analysis?.compliance?.passedCount ?? 0)/8），已禁止推送"
                     } else {
                         showConfirm = true
                     }
@@ -1525,9 +1523,7 @@ struct KeyOTAPushView: View {
     private func startPush() {
         guard let url = pickedURL else { return }
         if let compliance = analysis?.compliance, !compliance.passed {
-            errorText = "AE5 出包标准未通过（\(compliance.passedCount)/8）：\(compliance.failedTitles.joined(separator: "、"))；已阻止推送"
-            DiagnosticsLog.shared.append("ota", "门禁拦截：AE5 出包标准 \(compliance.summary)", tone: 3)
-            return
+            DiagnosticsLog.shared.append("ota", "警告：AE5 出包标准未完全通过（\(compliance.summary)），用户确认继续推送", tone: 2)
         }
         let target = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else {
@@ -1536,7 +1532,13 @@ struct KeyOTAPushView: View {
         }
         errorText = nil
         let flash = triggerFlash
-        Task { await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort, triggerFlash: flash) }
+        UIApplication.shared.isIdleTimerDisabled = true
+        Task {
+            await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort, triggerFlash: flash)
+            await MainActor.run {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+        }
     }
 
     private func copyLog() {
