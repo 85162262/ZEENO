@@ -247,7 +247,7 @@ enum BatteryHealthEvaluator {
         }
 
         let score = max(0, 100 - min(deduction, 100))
-        let grade: Grade
+        let grade: BatteryHealthReport.Grade
         switch score {
         case 90...: grade = .excellent
         case 80..<90: grade = .good
@@ -256,7 +256,7 @@ enum BatteryHealthEvaluator {
         default: grade = .bad
         }
 
-        let source: Source
+        let source: BatteryHealthReport.Source
         if bms != nil {
             source = bmsFresh ? .bmsLive : .bmsCached
         } else {
