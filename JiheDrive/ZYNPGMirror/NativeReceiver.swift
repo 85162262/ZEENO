@@ -480,11 +480,20 @@ final class NativeReceiver {
             guard let self else { return }
             let width = self.lastConfiguration?.width ?? ZeehoOutput.width
             let height = self.lastConfiguration?.height ?? ZeehoOutput.height
+            var mappedX = x
+            var mappedY = y
+            if self.zeeho.currentUltraDisplayMode() == .fusionMap {
+                // 融合模式下 CarPlay 等比居中绘制在 (x: 262..762, y: 149.5..442.5)
+                let relX = (Double(x) - 262.0) / 500.0
+                let relY = (Double(y) - 149.5) / 293.0
+                mappedX = max(0, min(width - 1, Int((relX * Double(width)).rounded())))
+                mappedY = max(0, min(height - 1, Int((relY * Double(height)).rounded())))
+            }
             guard let media = self.activeMedia else {
                 if down { self.log("触摸未发送：CarPlay 会话尚未建立") }
                 return
             }
-            if !media.sendTouch(x: x, y: y, down: down, width: width, height: height), down {
+            if !media.sendTouch(x: mappedX, y: mappedY, down: down, width: width, height: height), down {
                 self.log("触摸未发送：CarPlay 事件通道尚未连接")
             }
         }

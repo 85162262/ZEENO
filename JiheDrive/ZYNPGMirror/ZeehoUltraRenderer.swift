@@ -250,8 +250,8 @@ final class ZeehoUltraRenderer {
         return dest
     }
 
-    /// 模式 3：DiPlay 风格「融合地图仪表」——底层全幅铺设苹果原生 `altScreen (111)` 实时导航地图，
-    /// 前景叠加已缓存的 1024×600 极核实车前景图层（静态 0 重绘，动态 ≤15Hz 更新）。
+    /// 模式 3：三栏「融合地图仪表」——左右为极核实车数字仪表卡片，中间独立圆角视窗等比居中铺设
+    /// CarPlay / 苹果原生 `altScreen (111)` 画面，避免 CarPlay 被左右卡片遮挡割裂。
     func renderFusionDashboard(mapSource: CVPixelBuffer?,
                                telemetry: ZeehoVehicleTelemetry,
                                connected: Bool,
@@ -273,6 +273,12 @@ final class ZeehoUltraRenderer {
 
         let (speedVal, powerVal) = stepMotionDamping(telemetry: telemetry, now: now)
 
+        // 整屏先铺统一深色仪表底色，让左右仪表卡片与中间 CarPlay 视窗协调分离
+        ctx.setFillColor(Self.obsidian.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
+
+        // 中间 CarPlay/地图视窗（对应 UIKit 坐标 x: 262..762, y: 66..526；CGContext 原点在左下角故 y=74）
+        let centerSlotCG = CGRect(x: 262, y: 74, width: 500, height: 460)
         var hasMapBackground = false
         if let mapSource,
            CVPixelBufferGetWidth(mapSource) == Self.width,
@@ -281,22 +287,42 @@ final class ZeehoUltraRenderer {
             CVPixelBufferLockBaseAddress(mapSource, .readOnly)
             if let srcBase = CVPixelBufferGetBaseAddress(mapSource) {
                 let srcBPR = CVPixelBufferGetBytesPerRow(mapSource)
-                if srcBPR == dstBPR {
-                    memcpy(dstBase, srcBase, dstBPR * Self.height)
-                } else {
-                    let copyBytes = min(srcBPR, dstBPR, Self.width * 4)
-                    for row in 0..<Self.height {
-                        memcpy(dstBase.advanced(by: row * dstBPR), srcBase.advanced(by: row * srcBPR), copyBytes)
-                    }
+                let srcSize = srcBPR * Self.height
+                if let provider = CGDataProvider(dataInfo: nil, data: srcBase, size: srcSize, releaseData: { _, _, _ in }),
+                   let mapCG = CGImage(
+                    width: Self.width,
+                    height: Self.height,
+                    bitsPerComponent: 8,
+                    bitsPerPixel: 32,
+                    bytesPerRow: srcBPR,
+                    space: colorSpace,
+                    bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                    provider: provider,
+                    decode: nil,
+                    shouldInterpolate: true,
+                    intent: .defaultIntent
+                   ) {
+                    ctx.saveGState()
+                    let clipPath = CGPath(roundedRect: centerSlotCG, cornerWidth: 22, cornerHeight: 22, transform: nil)
+                    ctx.addPath(clipPath)
+                    ctx.clip()
+                    ctx.setFillColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1)
+                    ctx.fill(centerSlotCG)
+                    // 保持 1024:600 原始比例等比缩放居中（500×293），完整显示 CarPlay 停靠栏与地图
+                    let aspectH = centerSlotCG.width * CGFloat(Self.height) / CGFloat(Self.width)
+                    let drawRect = CGRect(
+                        x: centerSlotCG.minX,
+                        y: centerSlotCG.midY - aspectH * 0.5,
+                        width: centerSlotCG.width,
+                        height: aspectH
+                    )
+                    ctx.interpolationQuality = .medium
+                    ctx.draw(mapCG, in: drawRect)
+                    ctx.restoreGState()
+                    hasMapBackground = true
                 }
-                hasMapBackground = true
             }
             CVPixelBufferUnlockBaseAddress(mapSource, .readOnly)
-        }
-
-        if !hasMapBackground {
-            ctx.setFillColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1)
-            ctx.fill(CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
         }
 
         let uptime = ProcessInfo.processInfo.systemUptime
@@ -496,9 +522,6 @@ final class ZeehoUltraRenderer {
             return cachedFusionImage
         }
         let image = renderOffscreenCGImage { ctx in
-            if hasMapBackground, let vignette = cachedFusionVignette {
-                ctx.draw(vignette, in: CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
-            }
             ctx.saveGState()
             ctx.translateBy(x: 0, y: CGFloat(Self.height))
             ctx.scaleBy(x: 1, y: -1)
@@ -1089,11 +1112,18 @@ final class ZeehoUltraRenderer {
         drawText(connected ? "OBD" : (boundName != nil ? "OBD…" : "未绑"), x: topRect.maxX - 112, yCenter: topCy,
                  font: Self.labelFont(12, weight: .semibold), color: Self.ash, anchor: .left)
 
+        // 中间视窗玻璃边框（与左右卡片对齐）
+        let centerFrameRect = CGRect(x: 262, y: 66, width: 500, height: 460)
+        let centerBorder = UIBezierPath(roundedRect: centerFrameRect, cornerRadius: 22)
+        UIColor(white: 1, alpha: 0.14).setStroke()
+        centerBorder.lineWidth = 1.2
+        centerBorder.stroke()
+
         // If altScreen 111 stream hasn't delivered first frame yet, show clean centered status in map window
         if !hasMapBackground && !overlayState.menuOpen {
             let hintRect = CGRect(x: W * 0.5 - 140, y: H * 0.5 - 24, width: 280, height: 48)
             drawGlassCard(hintRect, cornerRadius: 24, fill: UIColor(white: 1, alpha: 0.06), border: UIColor(white: 1, alpha: 0.14))
-            drawText("正在等待苹果原生副屏地图流…", x: hintRect.midX, yCenter: hintRect.midY,
+            drawText("正在等待 CarPlay / 地图画面…", x: hintRect.midX, yCenter: hintRect.midY,
                      font: Self.labelFont(14, weight: .medium), color: Self.ash, anchor: .center)
         }
 
