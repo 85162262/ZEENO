@@ -650,7 +650,8 @@ struct BMSTelemetrySectionView: View {
     }
 
     private var ageText: String {
-        guard let age = bmsLive.updatedAt.map { max(0, Date().timeIntervalSince($0)) } else { return "暂无数据" }
+        guard let updated = bmsLive.updatedAt else { return "暂无数据" }
+        let age = max(0.0, Date().timeIntervalSince(updated))
         if age < 2 { return "刚刚" }
         if age < 60 { return "\(Int(age)) 秒前" }
         return "\(Int(age / 60)) 分钟前"
