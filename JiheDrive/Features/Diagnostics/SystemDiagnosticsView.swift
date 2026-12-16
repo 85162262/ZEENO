@@ -1235,6 +1235,19 @@ struct KeyOTAPushView: View {
                     .foregroundStyle(analysis.canPush ? OTAPalette.greenText : Color(hex: 0xE0A458))
             }
 
+            HStack(spacing: 6) {
+                Image(systemName: "shippingbox.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(OTAPalette.greenText)
+                Text("推送名")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(OTAPalette.secondary)
+                Text(OTAWire.pushName)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(OTAPalette.primary)
+                Spacer(minLength: 0)
+            }
+
             ForEach(Array(analysis.findings.prefix(5))) { finding in
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: finding.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -1564,6 +1577,7 @@ struct KeyOTAPushView: View {
         if let analysis {
             lines.append("包类型 \(analysis.kindText) · \(analysis.verdict)")
         }
+        lines.append("推送名 \(OTAWire.pushName)")
         lines.append("状态 \(engine.phase.text) · \(Int(engine.progress * 100))%")
         lines.append(String(repeating: "-", count: 36))
         for entry in entries {

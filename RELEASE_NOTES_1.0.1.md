@@ -1,4 +1,9 @@
-ZEENO 1.0.1（build 3）
+ZEENO 1.0.1（build 4）
+
+### 仪表 Key OTA
+
+- 推送前把包名统一改成 `GEMINI_PACK.BIN`（OTA_START 的 name 固定，不再带本地时间戳/中文文件名），界面「固件包结构」卡与导出日志同步显示推送名。
+- 设置页里重复的「仪表 Wi-Fi OTA」整项移除（连同 ZeehoMeterOTA.swift 旧实现），只保留系统诊断里的 Key OTA 推包。
 
 ### 投屏页 · 横屏全屏
 
