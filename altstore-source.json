@@ -23,9 +23,9 @@
       "versions": [
         {
           "version": "1.0.1",
-          "buildVersion": "3",
+          "buildVersion": "4",
           "date": "2026-12-15T13:45:39Z",
-          "localizedDescription": "ZEENO 1.0.1（build 3） - 点预览卡右上角放大按钮进入 CarPlay 画面后，页面自动转到横屏全屏（CarPlay 主屏 1024×600，横过来才看得清）。 - 顶栏新增横屏 / 竖屏切换按钮，想竖着拿就点一下切回「跟随手机」。 - 横屏时自动收掉底部提示条，退出页面自动把方向交还系统，不会把整个 App 卡在横屏。 - 「停止投屏 / 开始投屏」从页面底部搬到「正在投屏」正…",
+          "localizedDescription": "ZEENO 1.0.1（build 4） - 推送前把包名统一改成 GEMINI_PACK.BIN（OTA_START 的 name 固定，不再带本地时间戳/中文文件名），界面「固件包结构」卡与导出日志同步显示推送名。 - 设置页里重复的「仪表 Wi-Fi OTA」整项移除（连同 ZeehoMeterOTA.swift 旧实现），只保留系统诊断里的 Key OTA 推包。 - 点预览卡右上角放大按…",
           "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.1/ZEENO-1.0.1-unsigned.ipa",
           "size": 15009449,
           "minOSVersion": "16.0"
