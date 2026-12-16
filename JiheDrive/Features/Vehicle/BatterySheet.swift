@@ -600,6 +600,10 @@ struct BatterySheet: View {
                         MetricChip(title: "本次已充", value: "--", unit: "度", icon: "bolt.fill", color: Theme.secondary)
                     }
                 }
+                Text("「用电」是按电量（SOC）下降估算的骑行 / 待机耗电，不是充电量；仅统计今天采样到的下降段，昨晚到今早之间的下降不计入今日。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

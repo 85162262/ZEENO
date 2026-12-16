@@ -23,7 +23,8 @@ final class EnergyUsageStore {
         var seeded: Bool = false
     }
 
-    private static let storeKey = "energyUsageState.v1"
+    // v2：修正跨天归属，旧状态作废重新起步
+    private static let storeKey = "energyUsageState.v2"
     private let defaults = UserDefaults.standard
     private var states: [String: State]
 
@@ -58,11 +59,13 @@ final class EnergyUsageStore {
         var state = states[key] ?? State()
         let dayKey = Self.dayFormatter.string(from: now)
         let monthKey = Self.monthFormatter.string(from: now)
-        if state.dayKey != dayKey {
+        let dayChanged = state.dayKey != dayKey
+        let monthChanged = state.monthKey != monthKey
+        if dayChanged {
             state.dayKey = dayKey
             state.dayKWh = 0
         }
-        if state.monthKey != monthKey {
+        if monthChanged {
             state.monthKey = monthKey
             state.monthKWh = 0
         }
@@ -83,13 +86,14 @@ final class EnergyUsageStore {
                 // 充电时 SOC 只会往上走，把锚点跟到最新读数即可
                 state.lastSOC = soc
             } else if let last = state.lastSOC {
-                if soc < last {
+                if !monthChanged, soc < last {
                     let delta = last - soc
                     // 单次下降 >60% 多半是云端掉线/校正跳变，不计入
                     if delta >= 1, delta <= 60 {
                         let kwh = Double(delta) * perPct
                         state.monthKWh += kwh
-                        state.dayKWh += kwh
+                        // 跨天的那段下降来自昨天最后一次读数之后，只进本月账，不算「今日用电」
+                        if !dayChanged { state.dayKWh += kwh }
                     }
                 }
                 state.lastSOC = soc
@@ -143,16 +147,18 @@ final class EnergyUsageStore {
     /// 今日用电：把电量曲线里今天的非充电 SOC 下降段按每 1% 电量累加。
     private func traceUsageToday(vin: String, perPct: Double, now: Date) -> Double {
         let cal = Calendar.current
+        // 只看今天的点：昨天最后一点 → 今天第一点之间的下降可能是昨晚骑的，不能算今天
+        let samples = BatterySocTrace.load(vin: vin).filter { cal.isDate($0.date, inSameDayAs: now) }
         var anchor: Int?
         var total = 0.0
-        for s in BatterySocTrace.load(vin: vin) {
+        for s in samples {
             if s.c {
                 anchor = s.soc
                 continue
             }
             if let a = anchor, s.soc < a {
                 let delta = a - s.soc
-                if delta >= 1, delta <= 60, cal.isDate(s.date, inSameDayAs: now) {
+                if delta >= 1, delta <= 60 {
                     total += Double(delta) * perPct
                 }
             }
