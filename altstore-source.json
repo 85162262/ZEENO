@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.3",
+          "buildVersion": "7",
+          "date": "2026-12-16T07:45:03Z",
+          "localizedDescription": "ZEENO 1.0.3（build 7） - 修复「今日用电」把昨天最后一点到今早第一点之间的电量下降算进今天的问题：今日用电只统计当天采样区间内的 SOC 下降段（充电时不计），昨晚到今早之间的下降只计入本月用电。 - 升级后旧用电状态自动重置并按新口径重新起步，今天没骑车的不会凭空出现今日用电。 - 用电卡片下方补充说明：「用电」是按电量（SOC）下降估算的骑行 / 待机耗电，不是充电量，与今…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.3/ZEENO-1.0.3-unsigned.ipa",
+          "size": 15072717,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.2",
           "buildVersion": "6",
           "date": "2026-12-16T06:40:51Z",
