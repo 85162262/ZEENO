@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.6",
+          "buildVersion": "11",
+          "date": "2026-12-16T13:55:48Z",
+          "localizedDescription": "- 支持蓝石 / BlueStone 控制器：SPD 控制器驱动新增蓝石服务 UUID、通知/写入特征与蓝牙名称识别（BST- / LANSHI / 蓝石），可自动发现并读取实时数据。 - 外接控制器蓝牙连接与特征发现超时由 6 秒延长到 25 秒，改善响应较慢设备的连接成功率与重连稳定性。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.6/ZEENO-1.0.6-unsigned.ipa",
+          "size": 15540727,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.5",
           "buildVersion": "10",
           "date": "2026-12-16T12:30:06Z",
