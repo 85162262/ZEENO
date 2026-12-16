@@ -23,6 +23,9 @@ enum OTAWire {
     static let chunkSize = 4096
     static let ssidPrefix = "ZEEHO-"
     static let keyOTASSIDPrefix = "KeyOTA-"
+    /// 推给仪表的包名固定用这个：真表固件升级只认 GEMINI_PACK.BIN，
+    /// 本地文件名带时间戳/中文/长串时 OTA_START 的 name 可能被仪表拒收。
+    static let pushName = "GEMINI_PACK.BIN"
     static let wifiPasswords = ["00A0400022", "12345678"]
 
     enum Cmd: UInt32 {
@@ -232,12 +235,13 @@ final class KeyOTAEngine: ObservableObject {
             let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
             guard !data.isEmpty else { throw OTAError.emptyFile }
 
-            fileName = fileURL.lastPathComponent
+            let localName = fileURL.lastPathComponent
+            fileName = OTAWire.pushName
             totalBytes = data.count
             let md5 = Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
             let sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             log("[0/4] 本地暂存包二次 SHA-256 复验通过 · \(sha256.prefix(32))…")
-            log("固件 \(fileName) · \(DiagFormat.size(data.count)) · MD5 \(md5)")
+            log("固件 \(localName) · \(DiagFormat.size(data.count)) · MD5 \(md5) · 推送名 \(OTAWire.pushName)")
 
             try await connect()
             guard !isCancelled else { throw OTAError.cancelled }
@@ -257,7 +261,7 @@ final class KeyOTAEngine: ObservableObject {
             guard !isCancelled else { throw OTAError.cancelled }
 
             setPhase(.starting)
-            let info = OTAStartInfo(size: UInt64(data.count), md5: md5, name: fileName, type: "gemini")
+            let info = OTAStartInfo(size: UInt64(data.count), md5: md5, name: OTAWire.pushName, type: "gemini")
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             let payload = try encoder.encode(info)
