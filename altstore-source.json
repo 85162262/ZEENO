@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.5",
+          "buildVersion": "9",
+          "date": "2026-12-16T11:03:07Z",
+          "localizedDescription": "- 外接控制器独立蓝牙遥测：支持远驱、凌博、速牛、SPD（好盈）、AUSI、APT（自动识别 / 旧版 / 新版 / AUSI 版）、雁鑫控制器，可单独扫描、连接并读取实时车速、功率、电压、温度、挡位与刹车等数据。 - 车辆数据页三条独立蓝牙通道：OBD 模块、外接控制器、保护板可并行连接，互不抢占；控制器页新增完整设备选择、绑定、参数配置、轮径设置与实时遥测界面。 - 外接控制器参数读取：远驱、…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.5/ZEENO-1.0.5-unsigned.ipa",
+          "size": 15541254,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.4",
           "buildVersion": "9",
           "date": "2026-12-16T09:24:49Z",
