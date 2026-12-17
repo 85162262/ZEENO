@@ -69,6 +69,7 @@ final class ZeehoUltraRenderer {
         let socRounded: Int?
         let powerDeciKw: Int?
         let voltageDeci: Int?
+        let controllerTempRounded: Int?
         let motorTempRounded: Int?
         let ambientTempC: Int?
         let clockMinute: Int
@@ -590,6 +591,7 @@ final class ZeehoUltraRenderer {
             socRounded: batteryFresh ? telemetry.soc.map { Int($0.rounded()) } : nil,
             powerDeciKw: (motorFresh || batteryFresh) ? telemetry.powerW.map { Int(($0 / 100.0).rounded()) } : nil,
             voltageDeci: (batteryFresh || motorFresh) ? telemetry.voltageV.map { Int(($0 * 10.0).rounded()) } : nil,
+            controllerTempRounded: motorFresh ? telemetry.controllerTempC.map { Int($0.rounded()) } : nil,
             motorTempRounded: motorFresh ? telemetry.motorTempC.map { Int($0.rounded()) } : nil,
             ambientTempC: ambientTempC,
             clockMinute: clockMinute,
@@ -701,9 +703,9 @@ final class ZeehoUltraRenderer {
 
         // 气温（无 OBD 时也显示）
         drawDivider(x: rect.minX + 630, cy: cy, height: 58)
-        drawText("气温", x: rect.minX + 682, yCenter: rect.minY + 20,
+        drawText("气温", x: rect.minX + 673, yCenter: rect.minY + 20,
                  font: Self.labelFont(15, weight: .bold), color: Self.amber, anchor: .center)
-        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 682, yCenter: rect.minY + 56,
+        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 673, yCenter: rect.minY + 56,
                        valueFont: Self.digitFont(32), unitFont: Self.labelFont(14, weight: .semibold),
                        valueColor: Self.bone, unitColor: Self.ash, anchor: .center, spacing: 2)
 
@@ -820,7 +822,15 @@ final class ZeehoUltraRenderer {
         drawText("km/h", x: speedCenterX + speedSize.width * 0.5 + 6, yCenter: cy + 8,
                  font: Self.labelFont(16, weight: .semibold), color: Self.ash, anchor: .left)
 
-        // 电机温度（与气温并排放在一起）
+        // 控制器温度（上方）+ 电机温度（下方）上下叠放，与气温并排
+        let ctrlTempVal = motorFresh ? telemetry.controllerTempC : nil
+        let ctrlTempStr = ctrlTempVal.map { String(format: "%.0f", $0) } ?? "--"
+        let ctrlTempColor: UIColor = {
+            guard let ctrlTempVal else { return Self.ash }
+            if ctrlTempVal >= 85 { return Self.ember }
+            if ctrlTempVal >= 65 { return Self.amber }
+            return Self.bone
+        }()
         let motorTempVal = motorFresh ? telemetry.motorTempC : nil
         let motorTempStr = motorTempVal.map { String(format: "%.0f", $0) } ?? "--"
         let motorTempColor: UIColor = {
@@ -829,12 +839,17 @@ final class ZeehoUltraRenderer {
             if motorTempVal >= 75 { return Self.amber }
             return Self.bone
         }()
-        drawDivider(x: rect.minX + 734, cy: rect.minY + 42, height: 38)
-        drawText("电机", x: rect.minX + 786, yCenter: rect.minY + 20,
-                 font: Self.labelFont(15, weight: .bold), color: Self.amber, anchor: .center)
-        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 786, yCenter: rect.minY + 56,
-                       valueFont: Self.digitFont(32), unitFont: Self.labelFont(14, weight: .semibold),
-                       valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.85), anchor: .center, spacing: 2)
+        drawDivider(x: rect.minX + 718, cy: rect.minY + 42, height: 48)
+        drawText("控温", x: rect.minX + 728, yCenter: rect.minY + 25,
+                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .left)
+        drawMetricPair(value: ctrlTempStr, unit: "℃", x: rect.minX + 828, yCenter: rect.minY + 25,
+                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(12, weight: .semibold),
+                       valueColor: ctrlTempColor, unitColor: ctrlTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
+        drawText("电机", x: rect.minX + 728, yCenter: rect.minY + 59,
+                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .left)
+        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 828, yCenter: rect.minY + 59,
+                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(12, weight: .semibold),
+                       valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
     }
 
     // MARK: - Full Screen Ultra Cluster (1024 x 600)
