@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.9",
+          "buildVersion": "14",
+          "date": "2026-12-17T03:20:56Z",
+          "localizedDescription": "- 控制器蓝牙设置页的「近期连接日志」新增「一键复制全部日志」按钮，点击即可把全部连接日志（最新在前）复制到剪贴板，方便反馈排查问题。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.9/ZEENO-1.0.9-unsigned.ipa",
+          "size": 15675691,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.8",
           "buildVersion": "13",
           "date": "2026-12-17T01:43:53Z",
