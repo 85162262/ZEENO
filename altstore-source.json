@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.15",
+          "buildVersion": "20",
+          "date": "2026-12-17T14:57:07Z",
+          "localizedDescription": "- 全屏数字仪表新增 32 套可切换主题：极核经典 + 31 套 NinebotDash 风格主题，覆盖运动霓虹、赛道遥测、极简高亮、Moto Sport、超维引擎、流萤 · 萨姆、自由高达 · X10A、钛曜巨盘、极光弦澜、曲速穿梭、全屏地图、战机导航、超跑座舱、脉冲档域等官方与社区作品。 - 新增 DashboardThemeCatalog 主题目录与横向主题选择器，主题切换后即时生效，无需重…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.15/ZEENO-1.0.15-unsigned.ipa",
+          "size": 26808473,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.14",
           "buildVersion": "19",
           "date": "2026-12-17T12:05:05Z",
