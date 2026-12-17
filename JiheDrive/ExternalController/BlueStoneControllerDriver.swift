@@ -36,7 +36,7 @@ public enum BlueStoneBLEConstants {
 }
 
 /// Frame reassembler for BlueStone 0x55 framing:
-/// `55 <type 70|E0> <channel 02> 00 00 00 <payloadLen> <payload...> <sum8>`
+/// `55 <type 70|E0> <channel 02|03> 00 00 00 <payloadLen> <payload...> <sum8>`
 /// Total length = 8 + max(payloadLen, 8); last byte = 8-bit sum of all preceding bytes.
 public final class BlueStoneFrameAccumulator {
     private var buffer: [UInt8] = []
@@ -66,7 +66,8 @@ public final class BlueStoneFrameAccumulator {
             let b0 = buffer[i]
             let b1 = buffer[i + 1]
             let b2 = buffer[i + 2]
-            let validHeaderType = (b0 == 0x55) && ((b1 == 0x70 && b2 == 0x02) || (b1 == 0xE0 && b2 == 0x02))
+            // ZEEWHO drainFrames: 0x70 control frames use channel 2; 0xE0 realtime frames use channel 2 or 3.
+            let validHeaderType = (b0 == 0x55) && ((b1 == 0x70 && b2 == 0x02) || (b1 == 0xE0 && (b2 == 0x02 || b2 == 0x03)))
             if validHeaderType && buffer[i + 3] == 0 && buffer[i + 4] == 0 && buffer[i + 5] == 0 {
                 let payloadLen = Int(buffer[i + 6])
                 let totalLen = 8 + max(payloadLen, 8)
@@ -243,7 +244,7 @@ public final class BlueStoneControllerDriver: ExternalControllerDriver {
 
             // Realtime telemetry: 55 E0 02 00 00 00 30 ... total 56 bytes
             guard frame[1] == 0xE0,
-                  frame[2] == 0x02,
+                  frame[2] == 0x02 || frame[2] == 0x03,
                   frame[6] == BlueStoneBLEConstants.realtimePayloadLength,
                   frame.count == BlueStoneBLEConstants.realtimeFrameLength else {
                 continue

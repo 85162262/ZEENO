@@ -58,6 +58,7 @@ enum CommunityTask {
         var success: Bool
         var summary: String
         var cleanupArticleId: String? = nil
+        var cleanupArticleIds: [String] = []
     }
 
     static func run(userId: String) async -> Result {
@@ -157,11 +158,13 @@ enum CommunityTask {
             _ = try? await ZeehoClient.shared.get("\(mine)/integral/adjustByShare")
 
             if likeOK, commentOK, shareOK {
-                if let articleId, !articleId.isEmpty {
+                let deletionIDs = [articleId, postId].compactMap { $0 }.filter { !$0.isEmpty }
+                if !deletionIDs.isEmpty {
                     try await Task.sleep(nanoseconds: 250_000_000)
-                    let deleted = await deleteArticle(articleId)
-                    if deleted {
-                        removePending(articleId, userId: userId)
+                    let deletedID = await deleteArticleCandidates(deletionIDs)
+                    if let deletedID {
+                        for id in deletionIDs { removePending(id, userId: userId) }
+                        removePending(deletedID, userId: userId)
                         steps.append("删除:OK")
                     } else {
                         steps.append("删除:稍后重试")
@@ -188,14 +191,23 @@ enum CommunityTask {
     }
 
     private static func deleteArticle(_ articleId: String) async -> Bool {
-        // 上游用 postType=1；旧实现用 0，两个都试一次。
-        for type in ["1", "0"] {
-            let res = try? await ZeehoClient.shared.delete(
-                "\(base)/commonArticle/deleteArticle?articleId=\(articleId)&postType=\(type)"
-            )
-            if let res, ZeehoClient.codeString(res["code"]) == "10000" { return true }
+        await deleteArticleCandidates([articleId]) != nil
+    }
+
+    /// 尝试所有候选 ID（postId / articleId / tuuid / uuid / id）与两种 postType。
+    /// 发帖接口与 mineArticleInfo 返回的 ID 字段并不总是一致，旧版只取 articleId 会导致删帖失败。
+    private static func deleteArticleCandidates(_ ids: [String]) async -> String? {
+        var seen = Set<String>()
+        let unique = ids.filter { !$0.isEmpty && seen.insert($0).inserted }
+        for id in unique {
+            for type in ["1", "0"] {
+                let res = try? await ZeehoClient.shared.delete(
+                    "\(base)/commonArticle/deleteArticle?articleId=\(id)&postType=\(type)"
+                )
+                if let res, ZeehoClient.codeString(res["code"]) == "10000" { return id }
+            }
         }
-        return false
+        return nil
     }
 
     private struct ExistingPost {
@@ -399,6 +411,38 @@ enum CommunityTask {
         return nil
     }
 
+    private static func idCandidates(_ data: Any?, keys: [String] = ["postId", "postid", "id", "articleId", "articleID", "tuuid", "uuid"]) -> [String] {
+        var result: [String] = []
+        func append(_ value: Any?) {
+            guard let value, !(value is NSNull) else { return }
+            let text = "\(value)".trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty, text != "<null>", text != "null", !result.contains(text) { result.append(text) }
+        }
+        if let text = data as? String {
+            append(text)
+            return result
+        }
+        if let number = data as? NSNumber {
+            append(number.int64Value)
+            return result
+        }
+        let item: [String: Any]?
+        if let list = data as? [[String: Any]] {
+            item = list.first
+        } else if let map = data as? [String: Any] {
+            if let list = map["list"] as? [[String: Any]] ?? map["records"] as? [[String: Any]] {
+                item = list.first
+            } else {
+                item = map
+            }
+        } else {
+            item = nil
+        }
+        guard let item else { return [] }
+        for key in keys { append(item[key]) }
+        return result
+    }
+
     private static func ownPostID(_ data: Any?, userId: String) -> String? {
         let list: [[String: Any]]
         if let array = data as? [[String: Any]] {
@@ -493,18 +537,20 @@ enum CommunityTask {
                 guard code == "10000" else {
                     return Result(success: false, summary: "发帖:\(ZeehoClient.errorText(create) ?? code)")
                 }
-                var articleId = firstID(create["data"], keys: ["articleId", "articleID", "tuuid", "uuid", "postId", "postid", "id"])
-                if articleId == nil {
-                    let existing = await todayPost(userId: userId)
-                    articleId = existing?.articleId ?? existing?.id
+                var candidates = idCandidates(create["data"])
+                if candidates.isEmpty, let existing = await todayPost(userId: userId) {
+                    candidates = [existing.id, existing.articleId].compactMap { $0 }.reduce(into: []) { acc, value in
+                        if !acc.contains(value) { acc.append(value) }
+                    }
                 }
-                if let articleId {
-                    addPending(articleId, userId: userId)
+                if let primary = candidates.first {
+                    addPending(primary, userId: userId)
                 }
                 return Result(
                     success: true,
                     summary: "发帖:OK",
-                    cleanupArticleId: deleteAfter ? articleId : nil
+                    cleanupArticleId: deleteAfter ? candidates.first : nil,
+                    cleanupArticleIds: deleteAfter ? candidates : []
                 )
             } catch {
                 return Result(success: false, summary: "发帖:\(error.localizedDescription)")
@@ -513,12 +559,32 @@ enum CommunityTask {
     }
 
     /// 复核 1023 完成后再清理本次临时动态，避免未计分前就删帖。
-    static func cleanupPublishedPost(articleId: String, userId: String) async -> Bool {
-        let ok = await deleteArticle(articleId)
-        if ok {
-            removePending(articleId, userId: userId)
+    /// 多 ID 回退 + 服务端短暂延迟重试，避免只拿错字段导致动态一直留在社区。
+    static func cleanupPublishedPost(articleIds: [String], userId: String) async -> Bool {
+        var candidates = articleIds
+        if let existing = await todayPost(userId: userId) {
+            for id in [existing.id, existing.articleId].compactMap({ $0 }) where !id.isEmpty && !candidates.contains(id) {
+                candidates.append(id)
+            }
         }
-        return ok
+        if let deletedID = await deleteArticleCandidates(candidates) {
+            for id in candidates { removePending(id, userId: userId) }
+            removePending(deletedID, userId: userId)
+            return true
+        }
+        // 刚发帖后服务端列表/权限可能有短暂延迟，稍等再查一次并重试。
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        if let existing = await todayPost(userId: userId) {
+            for id in [existing.id, existing.articleId].compactMap({ $0 }) where !id.isEmpty && !candidates.contains(id) {
+                candidates.append(id)
+            }
+        }
+        if let deletedID = await deleteArticleCandidates(candidates) {
+            for id in candidates { removePending(id, userId: userId) }
+            removePending(deletedID, userId: userId)
+            return true
+        }
+        return false
     }
 
     private static func isTaskDoneOnServer(code targetCode: String, userId: String) async -> Bool {

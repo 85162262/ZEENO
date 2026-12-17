@@ -202,8 +202,10 @@ final class TaskCenter: ObservableObject {
             guard result.success else { return false }
             try? await Task.sleep(nanoseconds: 800_000_000)
             let verified = await verify(code: code, uid: uid)
-            if let articleId = result.cleanupArticleId {
-                let deleted = await CommunityTask.cleanupPublishedPost(articleId: articleId, userId: uid)
+            if deleteAfterPost {
+                var ids = result.cleanupArticleIds
+                if ids.isEmpty, let articleId = result.cleanupArticleId { ids = [articleId] }
+                let deleted = await CommunityTask.cleanupPublishedPost(articleIds: ids, userId: uid)
                 append(deleted ? "临时动态已自动删除" : "删帖:稍后自动清理", tone: deleted ? .info : .info)
             }
             return verified

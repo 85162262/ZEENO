@@ -14,6 +14,8 @@ struct ControllerTelemetrySectionView: View {
     private let pageBG = Color(uiColor: .systemBackground)
     private let tileBG = Color(uiColor: .secondarySystemBackground)
 
+    private var isBlueStone: Bool { manager.config.kind == .bst }
+
     private var t: ExternalControllerTelemetry { manager.telemetry }
 
     private var isConnected: Bool { manager.state.isConnected }
@@ -147,25 +149,41 @@ struct ControllerTelemetrySectionView: View {
                 Field(label: "峰值功率", value: t.peakPowerWatts > 0 ? String(format: "%.0f", t.peakPowerWatts) : "--", unit: "W")
             ])
 
-            section("电气参数", [
-                Field(label: "母线电压", value: t.packVoltageVolts.map { String(format: "%.1f", $0) } ?? "--", unit: "V"),
-                Field(label: "母线电流", value: t.lineCurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
-                Field(label: "A 相电流", value: t.phaseACurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
-                Field(label: "C 相电流", value: t.phaseCCurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
-                Field(label: "电控电量", value: t.batteryPercent.map { "\($0)" } ?? "--", unit: "%")
-            ])
+            if isBlueStone {
+                section("电气参数", [
+                    Field(label: "母线电压", value: t.packVoltageVolts.map { String(format: "%.1f", $0) } ?? "--", unit: "V"),
+                    Field(label: "母线电流", value: t.lineCurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
+                    Field(label: "相电流", value: t.phaseACurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A")
+                ])
+                section("温度与状态", [
+                    Field(label: "控制器温度", value: t.controllerTempC.map { "\($0)" } ?? "--", unit: "°C",
+                          tint: tempTint(t.controllerTempC.map(Double.init)))
+                ])
+                Text("蓝石(BST)协议仅上报：车速、转速、功率、母线电压/电流、单路相电流和控制器温度；电机温度、电池电量、档位、刹车及故障标志控制器不上报。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                section("电气参数", [
+                    Field(label: "母线电压", value: t.packVoltageVolts.map { String(format: "%.1f", $0) } ?? "--", unit: "V"),
+                    Field(label: "母线电流", value: t.lineCurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
+                    Field(label: "A 相电流", value: t.phaseACurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
+                    Field(label: "C 相电流", value: t.phaseCCurrentAmps.map { String(format: "%.1f", $0) } ?? "--", unit: "A"),
+                    Field(label: "电控电量", value: t.batteryPercent.map { "\($0)" } ?? "--", unit: "%")
+                ])
 
-            section("温度与状态", [
-                Field(label: "控制器温度", value: t.controllerTempC.map { "\($0)" } ?? "--", unit: "°C",
-                      tint: tempTint(t.controllerTempC.map(Double.init))),
-                Field(label: "电机温度", value: t.motorTempC.map { "\($0)" } ?? "--", unit: "°C",
-                      tint: tempTint(t.motorTempC.map(Double.init))),
-                Field(label: "电控档位", value: t.gear.map { "\($0)" } ?? "--"),
-                Field(label: "刹车状态", value: t.brakeActive.map { $0 ? "制动中" : "松开" } ?? "--",
-                      tint: (t.brakeActive ?? false) ? Theme.red : Theme.label),
-                Field(label: "故障标志", value: t.faultFlags.map { $0 == 0 ? "正常" : String(format: "0x%04X", $0) } ?? "--",
-                      tint: (t.faultFlags ?? 0) != 0 ? Theme.red : Theme.label)
-            ])
+                section("温度与状态", [
+                    Field(label: "控制器温度", value: t.controllerTempC.map { "\($0)" } ?? "--", unit: "°C",
+                          tint: tempTint(t.controllerTempC.map(Double.init))),
+                    Field(label: "电机温度", value: t.motorTempC.map { "\($0)" } ?? "--", unit: "°C",
+                          tint: tempTint(t.motorTempC.map(Double.init))),
+                    Field(label: "电控档位", value: t.gear.map { "\($0)" } ?? "--"),
+                    Field(label: "刹车状态", value: t.brakeActive.map { $0 ? "制动中" : "松开" } ?? "--",
+                          tint: (t.brakeActive ?? false) ? Theme.red : Theme.label),
+                    Field(label: "故障标志", value: t.faultFlags.map { $0 == 0 ? "正常" : String(format: "0x%04X", $0) } ?? "--",
+                          tint: (t.faultFlags ?? 0) != 0 ? Theme.red : Theme.label)
+                ])
+            }
 
             section("本次行程", [
                 Field(label: "行程里程", value: t.tripDistanceKm > 0 ? String(format: "%.2f", t.tripDistanceKm) : "--", unit: "km"),
