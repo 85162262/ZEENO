@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.13",
+          "buildVersion": "18",
+          "date": "2026-12-17T11:12:40Z",
+          "localizedDescription": "- 电机与驾驶辅助新增：转把电压、能量回收状态、自动驻车、刹车断电、陡坡缓降设置。 - 电池组新增：电芯最高/最低温度、计量器温度、循环次数、允许充电、电池禁用；新增 13 串电芯单体电压、最高/最低单体序号与单体压差。 - 新增三相电压/电流（U/V/W 相）显示，以及坐垫感应、倒车/推车状态、保养剩余天数、后雷达模式/状态、BSD/RCW 状态。 - 补全相关协议解析：0x59 电机扩展字段、…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.13/ZEENO-1.0.13-unsigned.ipa",
+          "size": 15711059,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.12",
           "buildVersion": "17",
           "date": "2026-12-17T09:34:55Z",
