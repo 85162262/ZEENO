@@ -1,0 +1,172 @@
+{
+  "name": "ZEENO",
+  "subtitle": "极核 AE5i Pro · CarPlay 投屏与仪表推流",
+  "description": "ZEENO是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n· 手机端实时预览车机画面，点按画面等于触摸车机\n· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n· 系统诊断：固件备份检测 / Key OTA 推包 / 镜像通道调试 / P2P 升级\n\n未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。",
+  "iconURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/icon.png",
+  "headerURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/header.png",
+  "website": "https://github.com/85162262/ZEENO",
+  "tintColor": "#0A84FF",
+  "featuredApps": [
+    "local.zynpj.jihe"
+  ],
+  "apps": [
+    {
+      "name": "ZEENO",
+      "bundleIdentifier": "local.zynpj.jihe",
+      "developerName": "ZEENO",
+      "subtitle": "CarPlay 投屏 · 仪表推流",
+      "localizedDescription": "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、H.264 推流到仪表 1024×600 屏，手机端自带预览与触控回传。\n\n另有应用市场（红果短剧 / 小游戏 / 天气 / WorkBuddy 网页）、把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、系统诊断与 OTA 工具。",
+      "iconURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/icon.png",
+      "tintColor": "#0A84FF",
+      "category": "utilities",
+      "screenshots": [],
+      "versions": [
+        {
+          "version": "1.0.14",
+          "buildVersion": "19",
+          "date": "2026-12-17T12:05:05Z",
+          "localizedDescription": "- 顶部时钟右侧新增环境气温显示（气温 ℃），与左侧 OBD 状态胶囊对称排布；无天气数据时显示 --。 - 全屏数字仪表固定使用纯深色主题底色，不再叠加自定义壁纸，保证读数清晰。 - 修复无效 SOH = 0 时仍显示 SOH 0% 的问题，现自动隐藏。 - 锂电池协议将 SOH = 0 视为无效值，不再显示 SOH 0%。 - 电芯最高/最低温度原始值 0 也按无效处理，避免显示异常低温。 -…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.14/ZEENO-1.0.14-unsigned.ipa",
+          "size": 15711790,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.13",
+          "buildVersion": "18",
+          "date": "2026-12-17T11:12:40Z",
+          "localizedDescription": "- 电机与驾驶辅助新增：转把电压、能量回收状态、自动驻车、刹车断电、陡坡缓降设置。 - 电池组新增：电芯最高/最低温度、计量器温度、循环次数、允许充电、电池禁用；新增 13 串电芯单体电压、最高/最低单体序号与单体压差。 - 新增三相电压/电流（U/V/W 相）显示，以及坐垫感应、倒车/推车状态、保养剩余天数、后雷达模式/状态、BSD/RCW 状态。 - 补全相关协议解析：0x59 电机扩展字段、…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.13/ZEENO-1.0.13-unsigned.ipa",
+          "size": 15711059,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.12",
+          "buildVersion": "17",
+          "date": "2026-12-17T09:34:55Z",
+          "localizedDescription": "- 全屏仪表新增控制器温度与电机温度上下叠放显示（控温 / 电机），按温度阈值变色提示；气温区域位置同步微调。 - 版本号 1.0.12（Build 17）。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.12/ZEENO-1.0.12-unsigned.ipa",
+          "size": 15682735,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.11",
+          "buildVersion": "16",
+          "date": "2026-12-17T09:09:14Z",
+          "localizedDescription": "- CarPlay 投屏仪表顶部状态栏重构为全宽直角信息条：状态栏固定在顶部，CarPlay 画面等比缩放至下方区域，不再遮挡状态栏；触摸坐标同步按顶部信息条高度换算。 - 顶部信息条新增电机温度显示；重新调整车速、功率、电量、续航、电压等信息的排版与字号。 - 版本号 1.0.11（Build 16）。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.11/ZEENO-1.0.11-unsigned.ipa",
+          "size": 15683076,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.10",
+          "buildVersion": "15",
+          "date": "2026-12-17T04:10:24Z",
+          "localizedDescription": "- 对照 ZEEWHO 0.0.23 反编译源码重新核对蓝石协议：实时帧在 0xE0 通道 2/3 均有效，修复此前只接收通道 2 导致部分帧被丢弃的问题。 - 蓝石页面改为只展示协议实际支持的数据：实时车速、电机转速、实时/峰值功率、母线电压、母线电流、相电流、控制器温度及行程统计；隐藏电机温度、电控电量、档位、刹车、故障标志等蓝石协议不上报的占位项，并增加说明。 - 修复任务页发帖后不自动删除…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.10/ZEENO-1.0.10-unsigned.ipa",
+          "size": 15680922,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.9",
+          "buildVersion": "14",
+          "date": "2026-12-17T03:20:56Z",
+          "localizedDescription": "- 控制器蓝牙设置页的「近期连接日志」新增「一键复制全部日志」按钮，点击即可把全部连接日志（最新在前）复制到剪贴板，方便反馈排查问题。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.9/ZEENO-1.0.9-unsigned.ipa",
+          "size": 15675691,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.8",
+          "buildVersion": "13",
+          "date": "2026-12-17T01:43:53Z",
+          "localizedDescription": "- 蓝石（BlueStone / BST）蓝牙控制器改用独立协议驱动：连接后先发送官方 55 70 06 ... 15 19 ... 握手帧，再按 5Hz 发送 55 70 06 ... 40 01 ... 实时查询帧，替代此前误用的 SPD 0A55 指令。 - 新增蓝石实时帧解析：校验和帧头、CRC-32 与物理量范围校验，解析车速、电机转速、母线电压、电流、相电流与控制器温度，并接入车速/功…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.8/ZEENO-1.0.8-unsigned.ipa",
+          "size": 15673373,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.7",
+          "buildVersion": "12",
+          "date": "2026-12-16T16:15:49Z",
+          "localizedDescription": "- 投屏仪表自定义主题与壁纸：新增「仪表自定义壁纸与主题」设置入口，提供极夜青、烈焰橙、赛道绿、紫电蓝、极简白 5 套主题配色，支持从相册选择自定义壁纸并调节遮罩强度，投屏仪表同步生效。 - OTA 推包新增「整车安全预检」：推送前检查车机 OBD 蓝牙、实时档位（P 档/静止）与动力电池电量（≥30%），并在页面展示预检结果。 - OTA 刷写指引与独立触发：新增 AE5 / AE4 进入 OT…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.7/ZEENO-1.0.7-unsigned.ipa",
+          "size": 15665186,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.6",
+          "buildVersion": "11",
+          "date": "2026-12-16T13:55:48Z",
+          "localizedDescription": "- 支持蓝石 / BlueStone 控制器：SPD 控制器驱动新增蓝石服务 UUID、通知/写入特征与蓝牙名称识别（BST- / LANSHI / 蓝石），可自动发现并读取实时数据。 - 外接控制器蓝牙连接与特征发现超时由 6 秒延长到 25 秒，改善响应较慢设备的连接成功率与重连稳定性。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.6/ZEENO-1.0.6-unsigned.ipa",
+          "size": 15540727,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.5",
+          "buildVersion": "10",
+          "date": "2026-12-16T12:30:06Z",
+          "localizedDescription": "- 外接控制器独立蓝牙遥测：支持远驱、凌博、速牛、SPD（好盈）、AUSI、APT（自动识别 / 旧版 / 新版 / AUSI 版）、雁鑫控制器，可单独扫描、连接并读取实时车速、功率、电压、温度、挡位与刹车等数据。 - 车辆数据页三条独立蓝牙通道：OBD 模块、外接控制器、保护板可并行连接，互不抢占；控制器页新增完整设备选择、绑定、参数配置、轮径设置与实时遥测界面。 - 外接控制器参数读取：远驱、…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.5/ZEENO-1.0.5-unsigned.ipa",
+          "size": 15540717,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.4",
+          "buildVersion": "9",
+          "date": "2026-12-16T09:24:49Z",
+          "localizedDescription": "ZEENO 1.0.4（build 9） - 「融合地图仪表」重做为三栏布局：左右为极核实车数字仪表卡片，中间独立圆角视窗等比居中显示 CarPlay / 地图画面（500×460 视窗内按 1024:600 等比居中，不再被左右卡片遮挡割裂），中间视窗加玻璃边框与深色仪表底色。 - 修正融合模式下 CarPlay 触摸坐标映射：把全屏坐标按中间视窗（x 262..762、y 149.5..442…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.4/ZEENO-1.0.4-unsigned.ipa",
+          "size": 15069772,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.3",
+          "buildVersion": "8",
+          "date": "2026-12-16T08:17:50Z",
+          "localizedDescription": "ZEENO 1.0.3（build 8） - 分片发送完毕后立即发送 OTA_END（与官方安卓及 AE5I-OTA-Tool 一致），去掉原先最长 90 秒的排空等待，避免干等触发仪表端短超时断开。 - 连接阶段记录 NWConnection 的 waiting 原因，超时提示会带出具体原因（热点 / 本地网络权限）。 - 推送结束释放连接，避免状态残留。 - Key OTA 页不再因 AE5 …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.3/ZEENO-1.0.3-unsigned.ipa",
+          "size": 15066636,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.2",
+          "buildVersion": "6",
+          "date": "2026-12-16T06:40:51Z",
+          "localizedDescription": "ZEENO 1.0.2（build 6） - 「电池」页健康状态卡不再直接显示云端的「状态评分 优 / 电池等级 100%」，改为结合 BMS 保护板实时数据综合评分（满分 100），展示综合评分、评级、容量保持率、电芯压差、最高温度、循环次数等。 - 评估维度与规则（参考工信部《电动自行车用锂离子电池健康评估工作指引》、IEEE 1188 容量分档、宁德时代电芯压差参考范围、T/CAAMTB 电…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.2/ZEENO-1.0.2-unsigned.ipa",
+          "size": 15069292,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.1",
+          "buildVersion": "5",
+          "date": "2026-12-15T13:45:39Z",
+          "localizedDescription": "ZEENO 1.0.1（build 5） - 修复「检查失败」：不再只请求 api.github.com，改为并行尝试 jsDelivr CDN / Fastly CDN / raw.githubusercontent / GitHub API，谁先返回合法结果用谁，8 秒超时。 - 冷启动自动检查更新：有新版且与当前版本号或 build 不同时自动弹框，给出 IPA 下载地址、AltStore …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.1/ZEENO-1.0.1-unsigned.ipa",
+          "size": 15031577,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0",
+          "buildVersion": "1",
+          "date": "2026-12-14T15:56:56Z",
+          "localizedDescription": "版本号重新起头：仓库里之前的 28 个 Release（v2.0.0 – v2.1.59）连同标签全部删除，只保留这一个 1.0。 代码就是 2.1.59 那一份，功能没有回退，只是把版本、发布线、品牌一次性归零对齐。 v2.0.0、v2.1.8、v2.1.15、v2.1.30、v2.1.35 – v2.1.59，共 28 个 Release，资产与标签一并清空。软件源里也只剩 1.0 一条，MI…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0/ZEENO-v1.0.0-unsigned.ipa",
+          "size": 15045777,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "扫描 Wi-Fi 二维码、红果登录二维码",
+          "NSLocationWhenInUseUsageDescription": "显示位置与天气",
+          "NSBluetoothAlwaysUsageDescription": "连接 OBD / BMS 蓝牙模块",
+          "NSLocalNetworkUsageDescription": "连接极核仪表与局域网设备"
+        }
+      }
+    }
+  ],
+  "news": []
+}

@@ -1,0 +1,75 @@
+name: Update AltStore source
+
+on:
+  release:
+    types: [published, edited, deleted]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# release create 与 release edit --latest 会在一秒内触发两个 run，
+# 并发 push 会以 "cannot lock ref" 失败。串行化，后到的排队等前一个写完。
+concurrency:
+  group: altstore-source
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Rebuild altstore-source.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/build_altstore_source.py
+          head -40 altstore-source.json
+
+      - name: Assert latest release is in the source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, sys
+          tag = subprocess.check_output(
+              ["gh", "release", "view", "--json", "tagName", "--jq", ".tagName"], text=True
+          ).strip()
+          if not tag:
+              print("没有 Release，跳过断言")
+              sys.exit(0)
+          newest = tag.lstrip("v")
+          src = json.load(open("altstore-source.json"))
+          versions = src["apps"][0]["versions"]
+          have = [v["version"] for v in versions]
+          if newest not in have:
+              print(f"最新 Release {tag} 不在源里，现有：{have}")
+              sys.exit(1)
+          missing = [v["version"] for v in versions if not v.get("buildVersion")]
+          if missing:
+              print(f"以下版本缺 buildVersion，AltStore 会认为已是最新：{missing}")
+              sys.exit(1)
+          print(f"源已包含最新版本 {newest}（build {versions[0]['buildVersion']}），共 {len(have)} 个：{have}")
+          PY
+
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add altstore-source.json
+          if git diff --cached --quiet; then
+            echo "软件源没有变化"
+          else
+            git commit -m "chore: 自动更新 AltStore 软件源"
+            git pull --rebase --autostash origin main
+            git push
+          fi
+
+      - name: Purge jsDelivr cache
+        run: |
+          # App 内更新检查会优先走 jsDelivr，这里主动清一下 @main 的 CDN 缓存，避免迟迟读到旧版本
+          curl -sS -m 20 "https://purge.jsdelivr.net/gh/85162262/ZEENO@main/altstore-source.json" || true

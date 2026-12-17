@@ -1,0 +1,184 @@
+name: Build ZEENO merged IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Hongguo Go core
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/aston314/hongguo-tv.git "$RUNNER_TEMP/hongguo-tv"
+          cp HongguoCorePatch/ios_export.go "$RUNNER_TEMP/hongguo-tv/core/cmd/hongguotv/ios_export.go"
+          python3 - <<'PY'
+          import pathlib, os
+          base = pathlib.Path(os.environ['RUNNER_TEMP']) / 'hongguo-tv/core/cmd/hongguotv'
+          unix = base / 'media_cache_lease_unix.go'
+          other = base / 'media_cache_lease_other.go'
+          text = unix.read_text().replace('//go:build unix', '//go:build unix && !ios', 1)
+          unix.write_text(text)
+          text = other.read_text().replace('//go:build !unix', '//go:build !unix || ios', 1)
+          other.write_text(text)
+          PY
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+
+      - name: Compile arm64 static library
+        run: |
+          set -e
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CLANG=$(xcrun --sdk iphoneos -f clang)
+          mkdir -p Frameworks
+          cd "$RUNNER_TEMP/hongguo-tv"
+          CGO_ENABLED=1 GOOS=ios GOARCH=arm64 \
+            CC="$CLANG -arch arm64 -isysroot $SDK -miphoneos-version-min=16.0" \
+            go build -trimpath -buildmode=c-archive \
+            -o "$GITHUB_WORKSPACE/Frameworks/HongguoCore.a" \
+            ./core/cmd/hongguotv 2>&1 | tee "$GITHUB_WORKSPACE/Frameworks/build.log"
+          ls -lh "$GITHUB_WORKSPACE/Frameworks"
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate project
+        run: |
+          xcodegen generate
+          grep -n "force_load" JiheDrive.xcodeproj/project.pbxproj | head -5
+          grep -n "ZYNPGMirror" JiheDrive.xcodeproj/project.pbxproj | head -5 || true
+
+      - name: Build unsigned app
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project JiheDrive.xcodeproj \
+            -scheme JiheDrive \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS=arm64 \
+            build 2>&1 | tee xcodebuild.log
+
+      - name: Package IPA
+        if: success()
+        run: |
+          set -e
+          APP="build/Build/Products/Release-iphoneos/JiheDrive.app"
+          test -d "$APP" || { echo "app not found: $APP"; find build/Build/Products -maxdepth 2 -type d | head -40; exit 1; }
+          rm -rf Payload out && mkdir -p Payload out
+          cp -R "$APP" Payload/
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' Payload/JiheDrive.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/JiheDrive.app/Info.plist || true
+
+          # 2.1.41：嵌套 bundle 的 Info.plist 兜底。
+          # 之前 Widget 扩展那份 plist 少了 CFBundleExecutable / CFBundlePackageType，
+          # TrollStore 用 ldid -s 递归签名时，在 .appex 上取不到键就直接 exit(1)，
+          # 最后回报「175 Failed to sign the app」——不是环境问题，是包的问题。
+          MAIN_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/JiheDrive.app/Info.plist)
+          MAIN_BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Payload/JiheDrive.app/Info.plist)
+          python3 - "$PWD/Payload" "$MAIN_VER" "$MAIN_BUILD" <<'PY'
+          import os
+          import pathlib
+          import plistlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          main_ver, main_build = sys.argv[2], sys.argv[3]
+          fixed = []
+
+          for parent, dirs, files in os.walk(root):
+              for name in list(dirs):
+                  is_appex = name.endswith(".appex")
+                  is_framework = name.endswith(".framework")
+                  if not (is_appex or is_framework):
+                      continue
+                  bundle = pathlib.Path(parent) / name
+                  plist = bundle / "Info.plist"
+                  if not plist.exists():
+                      continue
+                  data = plistlib.loads(plist.read_bytes())
+                  changed = False
+                  if not data.get("CFBundleExecutable"):
+                      data["CFBundleExecutable"] = name[: -len(".appex")] if is_appex else bundle.stem
+                      changed = True
+                  if not data.get("CFBundlePackageType"):
+                      data["CFBundlePackageType"] = "XPC!" if is_appex else "FMWK"
+                      changed = True
+                  if is_appex:
+                      if not data.get("CFBundleIdentifier"):
+                          data["CFBundleIdentifier"] = "local.zynpj.jihe.widget"
+                          changed = True
+                      if data.get("CFBundleShortVersionString") != main_ver:
+                          data["CFBundleShortVersionString"] = main_ver
+                          changed = True
+                      if str(data.get("CFBundleVersion")) != main_build:
+                          data["CFBundleVersion"] = main_build
+                          changed = True
+                  if changed:
+                      plist.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+                      fixed.append(str(plist.relative_to(root)))
+
+          print("plist fixed:", fixed if fixed else "none")
+
+          bad = []
+          checked = 0
+          for parent, dirs, files in os.walk(root):
+              for name in list(dirs):
+                  if not name.endswith(".appex"):
+                      continue
+                  plist = pathlib.Path(parent) / name / "Info.plist"
+                  checked += 1
+                  data = plistlib.loads(plist.read_bytes())
+                  for key in ("CFBundleExecutable", "CFBundlePackageType", "CFBundleIdentifier"):
+                      if not data.get(key):
+                          bad.append("%s: missing %s" % (plist, key))
+          if checked == 0:
+              print("警告：包里没有 appex，跳过校验")
+          if bad:
+              print("\n".join(bad))
+              sys.exit(1)
+          print("nested bundle plists OK (%d appex)" % checked)
+          PY
+
+          # 再把 ldid 会递归扫到的嵌套 bundle 全列一遍，留档方便排查。
+          find Payload/JiheDrive.app -name Info.plist -path '*PlugIns*' -o -name Info.plist -path '*Frameworks*' | while read -r p; do
+            echo "--- $p"
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$p" || true
+            /usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$p" || true
+          done
+
+          zip -qry out/ZEENO-v2-unsigned.ipa Payload
+          ls -lh out/
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          retention-days: 7
+
+      - name: Upload IPA
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZEENO-v2-unsigned-ipa
+          path: out/ZEENO-v2-unsigned.ipa
+          retention-days: 30

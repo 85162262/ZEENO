@@ -1,0 +1,170 @@
+# ZEENO
+
+**ZEENO** 是给极核（ZEEHO）AE5i Pro 做的自用 iOS 客户端：把 iPhone 变成 CarPlay 车机，画面经 Wi‑Fi 推到极核仪表（1024×600），同时把车辆数据、电池 BMS、外接控制器、应用市场与固件工具整合到一个 App 里。
+
+> 非官方客户端，与极核 / ZEEHO 官方无关，仅供个人自用。
+
+## 最新版本
+
+| 项目 | 内容 |
+|---|---|
+| 版本 | **1.0.14（Build 19）** |
+| 安装包 | [Releases · v1.0.14](https://github.com/85162262/ZEENO/releases/tag/v1.0.14) → `ZEENO-1.0.14-unsigned.ipa` |
+| 大小 / SHA‑256 | 15,711,790 B / `4b71bde203f4c110d4e7924af2aaf0c96e92919307c396dce853e5ca5e2e19bd` |
+| 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
+| Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
+| 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
+
+AltStore 软件源（发布 Release 后自动更新）：
+
+```text
+https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
+```
+
+> 从旧版 2.1.x 覆盖安装时版本号会下降，AltStore 会判降级拒绝直装：请先卸载旧版，或在 TrollStore 里直接 Install IPA 覆盖。
+
+## 功能介绍
+
+### CarPlay 投屏与仪表显示
+
+- 手机端建立 Wi‑Fi 配件端点，通过 MFi / iAP2 与 iPhone 建立 CarPlay 配件会话，不依赖额外车机硬件。
+- 原生 RTSP + 极核推流协议输出 **1024×600 H.264**，支持 30 / 25 / 20 FPS，60 FPS 为实验档。
+- 极核侧对接 `10922` 会话控制、`10711` 媒体控制、`10710` 媒体数据与 `10930` 探针，支持断线自动重连与会话恢复台账。
+- **融合地图仪表**：左右为极核实车数据卡片，中间为 CarPlay / 地图圆角视窗，触摸坐标按视窗等比换算。
+- **全屏数字仪表**：电量、电气、驱动、电机、扭矩、转速、温度、SOH、总里程等全屏显示。
+- **CarPlay + 悬浮 HUD**：实时车速、功率、电压、电量、续航、挡位、转向与灯光状态，可切换顶部全宽状态条。
+- 手机端实时预览车机画面，点按画面等于触摸车机；支持横屏全屏与自动方向切换。
+- 自动唤醒与自动投屏：BLE 后台唤醒、经典蓝牙路由唤醒、快捷指令 / URL Scheme。
+
+### 仪表主题与个性化
+
+- 内置极夜青、烈焰橙、赛道绿、紫电蓝、极简白 5 套主题配色。
+- 支持相册自定义仪表壁纸、遮罩强度与主题同步。
+- 全屏数字仪表固定纯深色底色，新增环境气温、控制器温度、电机温度、电芯温度与压差 ΔV 显示。
+
+### 车辆与电池
+
+- 手机号验证码 / Token 登录，3D 车模主视觉，车辆状态卡、车控（寻车、坐垫、开关锁）。
+- 充电中心：本月次数 / 度数 / 费用、实时功率累计、电价设置、充满提醒（Bark 推送）与附近充电站。
+- 电池与胎压详情、电池健康度综合评分、真实续航预估、位置地图与多坐标系跳转。
+- 极核设置、消息收件箱、每日签到、任务、车辆管理与多车切换。
+- 骑行统计、行程列表与 2D / 3D 轨迹回放。
+
+### 电池 BMS 与外接控制器
+
+- BMS 只读接入：蚂蚁 ANT、彦阳 YYBMS、极空 JK、蓝宝、陆行、嘉佰达 JBD，支持单体电压、温度、压差、SOC、保护 / 告警与自动回连。
+- 外接控制器独立蓝牙遥测：远驱、凌博、速牛、SPD（好盈）、AUSI、APT、雁鑫、蓝石（BlueStone / BST）。
+- 车辆数据三通道并行：OBD 模块、外接控制器、保护板互不抢占。
+- 蓝石专用协议：握手 / 实时查询帧、CRC‑32 与物理量范围校验。
+
+### 应用市场
+
+- 红果短剧：推荐、排行榜、剧场 / 上新日历、历史、收藏、预约、选集、续播、扫码登录。
+- WorkBuddy：网页登录、语音或键盘输入、AI 问答与车控指令。
+- 小游戏：贪吃蛇、2048、俄罗斯方块。
+- 天气空气：实时天气、AQI 与三天预报。
+- 按键操作：把件（旋钮 / 按键）映射与快捷菜单，仪表应用一键切换。
+
+### 系统诊断与 OTA
+
+- 固件备份检测：Telnet / 无线 ADB 入口识别与风险说明。
+- **Key OTA 推包**：本机固件库、`GEMINI_PACK.BIN` 解析、AE5 出包 8 条硬门禁（包类型、长度、魔数、MD5SUM、分区索引、脚本 CRC、镜像表、spapp 超级块与软链接）。
+- OTA 整车安全预检：OBD 蓝牙、实时档位（P 档 / 静止）、动力电池电量（≥30%）。
+- AE5 / AE4 进入 OTA Update 的长按指引与倒计时，升级包落盘后独立触发并二次确认。
+- 镜像通道调试、P2P 升级、文件服务器与局域网投屏模拟器。
+- 运行日志、应用市场日志与 CarPlay 诊断报告导出。
+
+### 小组件、更新与构建
+
+- 桌面小组件：SOC、续航、今日里程 / 时长、充电 / 坐垫状态、胎压、积分与连签。
+- 交互按钮：开关锁、打开坐垫、寻车（App Intent）。
+- 充电实时活动：锁屏 / 灵动岛显示 SOC、续航、本次功率 / 度数 / 费用与本月统计。
+- 软件更新：多通道回退（jsDelivr / Fastly / raw.githubusercontent / GitHub API），自动检查更新与 AltStore 源推送。
+- `altstore-source.json` 自动跟随 Release，内含最新版本与历史版本下载入口。
+
+## 更新介绍
+
+### 1.0.14（最新）
+
+- 全屏仪表顶部时钟右侧新增环境气温显示，无天气数据时显示 `--`。
+- 全屏数字仪表固定使用纯深色主题底色，不再叠加自定义壁纸。
+- 修复锂电池 `SOH = 0` 仍显示 `SOH 0%` 的问题，无效 SOH 自动隐藏。
+- 电芯最高 / 最低温度原始值 `0` 按无效处理，避免显示异常低温。
+
+### 近期更新
+
+| 版本 | 更新重点 |
+|---|---|
+| 1.0.13 | 车辆数据扩展：转把电压、能量回收、自动驻车、陡坡缓降、13 串单体电压、三相电压 / 电流、后雷达 / BSD / 坐垫 / 保养状态 |
+| 1.0.12 | 全屏仪表新增控制器温度与电机温度上下叠放显示，按温度阈值变色 |
+| 1.0.11 | 顶部全宽直角状态信息条，CarPlay 画面等比缩放至下方区域，新增电机温度 |
+| 1.0.10 | 蓝石协议改为 `0xE0` 通道 2/3 均接收，精简协议支持字段；修复任务发帖自动删除 |
+| 1.0.9 | 控制器连接日志新增「一键复制全部日志」 |
+| 1.0.8 | 蓝石独立协议驱动（握手帧、实时查询帧、CRC‑32 校验） |
+| 1.0.7 | 自定义仪表壁纸与 5 套主题；OTA 安全预检 / 独立触发 / 独占静默 |
+| 1.0.6 | 支持蓝石 / BlueStone 控制器，连接超时延长至 25 秒 |
+| 1.0.5 | 外接控制器独立蓝牙遥测；车辆数据 OBD / 控制器 / 保护板三通道并行 |
+| 1.0.4 | 融合地图三栏布局与触摸坐标映射；应用市场新增全屏数字仪表入口 |
+| 1.0.3 | 用电统计口径修正：今日只统计当天采样区间，跨天下降只计本月 |
+| 1.0.2 | 电池健康状态结合 BMS 保护板综合评估；修复今日 / 本月用电 0.0 度 |
+| 1.0.1 | 多通道更新检查、Key OTA 直传优化、投屏页横屏全屏 |
+
+完整更新记录见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+## 安装与首次使用
+
+1. 安装 IPA 并授予本地网络、蓝牙、定位、麦克风与相册权限。
+2. 登录极核账号并选择车辆。
+3. 手机连入极核仪表热点（`ZEEHO-...`），在「投屏 CarPlay → 设置 → Wi‑Fi 与网络」绑定 SSID / 密码，或扫仪表二维码。
+4. 确认 MFi 证书已载入（内置证书启动时自动导入）。
+5. 在「车机蓝牙自动唤醒」中绑定车机经典蓝牙或 BLE；也可直接打开 App，已在极核网段会自动开始。
+6. BMS：`设置 → 电池与 BMS` 开启读取、扫描并选择板型。
+
+## 构建
+
+- 环境：macOS + Xcode、XcodeGen、Go 1.25.x（仅编译红果核心）。
+- CI：GitHub Actions `build-zeeno.yml` 手动触发 → 编译 `HongguoCore.a` → `xcodegen generate` → `xcodebuild` Release → 打包 `ZEENO-v2-unsigned.ipa`。
+- 发布：`release-zeeno.yml` 下载构建产物并创建 Release，`update-altstore-source.yml` 自动重建 `altstore-source.json`。
+
+```bash
+gh workflow run build-zeeno.yml --repo 85162262/ZEENO --ref main
+```
+
+本地构建：
+
+```bash
+xcodegen generate
+xcodebuild -project JiheDrive.xcodeproj -scheme JiheDrive \
+  -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+  -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+  ONLY_ACTIVE_ARCH=NO ARCHS=arm64 build
+mkdir -p Payload out
+cp -R build/Build/Products/Release-iphoneos/JiheDrive.app Payload/
+zip -qry out/ZEENO-v2-unsigned.ipa Payload
+```
+
+`Frameworks/HongguoCore.a` 不入库，本地构建前需要先编译红果 Go 核心。
+
+## 目录
+
+```text
+JiheDrive/
+  App/                     App 入口 / RootView / MainTabView
+  Features/                登录、车辆、骑行、地图、设置、系统诊断
+  ZYNPGMirror/             CarPlay 接收、极核推流、BMS、应用市场、音频、按键
+  ZYNPGMirrorCore/         iAP2 / MFiSAP / Pairing / RTSP / OPACK / 音视频协议
+JiheDriveWidget/           桌面小组件与充电实时活动
+HongguoCorePatch/          红果 Go 核心 iOS 导出补丁
+branding/                  品牌资源与图标源文件
+docs/                      ZEEWHO 协议逆向资料
+scripts/                   AltStore 软件源生成脚本
+source/                    软件源图标与横幅
+project.yml                XcodeGen 工程定义
+CHANGELOG.md               1.0.x 更新日志
+```
+
+## 免责声明
+
+本项目是非官方自用客户端，与极核 / ZEEHO 官方无关。车辆控制、投屏、BMS 读取与 OTA 功能可能因车型、固件、iOS 版本不同而失效；使用前确认车辆周围安全，不要在骑行中操作手机。账号、证书、Wi‑Fi 密码与行驶数据仅保存在本机，除极核云服务、高德天气 / 充电站、红果内容与 WorkBuddy AI 网关等必要请求外不上传。
