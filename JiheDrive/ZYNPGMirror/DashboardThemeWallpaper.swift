@@ -78,9 +78,49 @@ enum DashboardThemePreset: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - 全屏数字仪表主题布局（可插拔多套动态主题）
+
+enum DashboardClusterStyle: String, CaseIterable, Identifiable {
+    case classic
+    case apex
+    case track
+    case warp
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .classic: return "极核经典"
+        case .apex: return "钛曜巨盘"
+        case .track: return "赛道遥测"
+        case .warp: return "曲速穿梭"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .classic: return "三栏对称 · 弧形表盘"
+        case .apex: return "巨型单表盘 · 右翼遥测"
+        case .track: return "顶部灯带 · 双向功率条"
+        case .warp: return "透视星流 · 科幻双弧"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .classic: return "gauge.with.dots.needle.33percent"
+        case .apex: return "dial.high"
+        case .track: return "waveform.path.ecg.rectangle"
+        case .warp: return "sparkles"
+        }
+    }
+}
+
 // MARK: - 渲染线程安全快照
 
 struct DashboardThemeRenderSnapshot {
+    let clusterThemeID: String
+    let clusterStyle: DashboardClusterStyle
     let theme: DashboardThemePreset
     let wallpaperEnabled: Bool
     let wallpaperDimAlpha: CGFloat
@@ -92,6 +132,8 @@ final class DashboardThemeStore: ObservableObject {
     static let shared = DashboardThemeStore()
 
     private enum Keys {
+        static let clusterStyleID = "zeeno_dash_cluster_style"
+        static let clusterThemeID = "zeeno_dash_cluster_theme_id"
         static let themeID = "zeeno_dash_theme_id"
         static let wallpaperEnabled = "zeeno_dash_wallpaper_enabled"
         static let wallpaperDim = "zeeno_dash_wallpaper_dim"
@@ -102,6 +144,8 @@ final class DashboardThemeStore: ObservableObject {
     private var cachedCGImage: CGImage?
     private var cachedUIImage: UIImage?
 
+    @Published private(set) var selectedClusterThemeID: String
+    @Published private(set) var selectedClusterStyle: DashboardClusterStyle
     @Published private(set) var selectedTheme: DashboardThemePreset
     @Published private(set) var wallpaperEnabled: Bool
     @Published private(set) var wallpaperDim: Double
@@ -110,6 +154,10 @@ final class DashboardThemeStore: ObservableObject {
 
     private init() {
         let defaults = UserDefaults.standard
+        let styleRaw = defaults.string(forKey: Keys.clusterStyleID) ?? DashboardClusterStyle.classic.rawValue
+        let savedClusterID = defaults.string(forKey: Keys.clusterThemeID) ?? styleRaw
+        self.selectedClusterThemeID = DashboardThemeCatalog.all.contains(where: { $0.id == savedClusterID }) ? savedClusterID : "classic"
+        self.selectedClusterStyle = DashboardClusterStyle(rawValue: styleRaw) ?? .classic
         let themeRaw = defaults.string(forKey: Keys.themeID) ?? DashboardThemePreset.iceCyan.rawValue
         self.selectedTheme = DashboardThemePreset(rawValue: themeRaw) ?? .iceCyan
         self.wallpaperEnabled = defaults.object(forKey: Keys.wallpaperEnabled) as? Bool ?? true
@@ -132,6 +180,8 @@ final class DashboardThemeStore: ObservableObject {
         lock.lock()
         defer { lock.unlock() }
         return DashboardThemeRenderSnapshot(
+            clusterThemeID: selectedClusterThemeID,
+            clusterStyle: selectedClusterStyle,
             theme: selectedTheme,
             wallpaperEnabled: wallpaperEnabled && cachedCGImage != nil,
             wallpaperDimAlpha: CGFloat(wallpaperDim),
@@ -141,8 +191,31 @@ final class DashboardThemeStore: ObservableObject {
     }
 
     var summaryLabel: String {
-        let wpText = (wallpaperEnabled && previewUIImage != nil) ? "自定义壁纸" : "默认深色"
-        return "\(selectedTheme.title) · \(wpText)"
+        let spec = DashboardThemeCatalog.spec(for: selectedClusterThemeID)
+        let wpText = (wallpaperEnabled && previewUIImage != nil) ? "壁纸" : (spec.isDark ? "深色" : "高亮")
+        return "\(spec.name) · \(wpText)"
+    }
+
+    @MainActor
+    func setClusterThemeID(_ id: String) {
+        lock.lock()
+        selectedClusterThemeID = id
+        if let mapped = DashboardClusterStyle(rawValue: id) {
+            selectedClusterStyle = mapped
+        }
+        version += 1
+        let nextVer = version
+        lock.unlock()
+
+        let defaults = UserDefaults.standard
+        defaults.set(id, forKey: Keys.clusterThemeID)
+        defaults.set(nextVer, forKey: Keys.wallpaperVersion)
+        NotificationCenter.default.post(name: .zeenoDashboardThemeDidChange, object: nil)
+    }
+
+    @MainActor
+    func setClusterStyle(_ style: DashboardClusterStyle) {
+        setClusterThemeID(style.rawValue)
     }
 
     @MainActor
@@ -804,6 +877,65 @@ struct DashboardThemeWallpaperView: View {
                     .listRowBackground(Color.clear)
             } header: {
                 Text("投屏仪表实时预览（1024×600）")
+            }
+
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 10) {
+                        ForEach(DashboardThemeCatalog.all) { spec in
+                            let active = store.selectedClusterThemeID == spec.id
+                            Button {
+                                store.setClusterThemeID(spec.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(Color(spec.bgColor))
+                                            .overlay(Circle().strokeBorder(Color(spec.accentPrimary), lineWidth: 2))
+                                            .frame(width: 22, height: 22)
+                                        Text(spec.shortTag.isEmpty ? (spec.isDark ? "深色" : "高亮") : spec.shortTag)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color(spec.accentPrimary).opacity(0.18))
+                                            .foregroundColor(Color(spec.accentPrimary))
+                                            .clipShape(Capsule())
+                                        Spacer()
+                                        if active {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.caption)
+                                                .foregroundColor(Color(spec.accentPrimary))
+                                        }
+                                    }
+                                    Text(spec.name)
+                                        .font(.subheadline.weight(active ? .bold : .semibold))
+                                        .foregroundColor(active ? .primary : .secondary)
+                                        .lineLimit(1)
+                                    Text(spec.subtitle)
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(10)
+                                .frame(width: 176, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(active ? Color(spec.accentPrimary).opacity(0.12) : Color(.secondarySystemGroupedBackground))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(active ? Color(spec.accentPrimary) : Color.secondary.opacity(0.18), lineWidth: active ? 1.8 : 0.8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            } header: {
+                Text("全屏数字仪表主题库（\(DashboardThemeCatalog.all.count) 套）")
+            } footer: {
+                Text("内置极核经典 + 31 套 NinebotDash 风格主题（含浅色高亮与插画底图主题），全部联动 OBD 实时数据、胎压提示与气温，无需重启投屏立即生效。")
             }
 
             Section {

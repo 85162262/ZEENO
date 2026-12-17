@@ -39,6 +39,7 @@ final class AppModel: ObservableObject {
             batteriesVin = nil
             batteryError = nil
             tire = nil
+            AppTireSnapshotStore.shared.clear()
             detailVehicle = nil
             WidgetCenter.shared.reloadAllTimelines()
         }
@@ -220,6 +221,14 @@ final class AppModel: ObservableObject {
         // 接口失败时保留旧读数，避免下拉刷新把胎压刷没
         if let reading {
             tire = reading
+            AppTireSnapshotStore.shared.update(
+                frontBar: reading.frontBar,
+                rearBar: reading.rearBar,
+                frontTemp: reading.frontTemp,
+                rearTemp: reading.rearTemp,
+                warning: reading.warning,
+                updatedAt: reading.updatedAt
+            )
             WidgetSnapshot.publish(from: self)
         }
     }
@@ -238,6 +247,10 @@ final class AppModel: ObservableObject {
             guard let parsed = Vehicle(json: json) else { return }
             guard selectedVin == nil || WidgetSnapshot.sameVin(selectedVin, vin) else { return }
             detailVehicle = parsed
+            AppTireSnapshotStore.shared.updateFallbackKpa(
+                frontKpa: parsed.tireFrontKpa,
+                rearKpa: parsed.tireRearKpa
+            )
             applyLockHold()
             WidgetSnapshot.publish(from: self)
         } catch is CancellationError {

@@ -72,6 +72,9 @@ final class ZeehoUltraRenderer {
         let controllerTempRounded: Int?
         let motorTempRounded: Int?
         let ambientTempC: Int?
+        let tireFrontDeci: Int?
+        let tireRearDeci: Int?
+        let tireWarning: Int
         let clockMinute: Int
         let rangeRounded: Int?
         let rangeSourceRaw: Int?
@@ -94,6 +97,9 @@ final class ZeehoUltraRenderer {
         let boundName: String?
         let clockMinute: Int
         let ambientTempC: Int?
+        let tireFrontDeci: Int?
+        let tireRearDeci: Int?
+        let tireWarning: Int
         let blinkOn: Bool
         let speedReady: Bool
         let speedRounded: Int
@@ -146,6 +152,8 @@ final class ZeehoUltraRenderer {
         let lowBeam: Bool
         let positionLamp: Bool
         let overlayState: FusionOverlayState
+        let clusterStyleRaw: String
+        let animTick: Int
         let themeVersion: Int
     }
 
@@ -444,13 +452,24 @@ final class ZeehoUltraRenderer {
         }
         let weatherSnap = AppWeatherService.shared.snapshot
         let ambientTempC: Int? = weatherSnap.updatedAt.isEmpty ? nil : weatherSnap.temperature
-        let themeVersion = DashboardThemeStore.shared.renderSnapshot.version
+        let tireSnap = AppTireSnapshotStore.shared.snapshot
+        let tireFrontDeci = tireSnap.frontBar.map { Int(($0 * 10.0).rounded()) }
+        let tireRearDeci = tireSnap.rearBar.map { Int(($0 * 10.0).rounded()) }
+        let tireWarning = tireSnap.warning
+        let themeSnap = DashboardThemeStore.shared.renderSnapshot
+        let themeVersion = themeSnap.version
+        let activeSpec = DashboardThemeCatalog.spec(for: themeSnap.clusterThemeID)
+        let shouldAnimate = (activeSpec.archetype == .warpTunnel && displaySpeed > 0.5) || activeSpec.archetype == .auroraWave
+        let animTick = shouldAnimate ? Int(now * 10.0) % 60 : 0
         return DashboardCacheKey(
             hasMapBackground: hasMapBackground,
             connected: connected,
             boundName: boundName,
             clockMinute: Int(now / 60.0),
             ambientTempC: ambientTempC,
+            tireFrontDeci: tireFrontDeci,
+            tireRearDeci: tireRearDeci,
+            tireWarning: tireWarning,
             blinkOn: (dashFresh && (telemetry.leftTurn || telemetry.rightTurn)) ? blinkOn : false,
             speedReady: motorFresh || dashFresh,
             speedRounded: Int(max(0, displaySpeed).rounded()),
@@ -503,6 +522,8 @@ final class ZeehoUltraRenderer {
             lowBeam: dashFresh && telemetry.lowBeam,
             positionLamp: dashFresh && telemetry.positionLamp,
             overlayState: overlayState,
+            clusterStyleRaw: themeSnap.clusterThemeID,
+            animTick: animTick,
             themeVersion: themeVersion
         )
     }
@@ -612,6 +633,10 @@ final class ZeehoUltraRenderer {
         }
         let weatherSnap = AppWeatherService.shared.snapshot
         let ambientTempC: Int? = weatherSnap.updatedAt.isEmpty ? nil : weatherSnap.temperature
+        let tireSnap = AppTireSnapshotStore.shared.snapshot
+        let tireFrontDeci = tireSnap.frontBar.map { Int(($0 * 10.0).rounded()) }
+        let tireRearDeci = tireSnap.rearBar.map { Int(($0 * 10.0).rounded()) }
+        let tireWarning = tireSnap.warning
         let clockMinute = Int(now / 60.0)
 
         let key = PillCacheKey(
@@ -626,6 +651,9 @@ final class ZeehoUltraRenderer {
             controllerTempRounded: motorFresh ? telemetry.controllerTempC.map { Int($0.rounded()) } : nil,
             motorTempRounded: motorFresh ? telemetry.motorTempC.map { Int($0.rounded()) } : nil,
             ambientTempC: ambientTempC,
+            tireFrontDeci: tireFrontDeci,
+            tireRearDeci: tireRearDeci,
+            tireWarning: tireWarning,
             clockMinute: clockMinute,
             rangeRounded: effectiveRange.map { Int($0.km.rounded()) },
             rangeSourceRaw: effectiveRange?.source.rawValue,
@@ -696,8 +724,8 @@ final class ZeehoUltraRenderer {
         let regen = telemetry.isRegen(at: now)
 
         let borderColor: UIColor
-        if telemetry.hasFault {
-            borderColor = Self.ember.withAlphaComponent(0.90)
+        if telemetry.hasFault || AppTireSnapshotStore.shared.snapshot.isAlert {
+            borderColor = Self.ember.withAlphaComponent(0.92)
         } else if motorFresh && telemetry.sideStandDown {
             borderColor = Self.amber.withAlphaComponent(0.85)
         } else if regen {
@@ -733,13 +761,28 @@ final class ZeehoUltraRenderer {
         drawText(dashFresh ? telemetry.headlightText : "--", x: rect.minX + 902, yCenter: rect.minY + 62,
                  font: Self.labelFont(16, weight: .semibold), color: headColor, anchor: .left)
 
-        // 气温（无 OBD 时也显示）
-        drawDivider(x: rect.minX + 630, cy: cy, height: 58)
-        drawText("气温", x: rect.minX + 673, yCenter: rect.minY + 20,
-                 font: Self.labelFont(15, weight: .bold), color: Self.amber, anchor: .center)
-        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 673, yCenter: rect.minY + 56,
-                       valueFont: Self.digitFont(32), unitFont: Self.labelFont(14, weight: .semibold),
-                       valueColor: Self.bone, unitColor: Self.ash, anchor: .center, spacing: 2)
+        // 胎压 + 气温（无 OBD 时也显示）
+        let tireSnapPill = AppTireSnapshotStore.shared.snapshot
+        let tireAlert = tireSnapPill.isAlert
+        let tireLabelColor: UIColor = tireAlert ? Self.ember : (tireSnapPill.hasData ? Self.kelp : Self.ash)
+        let fBarStr = tireSnapPill.frontBar.map { String(format: "%.1f", $0) } ?? "--"
+        let rBarStr = tireSnapPill.rearBar.map { String(format: "%.1f", $0) } ?? "--"
+        drawDivider(x: rect.minX + 602, cy: cy, height: 58)
+        drawText("前", x: rect.minX + 614, yCenter: rect.minY + 26,
+                 font: Self.labelFont(13, weight: .bold), color: tireSnapPill.isFrontAlert ? Self.ember : tireLabelColor, anchor: .left)
+        drawText(fBarStr, x: rect.minX + 672, yCenter: rect.minY + 26,
+                 font: Self.digitFont(20), color: tireSnapPill.isFrontAlert ? Self.ember : Self.bone, anchor: .right)
+        drawText("后", x: rect.minX + 614, yCenter: rect.minY + 58,
+                 font: Self.labelFont(13, weight: .bold), color: tireSnapPill.isRearAlert ? Self.ember : tireLabelColor, anchor: .left)
+        drawText(rBarStr, x: rect.minX + 672, yCenter: rect.minY + 58,
+                 font: Self.digitFont(20), color: tireSnapPill.isRearAlert ? Self.ember : Self.bone, anchor: .right)
+
+        drawDivider(x: rect.minX + 680, cy: cy, height: 58)
+        drawText("气温", x: rect.minX + 716, yCenter: rect.minY + 20,
+                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .center)
+        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 716, yCenter: rect.minY + 56,
+                       valueFont: Self.digitFont(26), unitFont: Self.labelFont(12, weight: .semibold),
+                       valueColor: Self.bone, unitColor: Self.ash, anchor: .center, spacing: 1)
 
         if !anyFresh {
             let statusText: String
@@ -871,16 +914,16 @@ final class ZeehoUltraRenderer {
             if motorTempVal >= 75 { return Self.amber }
             return Self.bone
         }()
-        drawDivider(x: rect.minX + 718, cy: rect.minY + 42, height: 48)
-        drawText("控温", x: rect.minX + 728, yCenter: rect.minY + 25,
-                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .left)
-        drawMetricPair(value: ctrlTempStr, unit: "℃", x: rect.minX + 828, yCenter: rect.minY + 25,
-                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(12, weight: .semibold),
+        drawDivider(x: rect.minX + 754, cy: rect.minY + 42, height: 48)
+        drawText("控温", x: rect.minX + 762, yCenter: rect.minY + 25,
+                 font: Self.labelFont(13, weight: .bold), color: Self.amber, anchor: .left)
+        drawMetricPair(value: ctrlTempStr, unit: "℃", x: rect.minX + 834, yCenter: rect.minY + 25,
+                       valueFont: Self.digitFont(20), unitFont: Self.labelFont(11, weight: .semibold),
                        valueColor: ctrlTempColor, unitColor: ctrlTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
-        drawText("电机", x: rect.minX + 728, yCenter: rect.minY + 59,
-                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .left)
-        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 828, yCenter: rect.minY + 59,
-                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(12, weight: .semibold),
+        drawText("电机", x: rect.minX + 762, yCenter: rect.minY + 59,
+                 font: Self.labelFont(13, weight: .bold), color: Self.amber, anchor: .left)
+        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 834, yCenter: rect.minY + 59,
+                       valueFont: Self.digitFont(20), unitFont: Self.labelFont(11, weight: .semibold),
                        valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
     }
 
@@ -910,6 +953,14 @@ final class ZeehoUltraRenderer {
             auraColor = Self.amber
         } else {
             auraColor = themeSnap.theme.accentUIColor
+        }
+
+        let clusterSpec = DashboardThemeCatalog.spec(for: themeSnap.clusterThemeID)
+        if clusterSpec.archetype != .classic {
+            drawThemedCluster(rect: rect, spec: clusterSpec, telemetry: telemetry, connected: connected,
+                              boundName: boundName, now: now, displaySpeed: displaySpeed,
+                              displayPowerKw: displayPowerKw, overlayState: overlayState)
+            return
         }
 
         // Backdrop (全屏数字仪表固定使用纯深色主题底色，保证读数清晰)
@@ -1197,12 +1248,748 @@ final class ZeehoUltraRenderer {
         let tripStr = dashFresh ? telemetry.tripKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
         drawText("总里程 \(odoStr)", x: dockRect.minX + 24, yCenter: dockCy,
                  font: Self.labelFont(15, weight: .semibold), color: Self.bone, anchor: .left)
+        drawTireAlertStrip(rect: rect, spec: DashboardThemeCatalog.spec(for: "classic"),
+                           x: dockRect.minX + 356, yCenter: dockCy, anchor: .left)
         drawText("小计 \(tripStr)", x: dockRect.minX + 240, yCenter: dockCy,
                  font: Self.labelFont(15, weight: .semibold), color: Self.iceCyan, anchor: .left)
         drawAudioBadgePill(centerX: dockRect.midX + 34, cy: dockCy, overlayState: overlayState)
         let dockHint = overlayState.menuOpen ? "▲▼ 选择 · SET 确认 · BACK 关闭" : "SET 菜单 · BACK 返回"
         drawText(dockHint, x: dockRect.maxX - 24, yCenter: dockCy,
                  font: Self.labelFont(13, weight: .medium), color: Self.ash, anchor: .right)
+        drawFusionQuickOverlay(rect: rect, overlayState: overlayState)
+    }
+
+
+    // MARK: - Dynamic Theme Helper: 4 Status Chips
+
+    private func clusterStatusChips(telemetry: ZeehoVehicleTelemetry, motorFresh: Bool, regen: Bool) -> [(String, UIColor, Bool)] {
+        let holdOn = motorFresh && telemetry.autoHoldState == 1
+        let brakeOn = motorFresh && telemetry.brakeCutoffActive
+        let regenLvl = motorFresh ? telemetry.regenState : 0
+        let regenChipText: String = {
+            if regenLvl == 2 { return "回收·强" }
+            if regenLvl == 1 { return "回收·弱" }
+            return regen ? "回收中" : "回收·关"
+        }()
+        let regenOn = regenLvl > 0 || regen
+        let radarChipText: String = {
+            guard telemetry.rearRadarPresent else { return "雷达 --" }
+            if telemetry.rearRadarStatus == 2 { return "雷达故障" }
+            if telemetry.rearRadarBsd == 2 || telemetry.rearRadarRcw == 2 { return "雷达预警" }
+            if telemetry.rearRadarMode == 1 { return "雷达在线" }
+            if telemetry.rearRadarStatus == 1 { return "雷达待机" }
+            return "雷达关"
+        }()
+        let radarChipColor: UIColor = {
+            guard telemetry.rearRadarPresent else { return Self.ash }
+            if telemetry.rearRadarStatus == 2 || telemetry.rearRadarBsd == 2 || telemetry.rearRadarRcw == 2 { return Self.ember }
+            if telemetry.rearRadarMode == 1 { return Self.iceCyan }
+            if telemetry.rearRadarStatus == 1 { return Self.amber }
+            return Self.ash
+        }()
+        return [
+            (holdOn ? "自动驻车" : "驻车关", Self.amber, holdOn),
+            (brakeOn ? "刹车断电" : "刹车正常", brakeOn ? Self.ember : Self.ash, brakeOn),
+            (regenChipText, Self.kelp, regenOn),
+            (radarChipText, radarChipColor, telemetry.rearRadarPresent && telemetry.rearRadarMode != 0)
+        ]
+    }
+
+    private func drawChipRow(centerX: CGFloat, centerY: CGFloat, chips: [(String, UIColor, Bool)],
+                             chipW: CGFloat = 92, chipH: CGFloat = 26, chipGap: CGFloat = 10) {
+        let totalW = chipW * CGFloat(chips.count) + chipGap * CGFloat(chips.count - 1)
+        var x = centerX - totalW * 0.5
+        for (text, color, active) in chips {
+            let r = CGRect(x: x, y: centerY - chipH * 0.5, width: chipW, height: chipH)
+            drawClusterStatusChip(r, text: text, color: color, active: active)
+            x += chipW + chipGap
+        }
+    }
+
+    private func cellTempSummary(telemetry: ZeehoVehicleTelemetry, batteryFresh: Bool) -> (text: String, color: UIColor) {
+        let batStr = batteryFresh ? telemetry.batteryTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        guard batteryFresh else { return ("电温 --", Self.ash) }
+        if let tMax = telemetry.cellTempMaxC, let tMin = telemetry.cellTempMinC {
+            let col: UIColor = tMax >= 55 ? Self.ember : (tMax >= 45 ? Self.amber : Self.ash)
+            return (String(format: "芯温 %.0f~%.0f℃", tMin, tMax), col)
+        }
+        if let tMax = telemetry.cellTempMaxC {
+            let col: UIColor = tMax >= 55 ? Self.ember : (tMax >= 45 ? Self.amber : Self.ash)
+            return (String(format: "芯高 %.0f℃", tMax), col)
+        }
+        return ("电温 \(batStr)", Self.ash)
+    }
+
+    // MARK: - Theme 2: 钛曜巨盘 (Apex)
+
+    private func drawApexCluster(rect: CGRect, telemetry: ZeehoVehicleTelemetry, connected: Bool,
+                                 boundName: String?, now: TimeInterval,
+                                 displaySpeed: Double, displayPowerKw: Double,
+                                 themeSnap: DashboardThemeRenderSnapshot,
+                                 overlayState: FusionOverlayState) {
+        let W = rect.width, H = rect.height
+        let motorFresh = telemetry.isMotorFresh(at: now)
+        let batteryFresh = telemetry.isBatteryFresh(at: now)
+        let dashFresh = telemetry.isDashFresh(at: now)
+        let regen = telemetry.isRegen(at: now)
+        let speedReady = motorFresh || dashFresh
+        let powerReady = motorFresh || batteryFresh
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientStr = weatherSnap.updatedAt.isEmpty ? "--" : "\(weatherSnap.temperature)"
+
+        UIColor(red: 0.04, green: 0.05, blue: 0.07, alpha: 1.0).setFill()
+        UIRectFill(rect)
+
+        let cx: CGFloat = 310
+        let cy: CGFloat = H * 0.50
+        let radius: CGFloat = 216
+        let startA: CGFloat = 135.0 * .pi / 180.0
+        let endA: CGFloat = 405.0 * .pi / 180.0
+        let speedFrac = speedReady ? CGFloat(min(1.0, max(0.0, displaySpeed / 140.0))) : 0
+        let accent = displaySpeed >= 100 ? Self.ember : (regen ? Self.kelp : Self.bone)
+
+        let track = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: radius, startAngle: startA, endAngle: endA, clockwise: true)
+        UIColor(white: 1, alpha: 0.10).setStroke()
+        track.lineWidth = 10
+        track.lineCapStyle = .round
+        track.stroke()
+
+        if speedFrac > 0.005 {
+            let active = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: radius,
+                                      startAngle: startA, endAngle: startA + (endA - startA) * speedFrac, clockwise: true)
+            accent.setStroke()
+            active.lineWidth = 10
+            active.lineCapStyle = .round
+            active.stroke()
+        }
+
+        for i in 0...28 {
+            let f = CGFloat(i) / 28.0
+            let a = startA + (endA - startA) * f
+            let major = i % 4 == 0
+            let rIn = radius - (major ? 26 : 18)
+            let rOut = radius - 10
+            let lp = UIBezierPath()
+            lp.move(to: CGPoint(x: cx + cos(a) * rIn, y: cy + sin(a) * rIn))
+            lp.addLine(to: CGPoint(x: cx + cos(a) * rOut, y: cy + sin(a) * rOut))
+            ((f >= 0.78) ? Self.ember : UIColor(white: 1, alpha: major ? 0.8 : 0.35)).setStroke()
+            lp.lineWidth = major ? 2.5 : 1.2
+            lp.stroke()
+        }
+
+        let spdStr = speedReady ? String(format: "%.0f", max(0, displaySpeed)) : "--"
+        drawText(spdStr, x: cx, yCenter: cy - 16, font: Self.digitFont(128), color: Self.bone, anchor: .center)
+        drawText("KM/H", x: cx, yCenter: cy + 62, font: Self.labelFont(16, weight: .bold), color: Self.ash, anchor: .center)
+        let gearStr = motorFresh ? (telemetry.driveGear ?? "-") : "-"
+        let modeStr = motorFresh ? telemetry.driveMode.description : "待机"
+        drawText("\(gearStr) · \(modeStr)", x: cx, yCenter: cy + 102,
+                 font: Self.labelFont(16, weight: .bold), color: regen ? Self.kelp : themeSnap.theme.accentUIColor, anchor: .center)
+
+        let rx: CGFloat = 580
+        let rw: CGFloat = W - rx - 32
+        drawText(Self.formattedClock(), x: rx, yCenter: 42, font: Self.digitFont(28), color: Self.bone, anchor: .left)
+        drawText("气温 \(ambientStr)℃", x: rx + rw, yCenter: 42, font: Self.labelFont(15, weight: .semibold), color: Self.amber, anchor: .right)
+
+        UIColor(white: 1, alpha: 0.14).setFill()
+        UIRectFill(CGRect(x: rx, y: 70, width: rw, height: 1))
+
+        let powVal = powerReady ? String(format: "%.2f", displayPowerKw) : "--"
+        drawText(regen ? "动能回收" : "输出功率", x: rx, yCenter: 102, font: Self.labelFont(13, weight: .semibold), color: Self.ash, anchor: .left)
+        drawMetricPair(value: powVal, unit: "kW", x: rx + rw, yCenter: 102,
+                       valueFont: Self.digitFont(30), unitFont: Self.labelFont(13, weight: .semibold),
+                       valueColor: regen ? Self.kelp : Self.bone, unitColor: Self.ash, anchor: .right)
+        let powFrac = powerReady ? CGFloat(min(1.0, abs(displayPowerKw) / 12.0)) : 0
+        drawSegmentedBar(rect: CGRect(x: rx, y: 126, width: rw, height: 12), fraction: powFrac, segments: 18,
+                         fillColor: regen ? Self.kelp : (displayPowerKw >= 6 ? Self.ember : themeSnap.theme.accentUIColor))
+
+        let socVal = batteryFresh ? telemetry.soc : nil
+        let socStr = socVal.map { String(format: "%.0f%%", $0) } ?? "--%"
+        let rangeStr = telemetry.effectiveRange(at: now).map { String(format: "%.1f km", $0.km) } ?? "-- km"
+        drawText("电量 SOC", x: rx, yCenter: 176, font: Self.labelFont(13, weight: .semibold), color: Self.ash, anchor: .left)
+        drawText("\(socStr)  ·  续航 \(rangeStr)", x: rx + rw, yCenter: 176,
+                 font: Self.digitFont(22), color: (socVal ?? 100) <= 20 ? Self.ember : Self.kelp, anchor: .right)
+        drawSegmentedBar(rect: CGRect(x: rx, y: 198, width: rw, height: 10), fraction: CGFloat((socVal ?? 0) / 100.0), segments: 16,
+                         fillColor: (socVal ?? 100) <= 20 ? Self.ember : Self.kelp)
+
+        let cellInfo = cellTempSummary(telemetry: telemetry, batteryFresh: batteryFresh)
+        let deltaStr = (dashFresh ? telemetry.cellDeltaMv : nil).map { "\($0)mV" } ?? "-- mV"
+        let deltaCol: UIColor = (telemetry.cellDeltaMv ?? 0) >= 100 ? Self.ember : ((telemetry.cellDeltaMv ?? 0) >= 50 ? Self.amber : Self.kelp)
+        let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let vStr = (batteryFresh || motorFresh) ? telemetry.voltageV.map { String(format: "%.1fV", $0) } ?? "--" : "--"
+        let iStr = (batteryFresh || motorFresh) ? telemetry.currentA.map { String(format: "%.1fA", $0) } ?? "--" : "--"
+        let rpmStr = motorFresh ? telemetry.rpm.map { "\($0)" } ?? "--" : "--"
+        let tqStr = motorFresh ? telemetry.torqueNm.map { String(format: "%.1fNm", $0) } ?? "--" : "--"
+
+        let gridItems: [(String, String, UIColor)] = [
+            ("电压 / 电流", "\(vStr)  \(iStr)", Self.iceCyan),
+            ("电芯压差 ΔV", deltaStr, deltaCol),
+            ("温度分布", cellInfo.text, cellInfo.color),
+            ("控温 / 机温", "\(ctrlStr) / \(motStr)", Self.bone),
+            ("转速 RPM", rpmStr, Self.bone),
+            ("估算扭矩", tqStr, Self.iceCyan)
+        ]
+        for (idx, item) in gridItems.enumerated() {
+            let col = idx % 2
+            let row = idx / 2
+            let ix = rx + CGFloat(col) * (rw * 0.5 + 8)
+            let iy = 240 + CGFloat(row) * 70
+            let tile = CGRect(x: ix, y: iy, width: rw * 0.5 - 8, height: 56)
+            drawGlassCard(tile, cornerRadius: 12, fill: UIColor(white: 1, alpha: 0.05), border: UIColor(white: 1, alpha: 0.12))
+            drawText(item.0, x: tile.minX + 12, yCenter: tile.minY + 18, font: Self.labelFont(11, weight: .semibold), color: Self.ash, anchor: .left)
+            drawText(item.1, x: tile.minX + 12, yCenter: tile.minY + 39, font: Self.digitFont(16), color: item.2, anchor: .left)
+        }
+
+        let chips = clusterStatusChips(telemetry: telemetry, motorFresh: motorFresh, regen: regen)
+        drawChipRow(centerX: rx + rw * 0.5, centerY: 486, chips: chips, chipW: 94, chipH: 26, chipGap: 8)
+
+        UIColor(white: 1, alpha: 0.12).setFill()
+        UIRectFill(CGRect(x: 28, y: H - 56, width: W - 56, height: 1))
+        let odoStr = dashFresh ? telemetry.totalDistanceKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        let tripStr = dashFresh ? telemetry.tripKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        drawText("总里程 \(odoStr)   ·   小计 \(tripStr)", x: 32, yCenter: H - 28,
+                 font: Self.labelFont(14, weight: .medium), color: Self.ash, anchor: .left)
+        drawAudioBadgePill(centerX: W * 0.5 + 80, cy: H - 28, overlayState: overlayState)
+        drawText(boundName ?? "ZEENO", x: W - 32, yCenter: H - 28,
+                 font: Self.labelFont(13, weight: .semibold), color: connected ? Self.kelp : Self.ash, anchor: .right)
+        drawFusionQuickOverlay(rect: rect, overlayState: overlayState)
+    }
+
+    // MARK: - 31 套 NinebotDash 风格动态主题分发 + 胎压告警角标
+
+    private func drawTireAlertStrip(rect: CGRect, spec: DashboardClusterSpec, x: CGFloat, yCenter: CGFloat, anchor: Anchor = .left) {
+        let tire = AppTireSnapshotStore.shared.snapshot
+        let text: String
+        let col: UIColor
+        if let alert = tire.alertSummary {
+            text = "⚠ \(alert)  \(tire.compactText)"
+            col = Self.ember
+        } else if tire.hasData {
+            text = "胎压 \(tire.compactText) bar"
+            col = spec.isDark ? Self.kelp : UIColor(red: 0.08, green: 0.52, blue: 0.28, alpha: 1.0)
+        } else {
+            text = "胎压 -- / --"
+            col = spec.textSecondary
+        }
+        drawText(text, x: x, yCenter: yCenter, font: Self.labelFont(12, weight: .bold), color: col, anchor: anchor)
+    }
+
+    private func drawThemedCluster(rect: CGRect, spec: DashboardClusterSpec,
+                                   telemetry: ZeehoVehicleTelemetry, connected: Bool,
+                                   boundName: String?, now: TimeInterval,
+                                   displaySpeed: Double, displayPowerKw: Double,
+                                   overlayState: FusionOverlayState) {
+        let W = rect.width, H = rect.height
+        let motorFresh = telemetry.isMotorFresh(at: now)
+        let batteryFresh = telemetry.isBatteryFresh(at: now)
+        let dashFresh = telemetry.isDashFresh(at: now)
+        let regen = telemetry.isRegen(at: now)
+        let speedReady = motorFresh || dashFresh
+        let powerReady = motorFresh || batteryFresh
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientStr = weatherSnap.updatedAt.isEmpty ? "--" : "\(weatherSnap.temperature)"
+        let accent = regen ? Self.kelp : (displaySpeed >= 100 ? Self.ember : spec.accentPrimary)
+        let sec = spec.accentSecondary
+        let txt = spec.textPrimary
+        let sub = spec.textSecondary
+        let isDark = spec.isDark
+
+        spec.bgColor.setFill()
+        UIRectFill(rect)
+
+        switch spec.archetype {
+        case .artworkHud:
+            if let img = spec.heroImage {
+                let iw = img.size.width, ih = img.size.height
+                if iw > 0 && ih > 0 {
+                    let scale = min((W * 0.56) / iw, (H * 0.88) / ih)
+                    let dw = iw * scale, dh = ih * scale
+                    let drawRect = CGRect(x: W * 0.5 - dw * 0.5, y: H * 0.5 - dh * 0.5 - 8, width: dw, height: dh)
+                    img.draw(in: drawRect, blendMode: .normal, alpha: 0.90)
+                }
+            }
+            UIColor(white: 0, alpha: 0.24).setFill()
+            UIRectFill(rect)
+
+        case .evaSlash:
+            let stripeH: CGFloat = 14
+            for sx in stride(from: -20 as CGFloat, to: W + 20, by: 26) {
+                let p = UIBezierPath()
+                p.move(to: CGPoint(x: sx, y: 0))
+                p.addLine(to: CGPoint(x: sx + 12, y: 0))
+                p.addLine(to: CGPoint(x: sx + 2, y: stripeH))
+                p.addLine(to: CGPoint(x: sx - 10, y: stripeH))
+                p.close()
+                (sx < W * 0.3 ? spec.accentWarn : accent).setFill()
+                p.fill()
+
+                let pb = UIBezierPath()
+                pb.move(to: CGPoint(x: sx, y: H - stripeH))
+                pb.addLine(to: CGPoint(x: sx + 12, y: H - stripeH))
+                pb.addLine(to: CGPoint(x: sx + 2, y: H))
+                pb.addLine(to: CGPoint(x: sx - 10, y: H))
+                pb.close()
+                accent.withAlphaComponent(0.75).setFill()
+                pb.fill()
+            }
+            let beam = UIBezierPath()
+            beam.move(to: CGPoint(x: W * 0.56, y: stripeH))
+            beam.addLine(to: CGPoint(x: W * 0.64, y: stripeH))
+            beam.addLine(to: CGPoint(x: W * 0.34, y: H - stripeH))
+            beam.addLine(to: CGPoint(x: W * 0.28, y: H - stripeH))
+            beam.close()
+            accent.withAlphaComponent(0.18).setFill()
+            beam.fill()
+
+        case .warpTunnel:
+            let center = CGPoint(x: W * 0.5, y: H * 0.48)
+            let phase = CGFloat(now.truncatingRemainder(dividingBy: 1.0))
+            let streakScale = CGFloat(min(1.0, max(0.20, displaySpeed / 90.0)))
+            if let ctx = UIGraphicsGetCurrentContext() {
+                for i in 0..<40 {
+                    let ang = CGFloat(i) / 40.0 * 2.0 * .pi
+                    let off = ((CGFloat(i) * 0.37) + phase * (0.4 + streakScale * 1.4)).truncatingRemainder(dividingBy: 1.0)
+                    let r1 = 120 + off * 340
+                    let r2 = r1 + 18 + streakScale * 54
+                    ctx.setStrokeColor(accent.withAlphaComponent(0.12 + Double(off) * 0.28).cgColor)
+                    ctx.setLineWidth(1.2 + streakScale)
+                    ctx.move(to: CGPoint(x: center.x + cos(ang) * r1, y: center.y + sin(ang) * r1))
+                    ctx.addLine(to: CGPoint(x: center.x + cos(ang) * r2, y: center.y + sin(ang) * r2))
+                    ctx.strokePath()
+                }
+            }
+
+        case .auroraWave:
+            if let ctx = UIGraphicsGetCurrentContext() {
+                for layer in 0..<3 {
+                    let wp = UIBezierPath()
+                    let baseY = H * (0.36 + CGFloat(layer) * 0.14)
+                    wp.move(to: CGPoint(x: 0, y: baseY))
+                    for x in stride(from: 0 as CGFloat, through: W, by: 24) {
+                        let y = baseY + sin(x * 0.008 + CGFloat(layer) * 1.4 + CGFloat(now) * 0.6) * 28
+                        wp.addLine(to: CGPoint(x: x, y: y))
+                    }
+                    ctx.addPath(wp.cgPath)
+                    (layer == 0 ? accent : sec).withAlphaComponent(0.16).setStroke()
+                    ctx.setLineWidth(14)
+                    ctx.strokePath()
+                }
+            }
+
+        case .dotMatrix:
+            let step: CGFloat = 34
+            accent.withAlphaComponent(0.08).setFill()
+            for gx in stride(from: 20 as CGFloat, to: W, by: step) {
+                for gy in stride(from: 20 as CGFloat, to: H, by: step) {
+                    UIBezierPath(ovalIn: CGRect(x: gx, y: gy, width: 3, height: 3)).fill()
+                }
+            }
+
+        case .wantedStars:
+            for i in 0..<6 {
+                let sx = W - 210 + CGFloat(i) * 30
+                let lit = Double(i) < max(1, min(6, displaySpeed / 20.0))
+                drawText("★", x: sx, yCenter: 34, font: Self.labelFont(20, weight: .bold),
+                         color: lit ? accent : UIColor(white: 1, alpha: 0.18), anchor: .center)
+            }
+
+        default:
+            break
+        }
+
+        let topY: CGFloat = spec.archetype == .evaSlash ? 36 : 30
+        drawText(spec.name, x: 28, yCenter: topY, font: Self.labelFont(14, weight: .bold), color: accent, anchor: .left)
+        drawText(Self.formattedClock(), x: W * 0.5 - 58, yCenter: topY, font: Self.digitFont(22), color: txt, anchor: .center)
+        drawText("气温 \(ambientStr)℃", x: W * 0.5 + 58, yCenter: topY, font: Self.labelFont(14, weight: .semibold), color: spec.accentWarn, anchor: .center)
+        let modeStr = motorFresh ? "\(telemetry.driveMode.description) · \(telemetry.driveGear ?? "-")" : "STANDBY"
+        drawText(modeStr, x: W - 28, yCenter: topY, font: Self.labelFont(13, weight: .bold), color: sec, anchor: .right)
+
+        let cx = spec.archetype == .apexDial ? 300 : W * 0.5
+        let cy = H * 0.46
+        let spdStr = speedReady ? String(format: "%.0f", max(0, displaySpeed)) : "--"
+        let speedFrac = speedReady ? CGFloat(min(1.0, max(0.0, displaySpeed / 140.0))) : 0
+
+        if spec.archetype == .trackBars || spec.archetype == .bladeSlash || spec.archetype == .kinetikRace {
+            let count = 24
+            let bw = (W - 48 - CGFloat(count - 1) * 5) / CGFloat(count)
+            let lit = Int((speedFrac * CGFloat(count)).rounded())
+            for i in 0..<count {
+                let bx = 24 + CGFloat(i) * (bw + 5)
+                let col: UIColor = i < 12 ? sec : (i < 18 ? spec.accentWarn : Self.ember)
+                (i < lit ? col : (isDark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 0, alpha: 0.10))).setFill()
+                UIBezierPath(roundedRect: CGRect(x: bx, y: 54, width: bw, height: 14), cornerRadius: 3).fill()
+            }
+        } else if spec.archetype == .cockpitDual {
+            let lr: CGFloat = 150
+            let lc = CGPoint(x: 240, y: cy)
+            let rc = CGPoint(x: W - 240, y: cy)
+            let sa: CGFloat = 135 * .pi / 180, ea: CGFloat = 405 * .pi / 180
+            for (pt, frac, col) in [(lc, speedFrac, accent), (rc, powerReady ? CGFloat(min(1.0, abs(displayPowerKw) / 12.0)) : 0, spec.accentWarn)] {
+                let tr = UIBezierPath(arcCenter: pt, radius: lr, startAngle: sa, endAngle: ea, clockwise: true)
+                (isDark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.12)).setStroke()
+                tr.lineWidth = 10; tr.lineCapStyle = .round; tr.stroke()
+                if frac > 0.01 {
+                    let ac = UIBezierPath(arcCenter: pt, radius: lr, startAngle: sa, endAngle: sa + (ea - sa) * frac, clockwise: true)
+                    col.setStroke(); ac.lineWidth = 10; ac.lineCapStyle = .round; ac.stroke()
+                }
+            }
+        } else {
+            let r: CGFloat = spec.archetype == .apexDial ? 202 : 162
+            let sa: CGFloat = 135 * .pi / 180, ea: CGFloat = 405 * .pi / 180
+            let tr = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: r, startAngle: sa, endAngle: ea, clockwise: true)
+            (isDark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.12)).setStroke()
+            tr.lineWidth = 12; tr.lineCapStyle = .round; tr.stroke()
+            if speedFrac > 0.005 {
+                let ac = UIBezierPath(arcCenter: CGPoint(x: cx, y: cy), radius: r,
+                                      startAngle: sa, endAngle: sa + (ea - sa) * speedFrac, clockwise: true)
+                accent.setStroke(); ac.lineWidth = 12; ac.lineCapStyle = .round; ac.stroke()
+            }
+        }
+
+        drawText(spdStr, x: cx, yCenter: cy - 12, font: Self.digitFont(128), color: txt, anchor: .center)
+        drawText("KM/H", x: cx, yCenter: cy + 62, font: Self.labelFont(15, weight: .bold), color: accent, anchor: .center)
+        let powVal = powerReady ? String(format: "%.2f kW", displayPowerKw) : "-- kW"
+        drawText(powVal, x: cx, yCenter: cy + 94, font: Self.digitFont(22), color: regen ? Self.kelp : spec.accentWarn, anchor: .center)
+
+        let cellInfo = cellTempSummary(telemetry: telemetry, batteryFresh: batteryFresh)
+        let socVal = batteryFresh ? telemetry.soc : nil
+        let socStr = socVal.map { String(format: "%.0f%%", $0) } ?? "--"
+        let rangeStr = telemetry.effectiveRange(at: now).map { String(format: "%.1f km", $0.km) } ?? "--"
+        let vStr = (batteryFresh || motorFresh) ? telemetry.voltageV.map { String(format: "%.1fV", $0) } ?? "--" : "--"
+        let iStr = (batteryFresh || motorFresh) ? telemetry.currentA.map { String(format: "%.1fA", $0) } ?? "--" : "--"
+        let deltaStr = (dashFresh ? telemetry.cellDeltaMv : nil).map { "\($0)mV" } ?? "--"
+        let deltaCol: UIColor = (telemetry.cellDeltaMv ?? 0) >= 100 ? Self.ember : ((telemetry.cellDeltaMv ?? 0) >= 50 ? spec.accentWarn : Self.kelp)
+        let rpmStr = motorFresh ? telemetry.rpm.map { "\($0)" } ?? "--" : "--"
+        let tqStr = motorFresh ? telemetry.torqueNm.map { String(format: "%.1fNm", $0) } ?? "--" : "--"
+        let thrVal = motorFresh ? telemetry.throttlePercent : nil
+        let thrStr = thrVal.map { "\($0)%" } ?? "--"
+        let soeStr = batteryFresh ? telemetry.soeWh.map { String(format: "%.0fWh", $0) } ?? "--" : "--"
+        let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let sohBadge: String? = {
+            if let s = telemetry.batterySpecText, !s.isEmpty { return s }
+            if batteryFresh, let soh = telemetry.sohPercent, soh > 0 { return "SOH \(soh)%" }
+            return nil
+        }()
+
+        let divCol = isDark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.12)
+        let cardBorder = accent.withAlphaComponent(0.32)
+        if spec.archetype != .apexDial {
+            // 左舱：电池与电芯全量信息（对称两列，无杂乱堆砌）
+            let lCard = CGRect(x: 24, y: 98, width: 232, height: 318)
+            drawGlassCard(lCard, cornerRadius: 14, fill: spec.surfaceColor, border: cardBorder)
+            drawText("SOC", x: lCard.minX + 16, yCenter: lCard.minY + 22, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+            if let badge = sohBadge {
+                drawText(badge, x: lCard.maxX - 16, yCenter: lCard.minY + 22, font: Self.labelFont(11, weight: .bold), color: sec, anchor: .right)
+            }
+            drawText(socStr, x: lCard.minX + 16, yCenter: lCard.minY + 54, font: Self.digitFont(34), color: accent, anchor: .left)
+            drawText(rangeStr, x: lCard.maxX - 16, yCenter: lCard.minY + 58, font: Self.labelFont(14, weight: .semibold), color: txt, anchor: .right)
+            drawSegmentedBar(rect: CGRect(x: lCard.minX + 16, y: lCard.minY + 84, width: lCard.width - 32, height: 8),
+                             fraction: CGFloat((socVal ?? 0) / 100.0), segments: 12,
+                             fillColor: (socVal ?? 100) <= 20 ? Self.ember : accent)
+
+            divCol.setFill()
+            UIRectFill(CGRect(x: lCard.minX + 16, y: lCard.minY + 110, width: lCard.width - 32, height: 1))
+
+            drawText("电压", x: lCard.minX + 16, yCenter: lCard.minY + 132, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+            drawText("电流", x: lCard.maxX - 16, yCenter: lCard.minY + 132, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .right)
+            drawText(vStr, x: lCard.minX + 16, yCenter: lCard.minY + 158, font: Self.digitFont(21), color: txt, anchor: .left)
+            drawText(iStr, x: lCard.maxX - 16, yCenter: lCard.minY + 158, font: Self.digitFont(21), color: sec, anchor: .right)
+
+            drawText("压差 ΔV", x: lCard.minX + 16, yCenter: lCard.minY + 196, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+            drawText("电芯 / 电温", x: lCard.maxX - 16, yCenter: lCard.minY + 196, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .right)
+            drawText(deltaStr, x: lCard.minX + 16, yCenter: lCard.minY + 222, font: Self.digitFont(18), color: deltaCol, anchor: .left)
+            drawText(cellInfo.text, x: lCard.maxX - 16, yCenter: lCard.minY + 222, font: Self.labelFont(13, weight: .semibold), color: cellInfo.color, anchor: .right)
+
+            divCol.setFill()
+            UIRectFill(CGRect(x: lCard.minX + 16, y: lCard.minY + 252, width: lCard.width - 32, height: 1))
+            drawTireAlertStrip(rect: rect, spec: spec, x: lCard.minX + 16, yCenter: lCard.minY + 284, anchor: .left)
+
+            // 右舱：驱动与能耗全量信息（对称两列）
+            let rCard = CGRect(x: W - 256, y: 98, width: 232, height: 318)
+            drawGlassCard(rCard, cornerRadius: 14, fill: spec.surfaceColor, border: cardBorder)
+            drawText("电机转速", x: rCard.minX + 16, yCenter: rCard.minY + 22, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+            drawText("转把 \(thrStr)", x: rCard.maxX - 16, yCenter: rCard.minY + 22, font: Self.labelFont(11, weight: .bold), color: spec.accentWarn, anchor: .right)
+            drawText("\(rpmStr) RPM", x: rCard.minX + 16, yCenter: rCard.minY + 54, font: Self.digitFont(28), color: txt, anchor: .left)
+            drawSegmentedBar(rect: CGRect(x: rCard.minX + 16, y: rCard.minY + 84, width: rCard.width - 32, height: 8),
+                             fraction: CGFloat(min(1.0, max(0.0, Double(thrVal ?? 0) / 100.0))), segments: 12,
+                             fillColor: spec.accentWarn)
+
+            divCol.setFill()
+            UIRectFill(CGRect(x: rCard.minX + 16, y: rCard.minY + 110, width: rCard.width - 32, height: 1))
+
+            drawText("估算扭矩", x: rCard.minX + 16, yCenter: rCard.minY + 132, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+            drawText("剩余能量", x: rCard.maxX - 16, yCenter: rCard.minY + 132, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .right)
+            drawText(tqStr, x: rCard.minX + 16, yCenter: rCard.minY + 158, font: Self.digitFont(20), color: sec, anchor: .left)
+            drawText(soeStr, x: rCard.maxX - 16, yCenter: rCard.minY + 158, font: Self.digitFont(20), color: txt, anchor: .right)
+
+            drawText("控制器温度", x: rCard.minX + 16, yCenter: rCard.minY + 196, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+            drawText("电机温度", x: rCard.maxX - 16, yCenter: rCard.minY + 196, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .right)
+            drawText(ctrlStr, x: rCard.minX + 16, yCenter: rCard.minY + 222, font: Self.digitFont(19), color: (telemetry.controllerTempC ?? 0) >= 75 ? Self.amber : txt, anchor: .left)
+            drawText(motStr, x: rCard.maxX - 16, yCenter: rCard.minY + 222, font: Self.digitFont(19), color: (telemetry.motorTempC ?? 0) >= 85 ? Self.amber : txt, anchor: .right)
+
+            divCol.setFill()
+            UIRectFill(CGRect(x: rCard.minX + 16, y: rCard.minY + 252, width: rCard.width - 32, height: 1))
+            drawText(connected ? (boundName ?? "OBD 已连接") : "OBD 未连接",
+                     x: rCard.maxX - 16, yCenter: rCard.minY + 284,
+                     font: Self.labelFont(12, weight: .bold), color: connected ? Self.kelp : sub, anchor: .right)
+        } else {
+            let rx: CGFloat = 532, rw: CGFloat = W - rx - 28
+            let socDetail = sohBadge.map { "\(socStr) · \($0)" } ?? socStr
+            let tiles: [(String, String, UIColor)] = [
+                ("电量 / 规格", socDetail, accent),
+                ("续航里程", rangeStr, txt),
+                ("电压 / 电流", "\(vStr) · \(iStr)", sec),
+                ("电芯压差 ΔV", deltaStr, deltaCol),
+                ("温度分布", cellInfo.text, cellInfo.color),
+                ("控温 / 机温", "\(ctrlStr) / \(motStr)", txt),
+                ("转速 / 扭矩", "\(rpmStr) · \(tqStr)", spec.accentWarn),
+                ("转把 / 剩余", "\(thrStr) · \(soeStr)", txt)
+            ]
+            for (idx, item) in tiles.enumerated() {
+                let col = idx % 2, row = idx / 2
+                let ix = rx + CGFloat(col) * (rw * 0.5 + 8)
+                let iy = 94 + CGFloat(row) * 76
+                let tRect = CGRect(x: ix, y: iy, width: rw * 0.5 - 8, height: 64)
+                drawGlassCard(tRect, cornerRadius: 12, fill: spec.surfaceColor, border: cardBorder)
+                drawText(item.0, x: tRect.minX + 12, yCenter: tRect.minY + 20, font: Self.labelFont(11, weight: .semibold), color: sub, anchor: .left)
+                drawText(item.1, x: tRect.minX + 12, yCenter: tRect.minY + 44, font: Self.digitFont(16), color: item.2, anchor: .left)
+            }
+            drawTireAlertStrip(rect: rect, spec: spec, x: rx + rw * 0.5, yCenter: 422, anchor: .center)
+        }
+
+        let chips = clusterStatusChips(telemetry: telemetry, motorFresh: motorFresh, regen: regen)
+        drawChipRow(centerX: spec.archetype == .apexDial ? 764 : W * 0.5, centerY: 468, chips: chips, chipW: 96, chipH: 26, chipGap: 10)
+
+        let botY: CGFloat = spec.archetype == .evaSlash ? H - 36 : H - 28
+        let odoStr = dashFresh ? telemetry.totalDistanceKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        let tripStr = dashFresh ? telemetry.tripKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        drawText("ODO \(odoStr)  ·  TRIP \(tripStr)", x: 28, yCenter: botY, font: Self.labelFont(13, weight: .semibold), color: sub, anchor: .left)
+        drawAudioBadgePill(centerX: W * 0.5 + 80, cy: botY, overlayState: overlayState)
+        drawTireAlertStrip(rect: rect, spec: spec, x: W - 28, yCenter: botY, anchor: .right)
+        drawFusionQuickOverlay(rect: rect, overlayState: overlayState)
+    }
+
+    // MARK: - Theme 3: 赛道遥测 (Track)
+
+    private func drawTrackCluster(rect: CGRect, telemetry: ZeehoVehicleTelemetry, connected: Bool,
+                                  boundName: String?, now: TimeInterval,
+                                  displaySpeed: Double, displayPowerKw: Double,
+                                  themeSnap: DashboardThemeRenderSnapshot,
+                                  overlayState: FusionOverlayState) {
+        let W = rect.width, H = rect.height
+        let motorFresh = telemetry.isMotorFresh(at: now)
+        let batteryFresh = telemetry.isBatteryFresh(at: now)
+        let dashFresh = telemetry.isDashFresh(at: now)
+        let regen = telemetry.isRegen(at: now)
+        let speedReady = motorFresh || dashFresh
+        let powerReady = motorFresh || batteryFresh
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientStr = weatherSnap.updatedAt.isEmpty ? "--" : "\(weatherSnap.temperature)"
+
+        UIColor(red: 0.03, green: 0.04, blue: 0.05, alpha: 1.0).setFill()
+        UIRectFill(rect)
+
+        let barCount = 24
+        let barPad: CGFloat = 24
+        let barGap: CGFloat = 5
+        let bw = (W - barPad * 2 - barGap * CGFloat(barCount - 1)) / CGFloat(barCount)
+        let loadFrac = speedReady ? CGFloat(min(1.0, max(displaySpeed / 120.0, abs(displayPowerKw) / 12.0))) : 0
+        let litBars = Int((loadFrac * CGFloat(barCount)).rounded())
+        for i in 0..<barCount {
+            let bx = barPad + CGFloat(i) * (bw + barGap)
+            let bRect = CGRect(x: bx, y: 18, width: bw, height: 22)
+            let col: UIColor = i < 12 ? Self.kelp : (i < 18 ? Self.amber : Self.ember)
+            (i < litBars ? col : UIColor(white: 1, alpha: 0.08)).setFill()
+            UIBezierPath(roundedRect: bRect, cornerRadius: 4).fill()
+        }
+
+        drawText(Self.formattedClock(), x: 28, yCenter: 66, font: Self.digitFont(22), color: Self.bone, anchor: .left)
+        drawText("气温 \(ambientStr)℃", x: 120, yCenter: 66, font: Self.labelFont(14, weight: .semibold), color: Self.amber, anchor: .left)
+        let modeStr = motorFresh ? telemetry.driveMode.description : "TRACK"
+        drawText("\(modeStr) MODE", x: W * 0.5, yCenter: 66, font: Self.labelFont(15, weight: .bold), color: themeSnap.theme.accentUIColor, anchor: .center)
+        drawText(connected ? (boundName ?? "OBD 在线") : "OBD 离线", x: W - 28, yCenter: 66,
+                 font: Self.labelFont(13, weight: .semibold), color: connected ? Self.kelp : Self.ash, anchor: .right)
+
+        let spdStr = speedReady ? String(format: "%.0f", max(0, displaySpeed)) : "--"
+        drawText(spdStr, x: W * 0.5, yCenter: 225, font: Self.digitFont(152), color: Self.bone, anchor: .center)
+        drawText("KM/H", x: W * 0.5, yCenter: 312, font: Self.labelFont(16, weight: .bold), color: Self.ash, anchor: .center)
+
+        let pBarRect = CGRect(x: 160, y: 344, width: W - 320, height: 18)
+        UIColor(white: 1, alpha: 0.08).setFill()
+        UIBezierPath(roundedRect: pBarRect, cornerRadius: 9).fill()
+        let midX = pBarRect.midX
+        UIColor(white: 1, alpha: 0.35).setFill()
+        UIRectFill(CGRect(x: midX - 1, y: pBarRect.minY - 3, width: 2, height: pBarRect.height + 6))
+        if powerReady {
+            let pf = CGFloat(min(1.0, abs(displayPowerKw) / 12.0))
+            let fw = (pBarRect.width * 0.5 - 4) * pf
+            let fillR = regen
+                ? CGRect(x: midX - fw, y: pBarRect.minY + 2, width: fw, height: pBarRect.height - 4)
+                : CGRect(x: midX, y: pBarRect.minY + 2, width: fw, height: pBarRect.height - 4)
+            (regen ? Self.kelp : (displayPowerKw >= 6 ? Self.ember : Self.amber)).setFill()
+            UIBezierPath(roundedRect: fillR, cornerRadius: 7).fill()
+        }
+        drawText("回收", x: pBarRect.minX - 14, yCenter: pBarRect.midY, font: Self.labelFont(12, weight: .bold), color: Self.kelp, anchor: .right)
+        drawText(String(format: "%.2f kW", displayPowerKw), x: pBarRect.maxX + 14, yCenter: pBarRect.midY,
+                 font: Self.digitFont(15), color: regen ? Self.kelp : Self.bone, anchor: .left)
+
+        let cellInfo = cellTempSummary(telemetry: telemetry, batteryFresh: batteryFresh)
+        let socStr = batteryFresh ? telemetry.soc.map { String(format: "%.0f%%", $0) } ?? "--" : "--"
+        let deltaStr = (dashFresh ? telemetry.cellDeltaMv : nil).map { "\($0) mV" } ?? "-- mV"
+        let vStr = (batteryFresh || motorFresh) ? telemetry.voltageV.map { String(format: "%.1f V", $0) } ?? "--" : "--"
+        let leftRows: [(String, String, UIColor)] = [
+            ("SOC 电量", socStr, Self.kelp),
+            ("电池电压", vStr, Self.iceCyan),
+            ("压差 ΔV", deltaStr, (telemetry.cellDeltaMv ?? 0) >= 50 ? Self.amber : Self.kelp),
+            ("温度", cellInfo.text, cellInfo.color)
+        ]
+        for (i, row) in leftRows.enumerated() {
+            let y = 136 + CGFloat(i) * 52
+            drawText(row.0, x: 32, yCenter: y, font: Self.labelFont(12, weight: .semibold), color: Self.ash, anchor: .left)
+            drawText(row.1, x: 32, yCenter: y + 20, font: Self.digitFont(20), color: row.2, anchor: .left)
+        }
+
+        let rpmStr = motorFresh ? telemetry.rpm.map { "\($0) RPM" } ?? "--" : "--"
+        let tqStr = motorFresh ? telemetry.torqueNm.map { String(format: "%.1f Nm", $0) } ?? "--" : "--"
+        let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let rangeStr = telemetry.effectiveRange(at: now).map { String(format: "%.1f km", $0.km) } ?? "--"
+        let rightRows: [(String, String, UIColor)] = [
+            ("续航里程", rangeStr, Self.bone),
+            ("电机转速", rpmStr, Self.iceCyan),
+            ("估算扭矩", tqStr, Self.bone),
+            ("控温 / 机温", "\(ctrlStr) / \(motStr)", (telemetry.controllerTempC ?? 0) >= 75 ? Self.amber : Self.bone)
+        ]
+        for (i, row) in rightRows.enumerated() {
+            let y = 136 + CGFloat(i) * 52
+            drawText(row.0, x: W - 32, yCenter: y, font: Self.labelFont(12, weight: .semibold), color: Self.ash, anchor: .right)
+            drawText(row.1, x: W - 32, yCenter: y + 20, font: Self.digitFont(20), color: row.2, anchor: .right)
+        }
+
+        let chips = clusterStatusChips(telemetry: telemetry, motorFresh: motorFresh, regen: regen)
+        drawChipRow(centerX: W * 0.5, centerY: 428, chips: chips, chipW: 108, chipH: 28, chipGap: 14)
+
+        drawGlassCard(CGRect(x: 24, y: H - 62, width: W - 48, height: 46), cornerRadius: 12)
+        let odoStr = dashFresh ? telemetry.totalDistanceKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        let tripStr = dashFresh ? telemetry.tripKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        drawText("ODO \(odoStr)   ·   TRIP \(tripStr)", x: 44, yCenter: H - 39,
+                 font: Self.labelFont(14, weight: .semibold), color: Self.bone, anchor: .left)
+        drawAudioBadgePill(centerX: W * 0.5 + 80, cy: H - 39, overlayState: overlayState)
+        drawText("档位 \(motorFresh ? (telemetry.driveGear ?? "-") : "-")", x: W - 44, yCenter: H - 39,
+                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .right)
+        drawFusionQuickOverlay(rect: rect, overlayState: overlayState)
+    }
+
+    // MARK: - Theme 4: 曲速穿梭 (Warp)
+
+    private func drawWarpCluster(rect: CGRect, telemetry: ZeehoVehicleTelemetry, connected: Bool,
+                                 boundName: String?, now: TimeInterval,
+                                 displaySpeed: Double, displayPowerKw: Double,
+                                 themeSnap: DashboardThemeRenderSnapshot,
+                                 overlayState: FusionOverlayState) {
+        let W = rect.width, H = rect.height
+        let motorFresh = telemetry.isMotorFresh(at: now)
+        let batteryFresh = telemetry.isBatteryFresh(at: now)
+        let dashFresh = telemetry.isDashFresh(at: now)
+        let regen = telemetry.isRegen(at: now)
+        let speedReady = motorFresh || dashFresh
+        let powerReady = motorFresh || batteryFresh
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientStr = weatherSnap.updatedAt.isEmpty ? "--" : "\(weatherSnap.temperature)"
+        let accent = regen ? Self.kelp : (displaySpeed >= 95 ? Self.ember : themeSnap.theme.accentUIColor)
+
+        UIColor(red: 0.02, green: 0.04, blue: 0.08, alpha: 1.0).setFill()
+        UIRectFill(rect)
+
+        let center = CGPoint(x: W * 0.5, y: H * 0.48)
+        let phase = CGFloat(now.truncatingRemainder(dividingBy: 1.0))
+        let streakScale = CGFloat(min(1.0, max(0.18, displaySpeed / 90.0)))
+        if let ctx = UIGraphicsGetCurrentContext() {
+            let lineCount = 44
+            for i in 0..<lineCount {
+                let ang = CGFloat(i) / CGFloat(lineCount) * 2.0 * .pi
+                let offset = ((CGFloat(i) * 0.37) + phase * (0.4 + streakScale * 1.4)).truncatingRemainder(dividingBy: 1.0)
+                let r1 = 120 + offset * 340
+                let r2 = r1 + 18 + streakScale * 58
+                ctx.setStrokeColor(accent.withAlphaComponent(0.12 + Double(offset) * 0.28).cgColor)
+                ctx.setLineWidth(1.0 + streakScale * 1.2)
+                ctx.move(to: CGPoint(x: center.x + cos(ang) * r1, y: center.y + sin(ang) * r1))
+                ctx.addLine(to: CGPoint(x: center.x + cos(ang) * r2, y: center.y + sin(ang) * r2))
+                ctx.strokePath()
+            }
+        }
+
+        let arcR: CGFloat = 178
+        let speedFrac = speedReady ? CGFloat(min(1.0, max(0, displaySpeed / 140.0))) : 0
+        let leftStart: CGFloat = 130.0 * .pi / 180.0
+        let leftEnd: CGFloat = 230.0 * .pi / 180.0
+        let lTrack = UIBezierPath(arcCenter: center, radius: arcR, startAngle: leftStart, endAngle: leftEnd, clockwise: true)
+        UIColor(white: 1, alpha: 0.14).setStroke(); lTrack.lineWidth = 10; lTrack.lineCapStyle = .round; lTrack.stroke()
+        if speedFrac > 0.005 {
+            let lAct = UIBezierPath(arcCenter: center, radius: arcR, startAngle: leftStart,
+                                    endAngle: leftStart + (leftEnd - leftStart) * speedFrac, clockwise: true)
+            accent.setStroke(); lAct.lineWidth = 10; lAct.lineCapStyle = .round; lAct.stroke()
+        }
+
+        let powFrac = powerReady ? CGFloat(min(1.0, abs(displayPowerKw) / 12.0)) : 0
+        let rightStart: CGFloat = 50.0 * .pi / 180.0
+        let rightEnd: CGFloat = -50.0 * .pi / 180.0
+        let rTrack = UIBezierPath(arcCenter: center, radius: arcR, startAngle: rightStart, endAngle: rightEnd, clockwise: false)
+        UIColor(white: 1, alpha: 0.14).setStroke(); rTrack.lineWidth = 10; rTrack.lineCapStyle = .round; rTrack.stroke()
+        if powFrac > 0.005 {
+            let rAct = UIBezierPath(arcCenter: center, radius: arcR, startAngle: rightStart,
+                                    endAngle: rightStart + (rightEnd - rightStart) * powFrac, clockwise: false)
+            (regen ? Self.kelp : Self.amber).setStroke(); rAct.lineWidth = 10; rAct.lineCapStyle = .round; rAct.stroke()
+        }
+
+        drawText(Self.formattedClock(), x: W * 0.5 - 64, yCenter: 34, font: Self.digitFont(22), color: Self.bone, anchor: .center)
+        drawText("气温 \(ambientStr)℃", x: W * 0.5 + 64, yCenter: 34, font: Self.labelFont(14, weight: .semibold), color: Self.amber, anchor: .center)
+        drawText(connected ? (boundName ?? "WARP LINK") : "OFFLINE", x: 32, yCenter: 34,
+                 font: Self.labelFont(12, weight: .bold), color: connected ? Self.kelp : Self.ash, anchor: .left)
+        drawText(motorFresh ? "\(telemetry.driveMode.description) · \(telemetry.driveGear ?? "-")" : "STANDBY",
+                 x: W - 32, yCenter: 34, font: Self.labelFont(13, weight: .bold), color: accent, anchor: .right)
+
+        let spdStr = speedReady ? String(format: "%.0f", max(0, displaySpeed)) : "--"
+        drawText(spdStr, x: center.x, yCenter: center.y - 16, font: Self.digitFont(120), color: Self.bone, anchor: .center)
+        drawText("KM/H", x: center.x, yCenter: center.y + 52, font: Self.labelFont(15, weight: .bold), color: accent, anchor: .center)
+        drawText(String(format: "%.2f kW", displayPowerKw), x: center.x, yCenter: center.y + 84,
+                 font: Self.digitFont(22), color: regen ? Self.kelp : Self.amber, anchor: .center)
+
+        let cellInfo = cellTempSummary(telemetry: telemetry, batteryFresh: batteryFresh)
+        let socStr = batteryFresh ? telemetry.soc.map { String(format: "%.0f%%", $0) } ?? "--" : "--"
+        let rangeStr = telemetry.effectiveRange(at: now).map { String(format: "%.1f km", $0.km) } ?? "--"
+        let vStr = (batteryFresh || motorFresh) ? telemetry.voltageV.map { String(format: "%.1fV", $0) } ?? "--" : "--"
+        let deltaStr = (dashFresh ? telemetry.cellDeltaMv : nil).map { "\($0)mV" } ?? "--"
+        let lCard = CGRect(x: 24, y: 150, width: 220, height: 240)
+        drawGlassCard(lCard, cornerRadius: 16, fill: UIColor(red: 0.05, green: 0.10, blue: 0.18, alpha: 0.62), border: accent.withAlphaComponent(0.35))
+        drawText("SOC \(socStr)", x: lCard.minX + 18, yCenter: lCard.minY + 34, font: Self.digitFont(26), color: Self.kelp, anchor: .left)
+        drawText("续航 \(rangeStr)", x: lCard.minX + 18, yCenter: lCard.minY + 76, font: Self.labelFont(14, weight: .semibold), color: Self.bone, anchor: .left)
+        drawText("电压 \(vStr)", x: lCard.minX + 18, yCenter: lCard.minY + 120, font: Self.labelFont(14, weight: .semibold), color: Self.iceCyan, anchor: .left)
+        drawText("压差 ΔV \(deltaStr)", x: lCard.minX + 18, yCenter: lCard.minY + 162, font: Self.labelFont(14, weight: .semibold), color: (telemetry.cellDeltaMv ?? 0) >= 50 ? Self.amber : Self.kelp, anchor: .left)
+        drawText(cellInfo.text, x: lCard.minX + 18, yCenter: lCard.minY + 204, font: Self.labelFont(14, weight: .medium), color: cellInfo.color, anchor: .left)
+
+        let rCard = CGRect(x: W - 244, y: 150, width: 220, height: 240)
+        drawGlassCard(rCard, cornerRadius: 16, fill: UIColor(red: 0.05, green: 0.10, blue: 0.18, alpha: 0.62), border: accent.withAlphaComponent(0.35))
+        let rpmStr = motorFresh ? telemetry.rpm.map { "\($0)" } ?? "--" : "--"
+        let tqStr = motorFresh ? telemetry.torqueNm.map { String(format: "%.1f Nm", $0) } ?? "--" : "--"
+        let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let soeStr = batteryFresh ? telemetry.soeWh.map { String(format: "%.0f Wh", $0) } ?? "--" : "--"
+        drawText("\(rpmStr) RPM", x: rCard.maxX - 18, yCenter: rCard.minY + 34, font: Self.digitFont(24), color: Self.bone, anchor: .right)
+        drawText("扭矩 \(tqStr)", x: rCard.maxX - 18, yCenter: rCard.minY + 76, font: Self.labelFont(14, weight: .semibold), color: Self.iceCyan, anchor: .right)
+        drawText("控温 \(ctrlStr)", x: rCard.maxX - 18, yCenter: rCard.minY + 120, font: Self.labelFont(14, weight: .semibold), color: Self.bone, anchor: .right)
+        drawText("机温 \(motStr)", x: rCard.maxX - 18, yCenter: rCard.minY + 162, font: Self.labelFont(14, weight: .semibold), color: Self.bone, anchor: .right)
+        drawText("剩余 \(soeStr)", x: rCard.maxX - 18, yCenter: rCard.minY + 204, font: Self.labelFont(14, weight: .medium), color: Self.ash, anchor: .right)
+
+        let chips = clusterStatusChips(telemetry: telemetry, motorFresh: motorFresh, regen: regen)
+        drawChipRow(centerX: W * 0.5, centerY: 472, chips: chips, chipW: 100, chipH: 26, chipGap: 12)
+
+        let odoStr = dashFresh ? telemetry.totalDistanceKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        let tripStr = dashFresh ? telemetry.tripKm.map { String(format: "%.1f km", $0) } ?? "--" : "--"
+        drawText("总里程 \(odoStr)   ·   小计 \(tripStr)", x: 32, yCenter: H - 28, font: Self.labelFont(13, weight: .semibold), color: Self.ash, anchor: .left)
+        drawAudioBadgePill(centerX: W * 0.5 + 80, cy: H - 28, overlayState: overlayState)
+        drawText("SET 菜单 · BACK 返回", x: W - 32, yCenter: H - 28, font: Self.labelFont(13, weight: .medium), color: Self.ash, anchor: .right)
         drawFusionQuickOverlay(rect: rect, overlayState: overlayState)
     }
 
