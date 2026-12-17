@@ -258,6 +258,7 @@ private extension ExternalControllerKind {
         case .lingbo: return "LINGBO"
         case .suniu: return "SUNIU"
         case .spd: return "SPD"
+        case .bst: return "BST"
         case .ausi: return "AUSI"
         case .aptAuto, .aptLegacy, .aptA8, .aptAusi: return "APT"
         case .yanxin: return "YANXIN"

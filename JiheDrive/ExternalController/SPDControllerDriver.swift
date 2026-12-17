@@ -15,7 +15,6 @@ public enum SPDBLEConstants {
 
     /// Fallback pass-through GATT services; explicitly excludes Ninebot's Nordic UART (`6E400001`).
     public static let fallbackServiceUUIDs = [
-        lanshiServiceUUID,
         "0000FFE0-0000-1000-8000-00805F9B34FB",
         "0000FFF0-0000-1000-8000-00805F9B34FB",
         "0000FF00-0000-1000-8000-00805F9B34FB"
@@ -74,7 +73,7 @@ public enum SPDBLEConstants {
     public static let cmdInfoSoftVersion = Data([0x0A, 0x55, 0x01, 0x06, 0x08, 0x04, 0xE7, 0xDA])
 
     public static let knownNameKeywords: [String] = [
-        "HW_", "HW-", "SPD-", "SPD_", "BST-", "BST_", "HOBBYWING", "好盈", "LANSHI", "蓝石"
+        "HW_", "HW-", "SPD-", "SPD_", "HOBBYWING", "好盈"
     ]
 
     public static let excludedNameKeywords: [String] = [
@@ -282,6 +281,9 @@ public final class SPDControllerDriver: ExternalControllerDriver {
         }
         let rawName = (device.nameSource == .placeholder) ? "" : device.name
         let upperName = rawName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if BlueStoneBLEConstants.looksLikeBlueStoneDeviceName(rawName) {
+            return false
+        }
         if !upperName.isEmpty {
             if SPDBLEConstants.excludedNameKeywords.contains(where: { upperName.contains($0) }) {
                 return false
@@ -291,7 +293,7 @@ public final class SPDControllerDriver: ExternalControllerDriver {
             }
         }
         let upperUUIDs = device.advertisedServiceUUIDs.map { $0.uppercased() }
-        if upperUUIDs.contains(where: { $0 == SPDBLEConstants.primaryServiceUUID || $0 == "F1F0" || $0 == SPDBLEConstants.lanshiServiceUUID }) {
+        if upperUUIDs.contains(where: { $0 == SPDBLEConstants.primaryServiceUUID || $0 == "F1F0" }) {
             return true
         }
         return false
