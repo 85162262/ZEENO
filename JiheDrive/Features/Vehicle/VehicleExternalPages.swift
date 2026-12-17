@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import UIKit
 
 // MARK: - 独立控制器蓝牙页面（移植自 NinebotDash 外接控制器遥测模块）
 
@@ -588,12 +589,23 @@ struct ExternalControllerConfigSheet: View {
                 }
 
                 if !manager.logs.isEmpty {
-                    Section("近期连接日志") {
+                    Section {
+                        Button {
+                            let export = manager.logs.reversed().joined(separator: "\n")
+                            UIPasteboard.general.string = export
+                            feedback = "已复制 \(manager.logs.count) 条日志到剪贴板"
+                        } label: {
+                            Label("一键复制全部日志（\(manager.logs.count) 条）", systemImage: "doc.on.doc")
+                        }
+                        .accessibilityIdentifier("copyAllControllerLogs")
+
                         ForEach(manager.logs.suffix(12).reversed(), id: \.self) { line in
                             Text(line)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                         }
+                    } header: {
+                        Text("近期连接日志")
                     }
                 }
             }
