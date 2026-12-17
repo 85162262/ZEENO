@@ -93,6 +93,7 @@ final class ZeehoUltraRenderer {
         let connected: Bool
         let boundName: String?
         let clockMinute: Int
+        let ambientTempC: Int?
         let blinkOn: Bool
         let speedReady: Bool
         let speedRounded: Int
@@ -435,12 +436,21 @@ final class ZeehoUltraRenderer {
         let dashFresh = telemetry.isDashFresh(at: now)
         let effectiveRange = telemetry.effectiveRange(at: now)
         let blinkOn = (Int(now * 1000.0) / 350) % 2 == 0
+        if !didActivateWeather {
+            didActivateWeather = true
+            DispatchQueue.main.async {
+                AppWeatherService.shared.activate()
+            }
+        }
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientTempC: Int? = weatherSnap.updatedAt.isEmpty ? nil : weatherSnap.temperature
         let themeVersion = DashboardThemeStore.shared.renderSnapshot.version
         return DashboardCacheKey(
             hasMapBackground: hasMapBackground,
             connected: connected,
             boundName: boundName,
             clockMinute: Int(now / 60.0),
+            ambientTempC: ambientTempC,
             blinkOn: (dashFresh && (telemetry.leftTurn || telemetry.rightTurn)) ? blinkOn : false,
             speedReady: motorFresh || dashFresh,
             speedRounded: Int(max(0, displaySpeed).rounded()),
@@ -902,16 +912,9 @@ final class ZeehoUltraRenderer {
             auraColor = themeSnap.theme.accentUIColor
         }
 
-        // Backdrop (支持自定义壁纸与主题底色)
+        // Backdrop (全屏数字仪表固定使用纯深色主题底色，保证读数清晰)
         themeSnap.theme.backdropUIColor.setFill()
         UIRectFill(rect)
-        if themeSnap.wallpaperEnabled, let wp = themeSnap.wallpaperImage {
-            UIImage(cgImage: wp).draw(in: rect)
-            if themeSnap.wallpaperDimAlpha > 0 {
-                UIColor.black.withAlphaComponent(themeSnap.wallpaperDimAlpha).setFill()
-                UIRectFill(rect)
-            }
-        }
         if let ctx = UIGraphicsGetCurrentContext() {
             let center = CGPoint(x: W * 0.5, y: H * 0.48)
             let colors = [auraColor.withAlphaComponent(themeSnap.wallpaperEnabled ? 0.16 : 0.24).cgColor,
@@ -970,6 +973,16 @@ final class ZeehoUltraRenderer {
         drawText(Self.formattedClock(), x: topRect.midX, yCenter: topCy,
                  font: Self.digitFont(22), color: Self.bone, anchor: .center)
 
+        // Ambient Temperature right of clock (symmetrical with OBD pill on left)
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientValueStr = weatherSnap.updatedAt.isEmpty ? "--" : "\(weatherSnap.temperature)"
+        let ambientX = topRect.midX + 145
+        drawText("气温", x: ambientX - 28, yCenter: topCy,
+                 font: Self.labelFont(13, weight: .semibold), color: Self.amber, anchor: .right)
+        drawMetricPair(value: ambientValueStr, unit: "℃", x: ambientX - 20, yCenter: topCy,
+                       valueFont: Self.digitFont(20), unitFont: Self.labelFont(12, weight: .semibold),
+                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left)
+
         // Drive mode badge right-center
         let modeText = motorFresh ? (telemetry.isCruise ? "巡航模式" : "\(telemetry.driveMode.description)模式") : "CarPlay Ultra"
         let modeColor: UIColor = !motorFresh ? Self.iceCyan : (telemetry.isCruise ? Self.iceCyan : auraColor)
@@ -999,7 +1012,7 @@ final class ZeehoUltraRenderer {
         drawGlassCard(socCard, cornerRadius: 20, border: socColor.withAlphaComponent(0.32))
         drawText("剩余电量 SOC", x: socCard.minX + 18, yCenter: socCard.minY + 26,
                  font: Self.labelFont(13, weight: .semibold), color: Self.ash, anchor: .left)
-        if let specBadge = telemetry.batterySpecText ?? telemetry.sohPercent.map({ "SOH \($0)%" }) {
+        if let specBadge = telemetry.batterySpecText ?? telemetry.sohPercent.flatMap({ $0 > 0 ? "SOH \($0)%" : nil }) {
             drawText(specBadge, x: socCard.maxX - 18, yCenter: socCard.minY + 26,
                      font: Self.labelFont(12, weight: .semibold), color: Self.iceCyan, anchor: .right)
         }
@@ -1062,7 +1075,7 @@ final class ZeehoUltraRenderer {
                        valueColor: regen ? Self.kelp : Self.bone, unitColor: Self.ash, anchor: .left)
         drawText(cellTempText, x: elecCard.minX + 18, yCenter: elecCard.maxY - 24,
                  font: Self.labelFont(13, weight: .medium), color: cellTempColor, anchor: .left)
-        if let soh = batteryFresh ? telemetry.sohPercent : nil {
+        if let soh = batteryFresh ? telemetry.sohPercent : nil, soh > 0 {
             drawText("SOH \(soh)%", x: elecCard.maxX - 18, yCenter: elecCard.maxY - 24,
                      font: Self.labelFont(12, weight: .semibold), color: Self.kelp, anchor: .right)
         }
@@ -1123,6 +1136,8 @@ final class ZeehoUltraRenderer {
             drawClusterStatusChip(chipRect, text: text, color: color, active: active)
             chipX += chipW + chipGap
         }
+
+
 
         // Right Top: Real-time Power & Throttle
         let rightX = W - pad - sideW

@@ -1595,16 +1595,16 @@ public final class ZeehoCfDecoder {
             return (-300.0...300.0).contains(c) ? c : nil
         }()
 
-        let sohPct: Int? = p[28] == 0xFF ? nil : min(100, Int(p[28]))
+        let sohPct: Int? = (p[28] == 0xFF || p[28] == 0) ? nil : min(100, Int(p[28]))
         let cyclesRaw = (UInt16(p[40]) << 8) | UInt16(p[41])
         let cycles: Int? = cyclesRaw == 0xFFFF ? nil : Int(cyclesRaw)
         let tMax: Double? = {
-            guard p[42] != 0xFF else { return nil }
+            guard p[42] != 0xFF && p[42] != 0 else { return nil }
             let t = Double(p[42]) - 40.0
             return (-40.0...150.0).contains(t) ? t : nil
         }()
         let tMin: Double? = {
-            guard p[43] != 0xFF else { return nil }
+            guard p[43] != 0xFF && p[43] != 0 else { return nil }
             let t = Double(p[43]) - 40.0
             return (-40.0...150.0).contains(t) ? t : nil
         }()
