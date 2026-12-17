@@ -182,6 +182,15 @@ public final class BlueStoneControllerDriver: ExternalControllerDriver {
         ]
     }
 
+    public func makeReadOnlyKeepaliveIfNeeded(
+        uptime: TimeInterval,
+        connectedAtUptime: TimeInterval,
+        lastValidFrameUptime: TimeInterval?,
+        lastKeepaliveUptime: TimeInterval?
+    ) -> Data? {
+        nil
+    }
+
     public func nextReadOnlyFrames(
         uptime: TimeInterval,
         connectedAtUptime: TimeInterval,
