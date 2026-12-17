@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.10",
+          "buildVersion": "15",
+          "date": "2026-12-17T04:10:24Z",
+          "localizedDescription": "- 对照 ZEEWHO 0.0.23 反编译源码重新核对蓝石协议：实时帧在 0xE0 通道 2/3 均有效，修复此前只接收通道 2 导致部分帧被丢弃的问题。 - 蓝石页面改为只展示协议实际支持的数据：实时车速、电机转速、实时/峰值功率、母线电压、母线电流、相电流、控制器温度及行程统计；隐藏电机温度、电控电量、档位、刹车、故障标志等蓝石协议不上报的占位项，并增加说明。 - 修复任务页发帖后不自动删除…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.10/ZEENO-1.0.10-unsigned.ipa",
+          "size": 15680922,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.9",
           "buildVersion": "14",
           "date": "2026-12-17T03:20:56Z",
