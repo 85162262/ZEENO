@@ -252,6 +252,23 @@ public struct ZeehoMotorState: Equatable, Sendable {
     public var throttlePercent: Int
     public var torqueNm: Double?
     public var hasFault: Bool
+    /// `0x59[3]` bits 3..4 能量回收状态（0=关闭, 1=低/弱, 2=高/强, 3=无效/保留）
+    public var regenState: UInt8
+    /// `0x59[9..18]` 三相电压/电流（与 rs485_items.json 偏移及缩放一致）
+    public var phaseVoltageU: Double?
+    public var phaseVoltageV: Double?
+    public var phaseVoltageW: Double?
+    public var phaseCurrentU: Double?
+    public var phaseCurrentV: Double?
+    public var phaseCurrentW: Double?
+    /// `0x59[23]` bits 2..3 自动驻车状态（0=关闭, 1=开启, 2=保留, 3=无效）
+    public var autoHoldState: UInt8
+    /// `0x59[31]` bit 3 刹车断电状态
+    public var brakeCutoffActive: Bool
+    /// `0x59[34]` 转把原始电压（V，0.1V/LSB）
+    public var throttleVoltageV: Double?
+    /// `0x59[36]` bit 6 陡坡缓降设置状态
+    public var hillDescentSet: Bool
     /// `0x59[60..63]`（`[63]` 已掩码 `& 0x0F` 过滤块索引 `0xC0`）
     public var dtcHex: String
     public var timestamp: TimeInterval
@@ -292,6 +309,17 @@ public struct ZeehoMotorState: Equatable, Sendable {
         rpm: Int?,
         throttlePercent: Int,
         torqueNm: Double? = nil,
+        regenState: UInt8 = 0,
+        phaseVoltageU: Double? = nil,
+        phaseVoltageV: Double? = nil,
+        phaseVoltageW: Double? = nil,
+        phaseCurrentU: Double? = nil,
+        phaseCurrentV: Double? = nil,
+        phaseCurrentW: Double? = nil,
+        autoHoldState: UInt8 = 0,
+        brakeCutoffActive: Bool = false,
+        throttleVoltageV: Double? = nil,
+        hillDescentSet: Bool = false,
         hasFault: Bool = false,
         dtcHex: String,
         timestamp: TimeInterval
@@ -327,6 +355,17 @@ public struct ZeehoMotorState: Equatable, Sendable {
         self.rpm = rpm
         self.throttlePercent = throttlePercent
         self.torqueNm = torqueNm
+        self.regenState = regenState
+        self.phaseVoltageU = phaseVoltageU
+        self.phaseVoltageV = phaseVoltageV
+        self.phaseVoltageW = phaseVoltageW
+        self.phaseCurrentU = phaseCurrentU
+        self.phaseCurrentV = phaseCurrentV
+        self.phaseCurrentW = phaseCurrentW
+        self.autoHoldState = autoHoldState
+        self.brakeCutoffActive = brakeCutoffActive
+        self.throttleVoltageV = throttleVoltageV
+        self.hillDescentSet = hillDescentSet
         self.hasFault = hasFault
         self.dtcHex = dtcHex
         self.timestamp = timestamp
@@ -349,6 +388,8 @@ public struct ZeehoBmsState: Equatable, Sendable {
     public var skSts: UInt8
     public var soeWh: Double?
     public var powerWh: Double?
+    /// `0x49[56]` 计量器温度（℃）
+    public var meterTempC: Double?
     public var timestamp: TimeInterval
 
     public init(
@@ -367,6 +408,7 @@ public struct ZeehoBmsState: Equatable, Sendable {
         skSts: UInt8 = 0,
         soeWh: Double?,
         powerWh: Double?,
+        meterTempC: Double? = nil,
         timestamp: TimeInterval
     ) {
         self.sourceAddr = sourceAddr
@@ -384,6 +426,7 @@ public struct ZeehoBmsState: Equatable, Sendable {
         self.skSts = skSts
         self.soeWh = soeWh
         self.powerWh = powerWh
+        self.meterTempC = meterTempC
         self.timestamp = timestamp
     }
 }
@@ -482,6 +525,16 @@ public struct ZeehoDashState: Equatable, Sendable {
     public var dtcDash: UInt8
     public var matrixVersion: UInt8?
     public var powerState: UInt8?
+    /// `0x81[23]` bit 2 坐垫压力传感器状态（true=有人/触发）
+    public var seatSensorOccupied: Bool?
+    /// `0x81[18]` / `[24]` 最大/最小单体电压序号
+    public var maxCellIndex: Int?
+    public var minCellIndex: Int?
+    /// `0x81[53:54]` / `[56:57]` 最大/最小单体电压（mV）
+    public var maxCellVoltageMv: Int?
+    public var minCellVoltageMv: Int?
+    /// `0x81[19..52]` 1~13 串单体电压（mV，0 表示无效）
+    public var cellVoltagesMv: [Int]
     /// `0x81[20]` 原始字节，车辆数据页的「[20]原值」。
     public var rawByte20: UInt8
     public var timestamp: TimeInterval
@@ -507,6 +560,12 @@ public struct ZeehoDashState: Equatable, Sendable {
         dtcDash: UInt8 = 0,
         matrixVersion: UInt8? = nil,
         powerState: UInt8? = nil,
+        seatSensorOccupied: Bool? = nil,
+        maxCellIndex: Int? = nil,
+        minCellIndex: Int? = nil,
+        maxCellVoltageMv: Int? = nil,
+        minCellVoltageMv: Int? = nil,
+        cellVoltagesMv: [Int] = [],
         rawByte20: UInt8 = 0,
         timestamp: TimeInterval
     ) {
@@ -530,6 +589,12 @@ public struct ZeehoDashState: Equatable, Sendable {
         self.dtcDash = dtcDash
         self.matrixVersion = matrixVersion
         self.powerState = powerState
+        self.seatSensorOccupied = seatSensorOccupied
+        self.maxCellIndex = maxCellIndex
+        self.minCellIndex = minCellIndex
+        self.maxCellVoltageMv = maxCellVoltageMv
+        self.minCellVoltageMv = minCellVoltageMv
+        self.cellVoltagesMv = cellVoltagesMv
         self.rawByte20 = rawByte20
         self.timestamp = timestamp
     }
@@ -565,6 +630,35 @@ public struct ZeehoTboxConfigState: Equatable, Sendable {
         self.maxSpeedKmh = maxSpeedKmh
         self.accurateRangeMode = accurateRangeMode
         self.maintenanceDays = maintenanceDays
+        self.timestamp = timestamp
+    }
+}
+
+public struct ZeehoRearRadarState: Equatable, Sendable {
+    /// `0x8B[0]` bits 0..1 后雷达工作模式
+    public var mode: UInt8
+    /// `0x8B[0]` bits 2..3 后雷达工作状态
+    public var status: UInt8
+    /// `0x8B[0]` bits 4..5 BSD 功能设置状态
+    public var bsdStatus: UInt8
+    /// `0x8B[0]` bits 6..7 RCW 功能设置状态
+    public var rcwStatus: UInt8
+    public var rawByte: UInt8
+    public var timestamp: TimeInterval
+
+    public init(
+        mode: UInt8,
+        status: UInt8,
+        bsdStatus: UInt8,
+        rcwStatus: UInt8,
+        rawByte: UInt8,
+        timestamp: TimeInterval
+    ) {
+        self.mode = mode
+        self.status = status
+        self.bsdStatus = bsdStatus
+        self.rcwStatus = rcwStatus
+        self.rawByte = rawByte
         self.timestamp = timestamp
     }
 }
@@ -656,6 +750,7 @@ public struct ZeehoVehicleState: Equatable, Sendable {
     public var dash: ZeehoDashState?
     public var dashFeedback: ZeehoDashFeedback?
     public var tboxConfig: ZeehoTboxConfigState?
+    public var rearRadar: ZeehoRearRadarState?
     public var tpms: ZeehoTpmsState?
 
     public var lastMotorAt: TimeInterval = 0
@@ -784,6 +879,20 @@ public struct ZeehoVehicleState: Equatable, Sendable {
             controllerTempC: motor?.controllerTempC,
             motorTempC: motor?.motorTempC,
             batteryTempC: bms?.batteryTemp,
+            cellTempMaxC: bms51Fresh ? lithiumBms?.cellTempMaxC : nil,
+            cellTempMinC: bms51Fresh ? lithiumBms?.cellTempMinC : nil,
+            cellDeltaMv: dashFresh ? {
+                guard let maxMv = dash?.maxCellVoltageMv, let minMv = dash?.minCellVoltageMv else { return nil }
+                return max(0, maxMv - minMv)
+            }() : nil,
+            regenState: motorFresh ? (motor?.regenState ?? 0) : 0,
+            autoHoldState: motorFresh ? (motor?.autoHoldState ?? 0) : 0,
+            brakeCutoffActive: motorFresh && (motor?.brakeCutoffActive ?? false),
+            rearRadarPresent: rearRadar != nil && lastBrsAt > 0 && abs(now - lastBrsAt) <= ZeehoVehicleState.staleInterval,
+            rearRadarMode: rearRadar?.mode ?? 0,
+            rearRadarStatus: rearRadar?.status ?? 0,
+            rearRadarBsd: rearRadar?.bsdStatus ?? 0,
+            rearRadarRcw: rearRadar?.rcwStatus ?? 0,
             rpm: motor?.rpm,
             throttlePercent: motor?.throttlePercent,
             torqueNm: motor?.torqueNm,
@@ -808,7 +917,8 @@ public struct ZeehoVehicleState: Equatable, Sendable {
             batteryTimestamp: lastBmsAt,
             dashTimestamp: lastDashAt,
             rangeTimestamp: lastRangeAt,
-            tboxTimestamp: lastTboxAt
+            tboxTimestamp: lastTboxAt,
+            rearRadarTimestamp: lastBrsAt
         )
     }
 }
@@ -850,6 +960,23 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
     /// `0x59[27]` 电机绕组温度（℃）
     public var motorTempC: Double?
     public var batteryTempC: Double?
+    /// `0x51[42]` / `[43]` 电芯最高/最低温度（℃）
+    public var cellTempMaxC: Double?
+    public var cellTempMinC: Double?
+    /// `0x81[53:54] - [56:57]` 电芯单体压差（mV）
+    public var cellDeltaMv: Int?
+    /// `0x59[3]` bits 3..4 能量回收状态（0=关, 1=低, 2=高）
+    public var regenState: UInt8
+    /// `0x59[23]` bits 2..3 自动驻车状态（0=关, 1=开）
+    public var autoHoldState: UInt8
+    /// `0x59[31]` bit 3 刹车断电状态
+    public var brakeCutoffActive: Bool
+    /// `0x8B[0]` 后雷达在线与状态
+    public var rearRadarPresent: Bool
+    public var rearRadarMode: UInt8
+    public var rearRadarStatus: UInt8
+    public var rearRadarBsd: UInt8
+    public var rearRadarRcw: UInt8
     public var rpm: Int?
     public var throttlePercent: Int?
     public var torqueNm: Double?
@@ -875,6 +1002,7 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
     public var dashTimestamp: TimeInterval
     public var rangeTimestamp: TimeInterval
     public var tboxTimestamp: TimeInterval
+    public var rearRadarTimestamp: TimeInterval
 
     public static let empty = ZeehoVehicleTelemetry()
 
@@ -899,6 +1027,17 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
         controllerTempC: Double? = nil,
         motorTempC: Double? = nil,
         batteryTempC: Double? = nil,
+        cellTempMaxC: Double? = nil,
+        cellTempMinC: Double? = nil,
+        cellDeltaMv: Int? = nil,
+        regenState: UInt8 = 0,
+        autoHoldState: UInt8 = 0,
+        brakeCutoffActive: Bool = false,
+        rearRadarPresent: Bool = false,
+        rearRadarMode: UInt8 = 0,
+        rearRadarStatus: UInt8 = 0,
+        rearRadarBsd: UInt8 = 0,
+        rearRadarRcw: UInt8 = 0,
         rpm: Int? = nil,
         throttlePercent: Int? = nil,
         torqueNm: Double? = nil,
@@ -923,7 +1062,8 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
         batteryTimestamp: TimeInterval = 0,
         dashTimestamp: TimeInterval = 0,
         rangeTimestamp: TimeInterval = 0,
-        tboxTimestamp: TimeInterval = 0
+        tboxTimestamp: TimeInterval = 0,
+        rearRadarTimestamp: TimeInterval = 0
     ) {
         self.speedKmh = speedKmh
         self.driveGear = driveGear
@@ -945,6 +1085,17 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
         self.controllerTempC = controllerTempC
         self.motorTempC = motorTempC
         self.batteryTempC = batteryTempC
+        self.cellTempMaxC = cellTempMaxC
+        self.cellTempMinC = cellTempMinC
+        self.cellDeltaMv = cellDeltaMv
+        self.regenState = regenState
+        self.autoHoldState = autoHoldState
+        self.brakeCutoffActive = brakeCutoffActive
+        self.rearRadarPresent = rearRadarPresent
+        self.rearRadarMode = rearRadarMode
+        self.rearRadarStatus = rearRadarStatus
+        self.rearRadarBsd = rearRadarBsd
+        self.rearRadarRcw = rearRadarRcw
         self.rpm = rpm
         self.throttlePercent = throttlePercent
         self.torqueNm = torqueNm
@@ -970,6 +1121,7 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
         self.dashTimestamp = dashTimestamp
         self.rangeTimestamp = rangeTimestamp
         self.tboxTimestamp = tboxTimestamp
+        self.rearRadarTimestamp = rearRadarTimestamp
     }
 
     public func isMotorFresh(at now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
@@ -1103,7 +1255,7 @@ public final class ZeehoCfDecoder {
         case 0x89:
             decodeTboxConfig(p, now: now)
         case 0x8B:
-            currentState.lastBrsAt = now
+            decodeRearRadar(p, now: now)
         case 0x8D:
             decodeTpms(p, now: now)
         default:
@@ -1209,6 +1361,32 @@ public final class ZeehoCfDecoder {
             }
         }
 
+        let regenState = (b3 >> 3) & 0x03
+
+        func decodeSigned12(_ raw: UInt16) -> Double? {
+            guard raw != 0xFFF else { return nil }
+            let val = Double(raw) * 0.1 - 100.0
+            return (-100.0...100.0).contains(val) ? val : nil
+        }
+
+        // 与 rs485_items.json 中 0x59[9..18] 字节偏移及表达式保持一致
+        let phaseVU = decodeSigned12(((UInt16(p[9]) << 8) | UInt16(p[10] & 0xF0)) >> 4)
+        let phaseVV = decodeSigned12(((UInt16(p[10] & 0x0F)) << 8) | UInt16(p[11]))
+        let phaseVW = decodeSigned12(((UInt16(p[12]) << 8) | UInt16(p[13] & 0xF0)) >> 4)
+        let phaseIU = decodeSigned12(((UInt16(p[13] & 0x0F)) << 8) | UInt16(p[14]))
+        let phaseIV = decodeSigned12(((UInt16(p[15] & 0x0F)) << 8) | UInt16(p[16]))
+        let phaseIW = decodeSigned12(((UInt16(p[17]) << 8) | UInt16(p[18] & 0xF0)) >> 4)
+
+        let autoHoldState = (p[23] >> 2) & 0x03
+        let brakeCutoffActive = (p[31] & 0x08) != 0
+        let throttleVoltageV: Double? = {
+            let raw = p[34]
+            guard raw != 0xFF else { return nil }
+            let v = Double(raw) * 0.1
+            return (0.0...10.0).contains(v) ? v : nil
+        }()
+        let hillDescentSet = p.count > 36 ? ((p[36] & 0x40) != 0) : false
+
         let throttle = min(100, Int(p[35]))
 
         let torqueNm: Double?
@@ -1266,6 +1444,17 @@ public final class ZeehoCfDecoder {
             rpm: rpm,
             throttlePercent: throttle,
             torqueNm: torqueNm,
+            regenState: regenState,
+            phaseVoltageU: phaseVU,
+            phaseVoltageV: phaseVV,
+            phaseVoltageW: phaseVW,
+            phaseCurrentU: phaseIU,
+            phaseCurrentV: phaseIV,
+            phaseCurrentW: phaseIW,
+            autoHoldState: autoHoldState,
+            brakeCutoffActive: brakeCutoffActive,
+            throttleVoltageV: throttleVoltageV,
+            hillDescentSet: hillDescentSet,
             hasFault: hasFault,
             dtcHex: dtc,
             timestamp: now
@@ -1334,6 +1523,14 @@ public final class ZeehoCfDecoder {
             if raw != 0xFFFF && raw != 0 { pwrCns = Double(raw) }
         }
 
+        let meterTempC: Double? = {
+            guard p.count > 56 else { return nil }
+            let raw = p[56]
+            guard raw != 0xFF && raw != 0 else { return nil }
+            let val = Double(raw) - 40.0
+            return (-40.0...150.0).contains(val) ? val : nil
+        }()
+
         currentState.bms = ZeehoBmsState(
             sourceAddr: 0x49,
             soc: soc,
@@ -1350,6 +1547,7 @@ public final class ZeehoCfDecoder {
             skSts: skSts,
             soeWh: soe,
             powerWh: pwrCns,
+            meterTempC: meterTempC,
             timestamp: now
         )
         currentState.lastBms49At = now
@@ -1506,6 +1704,21 @@ public final class ZeehoCfDecoder {
         let dtcBcm = p.count >= 64 ? p[62] : 0
         let dtcDash = p.count >= 64 ? ((p[63] & 0x0F) << 1) : 0
 
+        // 与 rs485_items.json 中 0x81 扩展字段一致
+        let seatSensorOccupied: Bool? = p.count > 23 ? ((p[23] & 0x04) != 0) : nil
+        let maxCellIndex: Int? = (p.count > 18 && p[18] != 0xFF && p[18] > 0) ? Int(p[18]) : nil
+        let minCellIndex: Int? = (p.count > 24 && p[24] != 0xFF && p[24] > 0) ? Int(p[24]) : nil
+        func decodeCellMv(_ offset: Int) -> Int? {
+            guard p.count > offset + 1 else { return nil }
+            let raw = (UInt16(p[offset]) << 8) | UInt16(p[offset + 1])
+            guard raw != 0xFFFF && (1...5000).contains(raw) else { return nil }
+            return Int(raw)
+        }
+        let maxCellVoltageMv = decodeCellMv(53)
+        let minCellVoltageMv = decodeCellMv(56)
+        let cellOffsets = [19, 21, 25, 27, 29, 33, 35, 37, 41, 43, 45, 49, 51]
+        let cellVoltagesMv: [Int] = cellOffsets.map { decodeCellMv($0) ?? 0 }
+
         currentState.dash = ZeehoDashState(
             totalDistanceKm: totalDistance,
             dashSpeedKmh: dashSpeed,
@@ -1527,6 +1740,12 @@ public final class ZeehoCfDecoder {
             dtcDash: dtcDash,
             matrixVersion: currentState.dashFeedback?.matrixVersion ?? currentState.dash?.matrixVersion,
             powerState: currentState.dashFeedback?.powerState ?? currentState.dash?.powerState,
+            seatSensorOccupied: seatSensorOccupied,
+            maxCellIndex: maxCellIndex,
+            minCellIndex: minCellIndex,
+            maxCellVoltageMv: maxCellVoltageMv,
+            minCellVoltageMv: minCellVoltageMv,
+            cellVoltagesMv: cellVoltagesMv,
             rawByte20: rawByte20,
             timestamp: now
         )
@@ -1552,6 +1771,20 @@ public final class ZeehoCfDecoder {
             timestamp: now
         )
         currentState.lastTboxAt = now
+    }
+
+    private func decodeRearRadar(_ p: [UInt8], now: TimeInterval) {
+        guard !p.isEmpty else { return }
+        let b0 = p[0]
+        currentState.rearRadar = ZeehoRearRadarState(
+            mode: b0 & 0x03,
+            status: (b0 >> 2) & 0x03,
+            bsdStatus: (b0 >> 4) & 0x03,
+            rcwStatus: (b0 >> 6) & 0x03,
+            rawByte: b0,
+            timestamp: now
+        )
+        currentState.lastBrsAt = now
     }
 
     private func decodeTpms(_ p: [UInt8], now: TimeInterval) {

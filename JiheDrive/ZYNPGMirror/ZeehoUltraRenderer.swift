@@ -109,6 +109,17 @@ final class ZeehoUltraRenderer {
         let controllerTempRounded: Int?
         let motorTempRounded: Int?
         let batTempRounded: Int?
+        let cellTempMaxRounded: Int?
+        let cellTempMinRounded: Int?
+        let cellDeltaMv: Int?
+        let regenState: UInt8
+        let autoHoldState: UInt8
+        let brakeCutoffActive: Bool
+        let rearRadarPresent: Bool
+        let rearRadarMode: UInt8
+        let rearRadarStatus: UInt8
+        let rearRadarBsd: UInt8
+        let rearRadarRcw: UInt8
         let rpm: Int?
         let torqueRounded: Int?
         let soeRounded: Int?
@@ -446,6 +457,17 @@ final class ZeehoUltraRenderer {
             controllerTempRounded: motorFresh ? telemetry.controllerTempC.map { Int($0.rounded()) } : nil,
             motorTempRounded: motorFresh ? telemetry.motorTempC.map { Int($0.rounded()) } : nil,
             batTempRounded: batteryFresh ? telemetry.batteryTempC.map { Int($0.rounded()) } : nil,
+            cellTempMaxRounded: batteryFresh ? telemetry.cellTempMaxC.map { Int($0.rounded()) } : nil,
+            cellTempMinRounded: batteryFresh ? telemetry.cellTempMinC.map { Int($0.rounded()) } : nil,
+            cellDeltaMv: dashFresh ? telemetry.cellDeltaMv : nil,
+            regenState: motorFresh ? telemetry.regenState : 0,
+            autoHoldState: motorFresh ? telemetry.autoHoldState : 0,
+            brakeCutoffActive: motorFresh && telemetry.brakeCutoffActive,
+            rearRadarPresent: telemetry.rearRadarPresent,
+            rearRadarMode: telemetry.rearRadarMode,
+            rearRadarStatus: telemetry.rearRadarStatus,
+            rearRadarBsd: telemetry.rearRadarBsd,
+            rearRadarRcw: telemetry.rearRadarRcw,
             rpm: motorFresh ? telemetry.rpm : nil,
             torqueRounded: motorFresh ? telemetry.torqueNm.map { Int(($0 * 10.0).rounded()) } : nil,
             soeRounded: batteryFresh ? telemetry.soeWh.map { Int($0.rounded()) } : nil,
@@ -1004,14 +1026,42 @@ final class ZeehoUltraRenderer {
         let voltStr = (batteryFresh || motorFresh) ? telemetry.voltageV.map { String(format: "%.1f", $0) } ?? "--" : "--"
         let curStr = (batteryFresh || motorFresh) ? telemetry.currentA.map { String(format: "%.1f", $0) } ?? "--" : "--"
         let batTempStr = batteryFresh ? telemetry.batteryTempC.map { String(format: "%.0f ℃", $0) } ?? "--" : "--"
+        let cellTempText: String = {
+            guard batteryFresh else { return "电温 --" }
+            if let tMax = telemetry.cellTempMaxC, let tMin = telemetry.cellTempMinC {
+                return String(format: "芯温 %.0f~%.0f℃", tMin, tMax)
+            }
+            if let tMax = telemetry.cellTempMaxC {
+                return String(format: "芯高 %.0f℃", tMax)
+            }
+            return "电温 \(batTempStr)"
+        }()
+        let cellTempColor: UIColor = {
+            guard batteryFresh, let tMax = telemetry.cellTempMaxC else { return Self.ash }
+            if tMax >= 55 { return Self.ember }
+            if tMax >= 45 { return Self.amber }
+            return Self.ash
+        }()
         drawMetricPair(value: voltStr, unit: "V", x: elecCard.minX + 18, yCenter: elecCard.minY + 76,
                        valueFont: Self.digitFont(34), unitFont: Self.labelFont(15, weight: .semibold),
                        valueColor: Self.iceCyan, unitColor: Self.ash, anchor: .left)
+        // 右侧展示电芯单体压差 ΔV（max - min，来自 0x81）
+        let deltaVal = dashFresh ? telemetry.cellDeltaMv : nil
+        let deltaColor: UIColor = {
+            guard let d = deltaVal else { return Self.ash.withAlphaComponent(0.7) }
+            if d >= 100 { return Self.ember }
+            if d >= 50 { return Self.amber }
+            return Self.kelp
+        }()
+        drawText("压差 ΔV", x: elecCard.maxX - 18, yCenter: elecCard.minY + 62,
+                 font: Self.labelFont(11, weight: .semibold), color: Self.ash, anchor: .right)
+        drawText(deltaVal.map { "\($0)mV" } ?? "-- mV", x: elecCard.maxX - 18, yCenter: elecCard.minY + 84,
+                 font: Self.digitFont(19), color: deltaColor, anchor: .right)
         drawMetricPair(value: curStr, unit: "A", x: elecCard.minX + 18, yCenter: elecCard.minY + 126,
                        valueFont: Self.digitFont(30), unitFont: Self.labelFont(14, weight: .semibold),
                        valueColor: regen ? Self.kelp : Self.bone, unitColor: Self.ash, anchor: .left)
-        drawText("电温 \(batTempStr)", x: elecCard.minX + 18, yCenter: elecCard.maxY - 24,
-                 font: Self.labelFont(13, weight: .medium), color: Self.ash, anchor: .left)
+        drawText(cellTempText, x: elecCard.minX + 18, yCenter: elecCard.maxY - 24,
+                 font: Self.labelFont(13, weight: .medium), color: cellTempColor, anchor: .left)
         if let soh = batteryFresh ? telemetry.sohPercent : nil {
             drawText("SOH \(soh)%", x: elecCard.maxX - 18, yCenter: elecCard.maxY - 24,
                      font: Self.labelFont(12, weight: .semibold), color: Self.kelp, anchor: .right)
@@ -1030,6 +1080,49 @@ final class ZeehoUltraRenderer {
                        speedReady: speedReady, accent: auraColor, gear: motorFresh ? (telemetry.driveGear ?? "-") : "-",
                        runState: gaugeRunState,
                        alertColor: telemetry.hasFault ? Self.ember : ((motorFresh && telemetry.sideStandDown) ? Self.amber : nil))
+
+        // 中央速度表下方状态角标条：自动驻车 / 刹车断电 / 能量回收 / 后雷达
+        let chipY: CGFloat = mainY + mainH - 18
+        let holdOn = motorFresh && telemetry.autoHoldState == 1
+        let brakeOn = motorFresh && telemetry.brakeCutoffActive
+        let regenLvl = motorFresh ? telemetry.regenState : 0
+        let regenChipText: String = {
+            if regenLvl == 2 { return "回收·强" }
+            if regenLvl == 1 { return "回收·弱" }
+            return regen ? "回收中" : "回收·关"
+        }()
+        let regenOn = regenLvl > 0 || regen
+        let radarChipText: String = {
+            guard telemetry.rearRadarPresent else { return "雷达 --" }
+            if telemetry.rearRadarStatus == 2 { return "雷达故障" }
+            if telemetry.rearRadarBsd == 2 || telemetry.rearRadarRcw == 2 { return "雷达预警" }
+            if telemetry.rearRadarMode == 1 { return "雷达在线" }
+            if telemetry.rearRadarStatus == 1 { return "雷达待机" }
+            return "雷达关"
+        }()
+        let radarChipColor: UIColor = {
+            guard telemetry.rearRadarPresent else { return Self.ash }
+            if telemetry.rearRadarStatus == 2 || telemetry.rearRadarBsd == 2 || telemetry.rearRadarRcw == 2 { return Self.ember }
+            if telemetry.rearRadarMode == 1 { return Self.iceCyan }
+            if telemetry.rearRadarStatus == 1 { return Self.amber }
+            return Self.ash
+        }()
+        let chips: [(String, UIColor, Bool)] = [
+            (holdOn ? "自动驻车" : "驻车关", Self.amber, holdOn),
+            (brakeOn ? "刹车断电" : "刹车正常", brakeOn ? Self.ember : Self.ash, brakeOn),
+            (regenChipText, Self.kelp, regenOn),
+            (radarChipText, radarChipColor, telemetry.rearRadarPresent && telemetry.rearRadarMode != 0)
+        ]
+        let chipW: CGFloat = 92
+        let chipH: CGFloat = 26
+        let chipGap: CGFloat = 10
+        let totalChipW = chipW * CGFloat(chips.count) + chipGap * CGFloat(chips.count - 1)
+        var chipX = W * 0.5 - totalChipW * 0.5
+        for (text, color, active) in chips {
+            let chipRect = CGRect(x: chipX, y: chipY - chipH * 0.5, width: chipW, height: chipH)
+            drawClusterStatusChip(chipRect, text: text, color: color, active: active)
+            chipX += chipW + chipGap
+        }
 
         // Right Top: Real-time Power & Throttle
         let rightX = W - pad - sideW
@@ -1611,6 +1704,21 @@ final class ZeehoUltraRenderer {
             color.setFill()
             UIBezierPath(roundedRect: segRect, cornerRadius: 3).fill()
         }
+    }
+
+    private func drawClusterStatusChip(_ rect: CGRect, text: String, color: UIColor, active: Bool) {
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.height * 0.5)
+        let bg = active ? color.withAlphaComponent(0.22) : UIColor(white: 1, alpha: 0.06)
+        let border = active ? color.withAlphaComponent(0.75) : UIColor(white: 1, alpha: 0.14)
+        bg.setFill()
+        path.fill()
+        border.setStroke()
+        path.lineWidth = active ? 1.2 : 0.8
+        path.stroke()
+        drawText(text, x: rect.midX, yCenter: rect.midY,
+                 font: Self.labelFont(12, weight: active ? .bold : .medium),
+                 color: active ? color : Self.ash.withAlphaComponent(0.75),
+                 anchor: .center)
     }
 
     private func drawDivider(x: CGFloat, cy: CGFloat, height: CGFloat) {

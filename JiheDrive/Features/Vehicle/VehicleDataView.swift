@@ -222,17 +222,44 @@ struct VehicleDataView: View {
                 Field(label: "母线功率", value: f0(state.motor?.busPowerW), unit: "W"),
                 Field(label: "电机转速", value: state.motor?.rpm.map { "\($0)" } ?? "--", unit: "rpm"),
                 Field(label: "转把开度", value: state.motor.map { "\($0.throttlePercent)" } ?? "--", unit: "%"),
+                Field(label: "转把电压", value: f1(state.motor?.throttleVoltageV), unit: "V"),
                 Field(label: "辅温", value: f1(state.motor?.motorTempC), unit: "°C"),
-                Field(label: "巡航设定", value: cruiseSetText, unit: cruiseUnit)
+                Field(label: "巡航设定", value: cruiseSetText, unit: cruiseUnit),
+                Field(label: "能量回收", value: regenStateText),
+                Field(label: "自动驻车", value: autoHoldText),
+                Field(label: "刹车断电", value: boolStateText(state.motor?.brakeCutoffActive, on: "触发", off: "未触发")),
+                Field(label: "陡坡缓降", value: boolStateText(state.motor?.hillDescentSet, on: "开启", off: "关闭"))
             ])
             section("电池组", [
                 Field(label: "电池 SOC", value: f1(bms?.soc), unit: "%"),
                 Field(label: "总压", value: f1(bms?.totalVoltage), unit: "V"),
                 Field(label: "电流", value: currentText, tint: currentTint),
                 Field(label: "电池温度", value: f1(bms?.batteryTemp), unit: "°C"),
+                Field(label: "电芯高温", value: f1(lithium?.cellTempMaxC), unit: "°C", tint: tempTint(lithium?.cellTempMaxC)),
+                Field(label: "电芯低温", value: f1(lithium?.cellTempMinC), unit: "°C"),
+                Field(label: "计量器温", value: f1(bms?.meterTempC), unit: "°C"),
                 Field(label: "充电状态", value: chargingText),
                 Field(label: "可用 SOC", value: availableSocText, unit: "%", tint: availableSocTint),
-                Field(label: "SoE", value: f1(bms?.soeWh), unit: "Wh")
+                Field(label: "SoE", value: f1(bms?.soeWh), unit: "Wh"),
+                Field(label: "循环次数", value: lithium?.cycles.map { "\($0)" } ?? "--", unit: "次"),
+                Field(label: "允许充电", value: boolStateText(lithium?.allowCharge, on: "允许", off: "禁止")),
+                Field(label: "电池禁用", value: boolStateText(lithium?.batteryInhibit, on: "禁用", off: "正常"))
+            ])
+            section("电芯单体电压", cellVoltageFields)
+            section("三相电与驾驶辅助", [
+                Field(label: "U相电压", value: f1(state.motor?.phaseVoltageU), unit: "V"),
+                Field(label: "V相电压", value: f1(state.motor?.phaseVoltageV), unit: "V"),
+                Field(label: "W相电压", value: f1(state.motor?.phaseVoltageW), unit: "V"),
+                Field(label: "U相电流", value: f1(state.motor?.phaseCurrentU), unit: "A"),
+                Field(label: "V相电流", value: f1(state.motor?.phaseCurrentV), unit: "A"),
+                Field(label: "W相电流", value: f1(state.motor?.phaseCurrentW), unit: "A"),
+                Field(label: "坐垫感应", value: boolStateText(state.dash?.seatSensorOccupied, on: "有人", off: "无人")),
+                Field(label: "倒车/推车", value: reverseEasyGoText),
+                Field(label: "保养剩余", value: state.tboxConfig?.maintenanceDays.map { "\($0)" } ?? "--", unit: "天"),
+                Field(label: "后雷达模式", value: radarModeText),
+                Field(label: "后雷达状态", value: radarStatusText),
+                Field(label: "BSD 状态", value: radarFuncText(state.rearRadar?.bsdStatus)),
+                Field(label: "RCW 状态", value: radarFuncText(state.rearRadar?.rcwStatus))
             ])
             section("里程与状态", [
                 Field(label: "续航里程", value: rangeText, unit: "km"),
@@ -853,6 +880,90 @@ struct VehicleDataView: View {
     private func lockText(_ locked: Bool?) -> String {
         guard let locked else { return "--" }
         return locked ? "已上锁" : "已解锁"
+    }
+
+    private func boolStateText(_ value: Bool?, on: String, off: String) -> String {
+        guard let value else { return "--" }
+        return value ? on : off
+    }
+
+    private var regenStateText: String {
+        guard let regen = state.motor?.regenState else { return "--" }
+        switch regen {
+        case 0: return "关闭"
+        case 1: return "弱/低"
+        case 2: return "强/高"
+        default: return "保留(\(regen))"
+        }
+    }
+
+    private var autoHoldText: String {
+        guard let hold = state.motor?.autoHoldState else { return "--" }
+        switch hold {
+        case 0: return "关闭"
+        case 1: return "开启"
+        default: return "保留(\(hold))"
+        }
+    }
+
+    private var reverseEasyGoText: String {
+        guard let motor = state.motor else { return "--" }
+        if motor.reverseCar { return "倒车中" }
+        if motor.easyGo { return "推车辅助" }
+        return "正常"
+    }
+
+    private var radarModeText: String {
+        guard let r = state.rearRadar else { return "--" }
+        switch r.mode {
+        case 0: return "关闭"
+        case 1: return "工作"
+        case 2: return "测试"
+        default: return "异常(\(r.mode))"
+        }
+    }
+
+    private var radarStatusText: String {
+        guard let r = state.rearRadar else { return "--" }
+        switch r.status {
+        case 0: return "正常"
+        case 1: return "待机"
+        case 2: return "故障"
+        default: return "未知(\(r.status))"
+        }
+    }
+
+    private func radarFuncText(_ code: UInt8?) -> String {
+        guard let code else { return "--" }
+        switch code {
+        case 0: return "关闭"
+        case 1: return "开启"
+        case 2: return "报警"
+        default: return "无效(\(code))"
+        }
+    }
+
+    private var cellVoltageFields: [Field] {
+        let maxMv = state.dash?.maxCellVoltageMv
+        let minMv = state.dash?.minCellVoltageMv
+        let deltaMv: Int? = {
+            guard let maxMv, let minMv else { return nil }
+            return max(0, maxMv - minMv)
+        }()
+        let maxLabel = state.dash?.maxCellIndex.map { "最高(#\($0))" } ?? "最高单体"
+        let minLabel = state.dash?.minCellIndex.map { "最低(#\($0))" } ?? "最低单体"
+        var fields: [Field] = [
+            Field(label: maxLabel, value: maxMv.map { "\($0)" } ?? "--", unit: "mV"),
+            Field(label: minLabel, value: minMv.map { "\($0)" } ?? "--", unit: "mV"),
+            Field(label: "单体压差", value: deltaMv.map { "\($0)" } ?? "--", unit: "mV",
+                  tint: (deltaMv ?? 0) >= 80 ? Theme.orange : Theme.label)
+        ]
+        let cells = state.dash?.cellVoltagesMv ?? []
+        for idx in 0..<13 {
+            let mv = idx < cells.count && cells[idx] > 0 ? "\(cells[idx])" : "--"
+            fields.append(Field(label: "单体 #\(idx + 1)", value: mv, unit: "mV"))
+        }
+        return fields
     }
 
     private var deviceSubtitle: String {
