@@ -22,15 +22,6 @@
       "screenshots": [],
       "versions": [
         {
-          "version": "1.0.11",
-          "buildVersion": "16",
-          "date": "2026-12-17T07:42:35Z",
-          "localizedDescription": "- CarPlay 投屏仪表顶部状态栏重构为全宽直角信息条：状态栏固定在顶部，CarPlay 画面等比缩放至下方区域，不再遮挡状态栏；触摸坐标同步按顶部信息条高度换算。 - 顶部信息条新增电机温度显示；重新调整车速、功率、电量、续航、电压等信息的排版与字号。 - 版本号 1.0.11（Build 16）。",
-          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.11/ZEENO-1.0.11-unsigned.ipa",
-          "size": 15680967,
-          "minOSVersion": "16.0"
-        },
-        {
           "version": "1.0.10",
           "buildVersion": "15",
           "date": "2026-12-17T04:10:24Z",
