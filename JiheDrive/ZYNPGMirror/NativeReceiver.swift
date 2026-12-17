@@ -491,17 +491,6 @@ final class NativeReceiver {
                 let relY = (Double(y) - 66.0) / drawH
                 mappedX = max(0, min(width - 1, Int((relX * Double(width)).rounded())))
                 mappedY = max(0, min(height - 1, Int((relY * Double(height)).rounded())))
-            } else if self.zeeho.currentUltraDisplayMode() == .overlayBar {
-                // 顶部直角信息条占用 0..<topBarHeight，CarPlay 画面等比缩放绘制在下方剩余高度内
-                let topBarH = Double(ZeehoUltraRenderer.topBarHeight)
-                let carPlayH = max(1.0, Double(height) - topBarH)
-                if Double(y) < topBarH {
-                    if down { return }
-                    mappedY = 0
-                } else {
-                    let relY = (Double(y) - topBarH) / carPlayH
-                    mappedY = max(0, min(height - 1, Int((relY * Double(height)).rounded())))
-                }
             }
             guard let media = self.activeMedia else {
                 if down { self.log("触摸未发送：CarPlay 会话尚未建立") }
