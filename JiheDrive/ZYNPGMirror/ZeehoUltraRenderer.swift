@@ -11,7 +11,7 @@ final class ZeehoUltraRenderer {
     static let width = ZeehoOutput.width
     static let height = ZeehoOutput.height
 
-    static let topBarHeight: CGFloat = 56
+    static let topBarHeight: CGFloat = 84
     private static let pillOriginX: CGFloat = 0
     private static let pillWidth: CGFloat = 1024
     private static let pillHeight: CGFloat = topBarHeight
@@ -23,6 +23,7 @@ final class ZeehoUltraRenderer {
     private var cachedPillImage: CGImage?
     private var lastPillRenderUptime: TimeInterval = -.infinity
     private var lastPillKey: PillCacheKey?
+    private var didActivateWeather = false
     private lazy var cachedFusionVignette: CGImage? = Self.buildFusionVignetteImage(colorSpace: colorSpace)
     private var cachedFusionImage: CGImage?
     private var lastFusionRenderUptime: TimeInterval = -.infinity
@@ -69,6 +70,8 @@ final class ZeehoUltraRenderer {
         let powerDeciKw: Int?
         let voltageDeci: Int?
         let motorTempRounded: Int?
+        let ambientTempC: Int?
+        let clockMinute: Int
         let rangeRounded: Int?
         let rangeSourceRaw: Int?
         let gear: String?
@@ -568,6 +571,15 @@ final class ZeehoUltraRenderer {
         let batteryFresh = telemetry.isBatteryFresh(at: now)
         let dashFresh = telemetry.isDashFresh(at: now)
         let effectiveRange = telemetry.effectiveRange(at: now)
+        if !didActivateWeather {
+            didActivateWeather = true
+            DispatchQueue.main.async {
+                AppWeatherService.shared.activate()
+            }
+        }
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientTempC: Int? = weatherSnap.updatedAt.isEmpty ? nil : weatherSnap.temperature
+        let clockMinute = Int(now / 60.0)
 
         let key = PillCacheKey(
             connected: connected,
@@ -579,6 +591,8 @@ final class ZeehoUltraRenderer {
             powerDeciKw: (motorFresh || batteryFresh) ? telemetry.powerW.map { Int(($0 / 100.0).rounded()) } : nil,
             voltageDeci: (batteryFresh || motorFresh) ? telemetry.voltageV.map { Int(($0 * 10.0).rounded()) } : nil,
             motorTempRounded: motorFresh ? telemetry.motorTempC.map { Int($0.rounded()) } : nil,
+            ambientTempC: ambientTempC,
+            clockMinute: clockMinute,
             rangeRounded: effectiveRange.map { Int($0.km.rounded()) },
             rangeSourceRaw: effectiveRange?.source.rawValue,
             gear: motorFresh ? telemetry.driveGear : nil,
@@ -636,8 +650,8 @@ final class ZeehoUltraRenderer {
 
     private func drawOverlayPill(rect: CGRect, telemetry: ZeehoVehicleTelemetry, connected: Bool,
                                  boundName: String?, now: TimeInterval, blinkOn: Bool) {
-        // 直角全宽矩形背景（无圆角，贴齐左右与顶部边缘）
-        Self.obsidian.withAlphaComponent(0.96).setFill()
+        // 直角全宽矩形背景（保持 1024×84 比例不变，放大字体提升骑行可视性）
+        Self.obsidian.withAlphaComponent(0.97).setFill()
         UIRectFill(rect)
 
         let motorFresh = telemetry.isMotorFresh(at: now)
@@ -649,27 +663,49 @@ final class ZeehoUltraRenderer {
 
         let borderColor: UIColor
         if telemetry.hasFault {
-            borderColor = Self.ember.withAlphaComponent(0.85)
+            borderColor = Self.ember.withAlphaComponent(0.90)
         } else if motorFresh && telemetry.sideStandDown {
-            borderColor = Self.amber.withAlphaComponent(0.80)
+            borderColor = Self.amber.withAlphaComponent(0.85)
         } else if regen {
-            borderColor = Self.kelp.withAlphaComponent(0.65)
+            borderColor = Self.kelp.withAlphaComponent(0.75)
         } else {
-            borderColor = UIColor(white: 1, alpha: 0.22)
+            borderColor = Self.amber.withAlphaComponent(0.55)
         }
-        // 底部 1px 分隔线，清晰区分顶部状态条与下方 CarPlay 画面
         borderColor.setFill()
-        UIRectFill(CGRect(x: rect.minX, y: rect.maxY - 1.0, width: rect.width, height: 1.0))
+        UIRectFill(CGRect(x: rect.minX, y: rect.maxY - 2.0, width: rect.width, height: 2.0))
 
         let cy = rect.midY
+        let clockText = Self.formattedClock()
+        let weatherSnap = AppWeatherService.shared.snapshot
+        let ambientStr = weatherSnap.updatedAt.isEmpty ? "--" : "\(weatherSnap.temperature)"
 
-        // 转向灯
+        // 左转 / 右转箭头（分别位于最左侧与最右侧）
         let turnIdle = Self.amber.withAlphaComponent(0.18)
-        let turnLit = Self.amber.withAlphaComponent(blinkOn ? 1.0 : 0.20)
-        drawTurnArrow(cx: rect.minX + 20, cy: cy, r: 8, left: true,
+        let turnLit = Self.amber.withAlphaComponent(blinkOn ? 1.0 : 0.22)
+        drawTurnArrow(cx: rect.minX + 22, cy: cy, r: 10, left: true,
                       color: (dashFresh && telemetry.leftTurn) ? turnLit : turnIdle)
-        drawTurnArrow(cx: rect.maxX - 20, cy: cy, r: 8, left: false,
+        drawTurnArrow(cx: rect.maxX - 22, cy: cy, r: 10, left: false,
                       color: (dashFresh && telemetry.rightTurn) ? turnLit : turnIdle)
+
+        // 右侧固定：时间 + 灯光
+        drawDivider(x: rect.minX + 838, cy: cy, height: 58)
+        drawText(clockText, x: rect.minX + 912, yCenter: rect.minY + 28,
+                 font: Self.digitFont(32), color: Self.bone, anchor: .center)
+        let headOn = dashFresh && (telemetry.highBeam || telemetry.lowBeam || telemetry.positionLamp)
+        let headColor: UIColor = !dashFresh ? Self.amber.withAlphaComponent(0.70)
+            : (telemetry.highBeam ? Self.iceCyan : (telemetry.lowBeam ? Self.bone : Self.amber))
+        drawHeadlightIcon(cx: rect.minX + 884, cy: rect.minY + 62, size: 17, on: headOn,
+                          highBeam: telemetry.highBeam, color: headColor)
+        drawText(dashFresh ? telemetry.headlightText : "--", x: rect.minX + 902, yCenter: rect.minY + 62,
+                 font: Self.labelFont(16, weight: .semibold), color: headColor, anchor: .left)
+
+        // 气温（无 OBD 时也显示）
+        drawDivider(x: rect.minX + 630, cy: cy, height: 58)
+        drawText("气温", x: rect.minX + 682, yCenter: rect.minY + 20,
+                 font: Self.labelFont(15, weight: .bold), color: Self.amber, anchor: .center)
+        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 682, yCenter: rect.minY + 56,
+                       valueFont: Self.digitFont(32), unitFont: Self.labelFont(14, weight: .semibold),
+                       valueColor: Self.bone, unitColor: Self.ash, anchor: .center, spacing: 2)
 
         if !anyFresh {
             let statusText: String
@@ -687,30 +723,33 @@ final class ZeehoUltraRenderer {
             let dotRect = CGRect(x: rect.minX + 46, y: cy - 5, width: 10, height: 10)
             dotColor.setFill()
             UIBezierPath(ovalIn: dotRect).fill()
-            drawText(statusText, x: rect.minX + 66, yCenter: cy,
+            drawText(statusText, x: rect.minX + 64, yCenter: cy,
                      font: Self.labelFont(18, weight: .semibold), color: Self.bone, anchor: .left)
-            drawText("Ultra HUD", x: rect.maxX - 42, yCenter: cy,
-                     font: Self.labelFont(14, weight: .medium), color: Self.ash, anchor: .right)
             return
         }
 
-        // 档位标识（直角矩形）
-        let gear = motorFresh ? (telemetry.driveGear ?? "-") : "-"
-        let gearBg: UIColor = gear == "P" ? Self.ash.withAlphaComponent(0.28)
-            : (gear == "D" ? Self.iceCyan.withAlphaComponent(0.25) : UIColor(white: 1, alpha: 0.12))
-        let gearTextColor: UIColor = gear == "P" ? Self.amber : (gear == "D" ? Self.iceCyan : Self.ash)
-        let gearRect = CGRect(x: rect.minX + 38, y: cy - 15, width: 32, height: 30)
-        gearBg.setFill()
-        UIRectFill(gearRect)
-        drawText(gear, x: gearRect.midX, yCenter: cy, font: Self.digitFont(19), color: gearTextColor, anchor: .center)
+        // 左转箭头右侧（第一行：电量 + 电压 | 模式 + 功率；第二行：电量条 + 续航）
+        let socVal = batteryFresh ? telemetry.soc : nil
+        let socStr = socVal.map { String(format: "%.0f", min(100, max(0, $0))) } ?? "--"
+        let socColor: UIColor = {
+            guard let socVal else { return Self.ash }
+            if telemetry.isCharging || regen { return Self.kelp }
+            if socVal <= 15 { return Self.ember }
+            if socVal <= 30 { return Self.amber }
+            return Self.kelp
+        }()
+        drawMetricPair(value: socStr, unit: "%", x: rect.minX + 42, yCenter: rect.minY + 28,
+                       valueFont: Self.digitFont(30), unitFont: Self.digitFont(15),
+                       valueColor: socColor, unitColor: socColor.withAlphaComponent(0.85), anchor: .left, spacing: 1)
 
-        // 车速
-        let speedStr = (motorFresh || dashFresh) ? telemetry.speedKmh.map { String(format: "%.0f", max(0, $0)) } ?? "--" : "--"
-        drawMetricPair(value: speedStr, unit: "km/h", x: rect.minX + 82, yCenter: cy,
-                       valueFont: Self.digitFont(30), unitFont: Self.labelFont(12, weight: .semibold),
-                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left, spacing: 3)
+        let voltVal = (batteryFresh || motorFresh) ? telemetry.voltageV : nil
+        let voltStr = voltVal.map { String(format: "%.1f", $0) } ?? "--"
+        drawMetricPair(value: voltStr, unit: "V", x: rect.minX + 194, yCenter: rect.minY + 29,
+                       valueFont: Self.digitFont(25), unitFont: Self.labelFont(13, weight: .semibold),
+                       valueColor: Self.iceCyan, unitColor: Self.ash, anchor: .right, spacing: 1)
 
-        // 驾驶模式
+        drawDivider(x: rect.minX + 204, cy: rect.minY + 28, height: 28)
+
         let modeTitle = motorFresh ? (telemetry.isCruise ? "巡航" : telemetry.driveMode.description) : "待机"
         let modeColor: UIColor
         if !motorFresh {
@@ -724,65 +763,64 @@ final class ZeehoUltraRenderer {
             case .sport: modeColor = Self.amber
             }
         }
-        let modeRect = CGRect(x: rect.minX + 184, y: cy - 14, width: 58, height: 28)
-        modeColor.withAlphaComponent(0.20).setFill()
+        let modeRect = CGRect(x: rect.minX + 214, y: rect.minY + 13, width: 60, height: 30)
+        modeColor.withAlphaComponent(0.22).setFill()
         UIRectFill(modeRect)
-        drawText(modeTitle, x: modeRect.midX, yCenter: cy,
-                 font: Self.labelFont(14, weight: .bold), color: modeColor, anchor: .center)
+        drawText(modeTitle, x: modeRect.midX, yCenter: modeRect.midY,
+                 font: Self.labelFont(17, weight: .bold), color: modeColor, anchor: .center)
 
-        // 功率
         let powerKw = (motorFresh || batteryFresh) ? telemetry.powerW.map { $0 / 1000.0 } : nil
         let powerStr = powerKw.map { String(format: "%.1f", $0) } ?? "--"
         let powerColor = regen ? Self.kelp : ((powerKw ?? 0) >= 6.0 ? Self.amber : Self.bone)
-        drawMetricPair(value: powerStr, unit: regen ? "kW 回充" : "kW", x: rect.minX + 254, yCenter: cy,
-                       valueFont: Self.digitFont(24), unitFont: Self.labelFont(12, weight: .semibold),
-                       valueColor: powerColor, unitColor: regen ? Self.kelp : Self.ash, anchor: .left, spacing: 3)
+        drawMetricPair(value: powerStr, unit: regen ? "kW 回充" : "kW", x: rect.minX + 284, yCenter: rect.minY + 28,
+                       valueFont: Self.digitFont(29), unitFont: Self.labelFont(14, weight: .bold),
+                       valueColor: powerColor, unitColor: regen ? Self.kelp : Self.amber, anchor: .left, spacing: 3)
 
-        drawDivider(x: rect.minX + 370, cy: cy, height: 26)
-
-        // 电量 SOC + 电量条
-        let socVal = batteryFresh ? telemetry.soc : nil
-        let socStr = socVal.map { String(format: "%.0f", min(100, max(0, $0))) } ?? "--"
-        let socColor: UIColor = {
-            guard let socVal else { return Self.ash }
-            if telemetry.isCharging || regen { return Self.kelp }
-            if socVal <= 15 { return Self.ember }
-            if socVal <= 30 { return Self.amber }
-            return Self.kelp
-        }()
-        drawMetricPair(value: socStr, unit: "%", x: rect.minX + 382, yCenter: cy,
-                       valueFont: Self.digitFont(25), unitFont: Self.digitFont(14),
-                       valueColor: socColor, unitColor: socColor.withAlphaComponent(0.8), anchor: .left, spacing: 2)
-
-        let barRect = CGRect(x: rect.minX + 452, y: cy - 4, width: 50, height: 8)
+        // 第二行：电池电量条 + 右侧紧跟「续航 144 km」
+        let barRect = CGRect(x: rect.minX + 42, y: rect.minY + 57, width: 150, height: 10)
         UIColor(white: 1, alpha: 0.14).setFill()
         UIRectFill(barRect)
         if let socVal {
             let frac = CGFloat(min(1.0, max(0.0, socVal / 100.0)))
-            let fillW = max(4, barRect.width * frac)
+            let fillW = max(5, barRect.width * frac)
             socColor.setFill()
             UIRectFill(CGRect(x: barRect.minX, y: barRect.minY, width: fillW, height: barRect.height))
         }
 
-        // 续航
         let effRange = telemetry.effectiveRange(at: now)
         let rangeStr = effRange.map { String(format: "%.0f", max(0, $0.km)) } ?? "--"
-        drawMetricPair(value: "续航 \(rangeStr)", unit: "km", x: rect.minX + 514, yCenter: cy,
-                       valueFont: Self.labelFont(15, weight: .semibold), unitFont: Self.labelFont(12, weight: .medium),
-                       valueColor: Self.bone, unitColor: Self.ash, anchor: .left, spacing: 3)
+        drawMetricPair(value: "续航 \(rangeStr)", unit: "km", x: rect.minX + 206, yCenter: rect.minY + 62,
+                       valueFont: Self.labelFont(20, weight: .semibold), unitFont: Self.labelFont(14, weight: .bold),
+                       valueColor: Self.bone, unitColor: Self.amber, anchor: .left, spacing: 3)
 
-        drawDivider(x: rect.minX + 638, cy: cy, height: 26)
+        // 中间正上方：车速数字严格居中对齐屏幕中线 (x = 512) 即 CarPlay 车速圆圈正上方
+        drawDivider(x: rect.minX + 394, cy: cy, height: 58)
+        let gear = motorFresh ? (telemetry.driveGear ?? "-") : "-"
+        let gearBg: UIColor = gear == "P" ? Self.ember.withAlphaComponent(0.24)
+            : (gear == "D" ? Self.iceCyan.withAlphaComponent(0.25) : UIColor(white: 1, alpha: 0.12))
+        let gearStroke: UIColor = gear == "P" ? Self.ember.withAlphaComponent(0.90)
+            : (gear == "D" ? Self.iceCyan.withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.25))
+        let gearTextColor: UIColor = gear == "P" ? Self.amber : (gear == "D" ? Self.iceCyan : Self.ash)
+        let speedCenterX = rect.midX
+        let gearRect = CGRect(x: speedCenterX - 102, y: cy - 32, width: 60, height: 64)
+        gearBg.setFill()
+        UIRectFill(gearRect)
+        gearStroke.setStroke()
+        let gearBorder = UIBezierPath(rect: gearRect.insetBy(dx: 1, dy: 1))
+        gearBorder.lineWidth = 2.0
+        gearBorder.stroke()
+        drawText(gear, x: gearRect.midX, yCenter: gearRect.midY,
+                 font: Self.digitFont(40), color: gearTextColor, anchor: .center)
 
-        // 电压
-        let voltVal = (batteryFresh || motorFresh) ? telemetry.voltageV : nil
-        let voltStr = voltVal.map { String(format: "%.1f", $0) } ?? "--"
-        drawMetricPair(value: voltStr, unit: "V", x: rect.minX + 650, yCenter: cy,
-                       valueFont: Self.digitFont(22), unitFont: Self.labelFont(12, weight: .semibold),
-                       valueColor: Self.iceCyan, unitColor: Self.ash, anchor: .left, spacing: 2)
+        let speedStr = (motorFresh || dashFresh) ? telemetry.speedKmh.map { String(format: "%.0f", max(0, $0)) } ?? "--" : "--"
+        let speedFont = Self.digitFont(62)
+        let speedSize = (speedStr as NSString).size(withAttributes: [.font: speedFont])
+        drawText(speedStr, x: speedCenterX, yCenter: cy,
+                 font: speedFont, color: Self.bone, anchor: .center)
+        drawText("km/h", x: speedCenterX + speedSize.width * 0.5 + 6, yCenter: cy + 8,
+                 font: Self.labelFont(16, weight: .semibold), color: Self.ash, anchor: .left)
 
-        drawDivider(x: rect.minX + 738, cy: cy, height: 26)
-
-        // 电机温度
+        // 电机温度（与气温并排放在一起）
         let motorTempVal = motorFresh ? telemetry.motorTempC : nil
         let motorTempStr = motorTempVal.map { String(format: "%.0f", $0) } ?? "--"
         let motorTempColor: UIColor = {
@@ -791,22 +829,12 @@ final class ZeehoUltraRenderer {
             if motorTempVal >= 75 { return Self.amber }
             return Self.bone
         }()
-        drawText("电机", x: rect.minX + 750, yCenter: cy,
-                 font: Self.labelFont(13, weight: .medium), color: Self.ash, anchor: .left)
-        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 784, yCenter: cy,
-                       valueFont: Self.digitFont(22), unitFont: Self.labelFont(12, weight: .semibold),
-                       valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.8), anchor: .left, spacing: 2)
-
-        drawDivider(x: rect.minX + 894, cy: cy, height: 26)
-
-        // 灯光状态
-        let headOn = dashFresh && (telemetry.highBeam || telemetry.lowBeam || telemetry.positionLamp)
-        let headColor: UIColor = !dashFresh ? Self.ash
-            : (telemetry.highBeam ? Self.iceCyan : (telemetry.lowBeam ? Self.bone : Self.ash))
-        drawHeadlightIcon(cx: rect.maxX - 106, cy: cy, size: 17, on: headOn,
-                          highBeam: telemetry.highBeam, color: headColor)
-        drawText(dashFresh ? telemetry.headlightText : "--", x: rect.maxX - 88, yCenter: cy,
-                 font: Self.labelFont(13, weight: .semibold), color: headColor, anchor: .left)
+        drawDivider(x: rect.minX + 734, cy: rect.minY + 42, height: 38)
+        drawText("电机", x: rect.minX + 786, yCenter: rect.minY + 20,
+                 font: Self.labelFont(15, weight: .bold), color: Self.amber, anchor: .center)
+        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 786, yCenter: rect.minY + 56,
+                       valueFont: Self.digitFont(32), unitFont: Self.labelFont(14, weight: .semibold),
+                       valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.85), anchor: .center, spacing: 2)
     }
 
     // MARK: - Full Screen Ultra Cluster (1024 x 600)
