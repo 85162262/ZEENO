@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.12",
+          "buildVersion": "17",
+          "date": "2026-12-17T09:34:55Z",
+          "localizedDescription": "- 全屏仪表新增控制器温度与电机温度上下叠放显示（控温 / 电机），按温度阈值变色提示；气温区域位置同步微调。 - 版本号 1.0.12（Build 17）。",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.12/ZEENO-1.0.12-unsigned.ipa",
+          "size": 15682735,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.11",
           "buildVersion": "16",
           "date": "2026-12-17T09:09:14Z",
