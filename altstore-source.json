@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.8",
+          "buildVersion": "13",
+          "date": "2026-12-17T01:43:53Z",
+          "localizedDescription": "- 蓝石（BlueStone / BST）蓝牙控制器改用独立协议驱动：连接后先发送官方 55 70 06 ... 15 19 ... 握手帧，再按 5Hz 发送 55 70 06 ... 40 01 ... 实时查询帧，替代此前误用的 SPD 0A55 指令。 - 新增蓝石实时帧解析：校验和帧头、CRC-32 与物理量范围校验，解析车速、电机转速、母线电压、电流、相电流与控制器温度，并接入车速/功…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.8/ZEENO-1.0.8-unsigned.ipa",
+          "size": 15673373,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.7",
           "buildVersion": "12",
           "date": "2026-12-16T16:15:49Z",
