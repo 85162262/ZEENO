@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.16",
+          "buildVersion": "21",
+          "date": "2026-12-19T14:56:30Z",
+          "localizedDescription": "- 去掉自动切网弹窗：移除 waitForLocalNetwork 启动时以及第 6 / 16 秒重试时自动调用 triggerSilentHotspotJoinIfConfigured() 的逻辑，避免系统「加入 Wi-Fi」弹窗抢走前台、重置无线接口并打断 0x4301 握手留下僵尸会话。手动点击「绑定/连接热点」按钮仍然保留。 - 增加 IP 稳定等待：发起 startSession 前的极…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.16/ZEENO-1.0.16-unsigned.ipa",
+          "size": 26906096,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.15",
           "buildVersion": "20",
           "date": "2026-12-17T14:57:07Z",
