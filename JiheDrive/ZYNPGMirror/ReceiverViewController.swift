@@ -161,6 +161,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// 2.1.35：60 FPS 是实验档，确认框点「仍然使用」后置位，避免每次改图标大小都再弹一次。
     private var highFrameRateConfirmed = false
     private let wifiPathMonitor = NWPathMonitor(requiredInterfaceType: .wifi)
+    private var wasOnBikeSubnet = false
+    private var wifiAutoStartWorkItem: DispatchWorkItem?
     private var idleNetworkPollTimer: DispatchSourceTimer?
     private var networkStartupTask: Task<Void, Never>?
     private var waitingForNetwork = false
@@ -271,15 +273,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard !didAttemptLaunchAutoStart else { return }
         didAttemptLaunchAutoStart = true
         guard !LANSimulator.isActive else { return }
-        let snap = btAutoStartManager.snapshot
-        guard snap.enabled, snap.hasAnyBinding else { return }
-        guard !running, !waitingForNetwork else { return }
+        guard !running, !waitingForNetwork, !stoppingGracefully else { return }
         guard ReceiverConfiguration.localIPv4Address(inSameSubnet24As: zeehoTargetAddress) != nil else {
+            wasOnBikeSubnet = false
             log("打开 App 自动投屏：当前不在极核热点网段，跳过")
             return
         }
-        log("打开 App 自动投屏：已在极核热点网段，准备启动 CarPlay")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        wasOnBikeSubnet = true
+        log("打开 App 自动投屏：已在极核热点网段，等待 Wi-Fi 稳定 1.5 秒后启动 CarPlay")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.handleAutoStartTrigger(reason: "打开 App 自动投屏")
         }
     }
@@ -342,6 +344,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 self?.refreshDetectedSSIDSilently()
                 self?.refreshNetworkSummary()
                 self?.evaluateDisconnectWatchdog()
+                self?.evaluateWiFiAutoStart()
             }
         }
         wifiPathMonitor.start(queue: DispatchQueue(label: "local.zynpg.jh.wifiPath"))
@@ -2600,6 +2603,34 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return ip
     }
 
+    /// 1.0.16：检测到手机刚连入极核热点 /24 网段（上升沿）时，等 Wi-Fi 路由稳定 2 秒后自动发起 CarPlay 投屏。
+    /// 不再自动弹出系统「加入 Wi-Fi」确认框，避免切网弹窗抢走前台打断 0x4301 握手。
+    private func evaluateWiFiAutoStart() {
+        let onBikeSubnet = ReceiverConfiguration.localIPv4Address(inSameSubnet24As: zeehoTargetAddress) != nil
+        if !onBikeSubnet {
+            wasOnBikeSubnet = false
+            wifiAutoStartWorkItem?.cancel()
+            wifiAutoStartWorkItem = nil
+            return
+        }
+        guard !wasOnBikeSubnet else { return }
+        wasOnBikeSubnet = true
+        guard !LANSimulator.isActive, !otaExclusiveSilenceActive else { return }
+        guard !running, !waitingForNetwork, !stoppingGracefully else { return }
+        wifiAutoStartWorkItem?.cancel()
+        log("检测到刚连入极核 Wi-Fi 网段，等待 2 秒稳定后自动启动 CarPlay")
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.wifiAutoStartWorkItem = nil
+            guard !self.running, !self.waitingForNetwork, !self.stoppingGracefully else { return }
+            guard !LANSimulator.isActive, !self.otaExclusiveSilenceActive else { return }
+            guard ReceiverConfiguration.localIPv4Address(inSameSubnet24As: self.zeehoTargetAddress) != nil else { return }
+            self.handleAutoStartTrigger(reason: "连入极核 Wi-Fi 自动投屏")
+        }
+        wifiAutoStartWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: workItem)
+    }
+
     private func waitForLocalNetwork(autoTriggered: Bool = false, triggerReason: String? = nil) {
         waitingForNetwork = true
         hotspotJoinDenied = false
@@ -2607,29 +2638,35 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         lastAutoWakeTriggerReason = nil
         setEditing(false)
         applyUIState(animated: true)
-        triggerSilentHotspotJoinIfConfigured()
+        // 1.0.16：不再在启动投屏时自动弹出 NEHotspotConfigurationManager 切网弹窗，
+        // 避免系统切网打断 CarPlay 0x4301 握手；需要切网时请在设置页手动点「连接热点」。
         if autoTriggered && UIApplication.shared.applicationState != .active {
             btAutoStartManager.postBackgroundWakeNotification(
                 title: "检测到车机蓝牙已连接",
-                body: "正在自动加入极核 Wi-Fi 并启动 CarPlay…"
+                body: "正在等待极核 Wi-Fi 稳定后启动 CarPlay…"
             )
         }
         let maxAttempts = autoTriggered ? 180 : 60
         networkStartupTask?.cancel()
         networkStartupTask = Task { [weak self] in
             var candidate: String?
+            var stableTicks = 0
             for attempt in 0..<maxAttempts {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard !Task.isCancelled, let self else { return }
                 if attempt % 4 == 0 {
                     self.refreshNetworkSummary()
                 }
-                if autoTriggered && (attempt == 24 || attempt == 64) && self.localCarPlayAddress == nil {
-                    self.triggerSilentHotspotJoinIfConfigured()
-                }
                 let address = self.localCarPlayAddress
                 let canContinueInCurrentState = autoTriggered || UIApplication.shared.applicationState == .active
-                if let address, address == candidate, canContinueInCurrentState {
+                if let address, address == candidate {
+                    stableTicks += 1
+                } else {
+                    candidate = address
+                    stableTicks = address == nil ? 0 : 1
+                }
+                // 连续 6 次（约 1.5 秒）拿到同一极核网段 IP 再启动 CarPlay 会话
+                if address != nil, stableTicks >= 6, canContinueInCurrentState {
                     self.waitingForNetwork = false
                     self.setEditing(true)
                     self.restartingAutomatically = self.networkRestartCount > 0
@@ -2637,7 +2674,6 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                     self.restartingAutomatically = false
                     return
                 }
-                candidate = address
             }
             guard let self else { return }
             self.stop(preserveFailure: true)

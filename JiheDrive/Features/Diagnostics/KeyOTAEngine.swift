@@ -454,7 +454,9 @@ final class KeyOTAEngine: ObservableObject {
         log("连接 \(host):\(port)…")
 
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw OTAError.notConnected }
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .wifi
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         connection = conn
         stateLock.lock()
         waitingReason = nil

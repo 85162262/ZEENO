@@ -517,6 +517,7 @@ final class LinkPhoneWallpaperPusher: ObservableObject {
 
         let params = NWParameters.tcp
         params.prohibitExpensivePaths = true
+        params.requiredInterfaceType = .wifi
         let conn = NWConnection(host: NWEndpoint.Host(trimmedHost), port: nwPort, using: params)
         let queue = DispatchQueue(label: "zeeno.wallpaper.probe")
         var finished = false
@@ -689,6 +690,7 @@ final class LinkPhoneWallpaperPusher: ObservableObject {
         }
         let params = NWParameters.tcp
         params.prohibitExpensivePaths = true
+        params.requiredInterfaceType = .wifi
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let queue = DispatchQueue(label: "zeeno.wallpaper.push")
 

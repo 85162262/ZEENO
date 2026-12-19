@@ -1,3 +1,11 @@
+# ZEENO 1.0.16
+
+## 更新内容（2026-12-19）
+- **修复切网弹窗导致 CarPlay 无法投屏的问题**：移除 `waitForLocalNetwork` 启动及重试时的自动 `NEHotspotConfigurationManager` 弹窗调用（保留手动点击「绑定/连接热点」按钮），避免系统弹窗抢走前台、重置无线接口并打断 `0x4301` 握手留下僵尸会话。
+- **Wi-Fi 稳定后自动投屏**：`wifiPathMonitor` 新增上升沿检测，连入极核 `/24` 网段并稳定 2 秒后自动启动 CarPlay；`waitForLocalNetwork` 改为连续 6 次（约 1.5 秒）获取同一极核 IP 再发起会话；放宽 `attemptLaunchAutoStartIfOnBikeNetwork` 条件，不强制依赖蓝牙绑定。
+- **强制指定 Wi-Fi 接口**：为 `DiagnosticsCore.swift`、`KeyOTAEngine.swift`、`DashboardThemeWallpaper.swift`、`LANSimulator.swift` 共 5 处 `NWConnection` 补上 `params.requiredInterfaceType = .wifi`，防止有 5G 信号时局域网探测包走错蜂窝网卡。
+- 版本号 **1.0.16（Build 21）**；Widget 扩展同步为 **1.0.16（Build 21）**。
+
 # 更新日志
 
 ZEENO 1.0.x 正式版更新记录，最新在前。

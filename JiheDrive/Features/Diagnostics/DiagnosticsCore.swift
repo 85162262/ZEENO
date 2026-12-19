@@ -150,7 +150,9 @@ enum TCPProbe {
         }
 
         let queue = DispatchQueue(label: "local.zynpj.diag.probe.\(port)")
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .wifi
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let start = Date()
         let box = Box()
 
