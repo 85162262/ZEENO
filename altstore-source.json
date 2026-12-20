@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.18",
+          "buildVersion": "25",
+          "date": "2026-12-20T09:38:39Z",
+          "localizedDescription": "- 网络超时与安全解包：AppWeather.swift 移除 2 处 components.url! 强制解包并增加 10 秒超时；AmapChargerService.swift 同样改为 10 秒超时，切到无外网车机 Wi-Fi 时不再长时间干等。 - 移除 12 处弃用的 UserDefaults.synchronize()：清理 WidgetSnapshot.swift、ZeehoCli…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.18/ZEENO-1.0.18-unsigned.ipa",
+          "size": 26986721,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.17",
           "buildVersion": "24",
           "date": "2026-12-20T03:34:23Z",
