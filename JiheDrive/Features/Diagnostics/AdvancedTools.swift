@@ -43,7 +43,8 @@ final class MirrorDebugHub: ObservableObject {
         lock.lock()
         sender = send
         lock.unlock()
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.attached = true
             self.lastError = nil
         }
@@ -53,16 +54,16 @@ final class MirrorDebugHub: ObservableObject {
         lock.lock()
         sender = nil
         lock.unlock()
-        DispatchQueue.main.async { self.attached = false }
+        DispatchQueue.main.async { [weak self] in self?.attached = false }
     }
 
     func observe(direction: String, command: UInt32, payload: Data) {
         let frame = Frame(date: Date(), direction: direction, command: command, payload: payload)
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.frames.append(frame)
             if self.frames.count > 300 {
-                self.frames.removeFirst(self.frames.count - 300)
-            }
+                self.frames.removeFirst(self.frames.count - 300) }
         }
     }
 
@@ -71,22 +72,22 @@ final class MirrorDebugHub: ObservableObject {
         let sender = self.sender
         lock.unlock()
         guard let sender else {
-            DispatchQueue.main.async { self.lastError = "镜像通道未建立：先开始投屏，等仪表回连控制端口" }
+            DispatchQueue.main.async { [weak self] in self?.lastError = "镜像通道未建立：先开始投屏，等仪表回连控制端口" }
             return false
         }
         let ok = sender(command, payload)
         if ok {
             observe(direction: "TX", command: command, payload: payload)
-            DispatchQueue.main.async { self.lastError = nil }
+            DispatchQueue.main.async { [weak self] in self?.lastError = nil }
         } else {
-            DispatchQueue.main.async { self.lastError = "发送失败：控制通道已断开或写入超时" }
+            DispatchQueue.main.async { [weak self] in self?.lastError = "发送失败：控制通道已断开或写入超时" }
         }
         return ok
     }
 
     func sendJSON(command: UInt32, object: [String: Any]) -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
-            DispatchQueue.main.async { self.lastError = "JSON 序列化失败" }
+            DispatchQueue.main.async { [weak self] in self?.lastError = "JSON 序列化失败" }
             return false
         }
         return send(command: command, payload: data)
@@ -160,13 +161,15 @@ final class FirmwareHTTPServer: ObservableObject {
             switch state {
             case .ready:
                 let ip = diagWiFiIPv4Address() ?? "本机IP"
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
                     self.addressText = "http://\(ip):\(port)"
                     self.running = true
                 }
                 DiagnosticsLog.shared.append("p2p", "文件服务器已启动: \(self.addressText)/mmi_upgrade_files.txt", tone: 1)
             case .failed(let error):
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
                     self.running = false
                     self.lastError = "文件服务器启动失败: \(error.localizedDescription)"
                 }
@@ -185,7 +188,8 @@ final class FirmwareHTTPServer: ObservableObject {
     func stop() {
         listener?.cancel()
         listener = nil
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.running = false
             self.addressText = ""
         }
@@ -232,7 +236,8 @@ final class FirmwareHTTPServer: ObservableObject {
         let decoded = path.removingPercentEncoding ?? path
         let peer = connection.endpoint.debugDescription
         let entry = "\(Self.clock()) \(peer) \(first)"
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.requests.append(entry)
             if self.requests.count > 200 { self.requests.removeFirst(self.requests.count - 200) }
         }

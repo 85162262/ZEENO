@@ -6,7 +6,7 @@ struct TasksPageView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var center = TaskCenter()
-    @StateObject private var signin = SigninStore.shared
+    @ObservedObject private var signin = SigninStore.shared
 
     @AppStorage("tasks.postContent") private var postContent = ""
     @AppStorage("tasks.intervalMs") private var intervalMs = 2000

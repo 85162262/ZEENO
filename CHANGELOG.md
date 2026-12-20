@@ -1,3 +1,12 @@
+# ZEENO 1.0.18
+
+## 更新内容（2026-12-20）
+- **网络超时与安全解包**：`AppWeather.swift` 移除 `components.url!` 强解包并设为 10 秒超时；`AmapChargerService.swift` 改为 10 秒超时，切到无外网车机 Wi-Fi 时不再长时间卡等。
+- **全局屏幕常亮防互踩**：新增 `IdleTimerManager`（基于 owner 集合引用计数），替代 `ReceiverViewController.swift` 与 `SystemDiagnosticsView.swift` 共 9 处直接覆写 `UIApplication.shared.isIdleTimerDisabled`。
+- **SwiftUI 单例规范化**：`SettingsView.swift`、`TasksPageView.swift`、`VehicleView.swift` 共 6 处 `.shared` 单例由 `@StateObject` 改为 `@ObservedObject`。
+- **移除弃用 API 与节能**：移除 12 处已弃用的 `UserDefaults.synchronize()`；15 处 `DispatchQueue.main.async { self.xxx }` 补全 `[weak self]`；`ExternalControllerBLETransport.swift` 关闭重复广播包上报（`AllowDuplicatesKey: false`）降低扫描耗电。
+- 版本号 **1.0.18（Build 25）**；Widget 扩展同步为 **1.0.18（Build 25）**。
+
 # ZEENO 1.0.17
 
 ## 更新内容（2026-12-19）

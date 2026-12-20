@@ -286,7 +286,10 @@ final class AppWeatherService: NSObject, CLLocationManagerDelegate {
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "forecast_days", value: "3"),
         ]
-        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        guard let url = components.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        let (data, _) = try await URLSession.shared.data(for: request)
         return try JSONDecoder().decode(ForecastResponse.self, from: data)
     }
 
@@ -298,7 +301,10 @@ final class AppWeatherService: NSObject, CLLocationManagerDelegate {
             URLQueryItem(name: "current", value: "us_aqi,pm2_5,pm10"),
             URLQueryItem(name: "timezone", value: "auto"),
         ]
-        let (data, _) = try await URLSession.shared.data(from: components.url!)
+        guard let url = components.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        let (data, _) = try await URLSession.shared.data(for: request)
         return try JSONDecoder().decode(AirResponse.self, from: data)
     }
 

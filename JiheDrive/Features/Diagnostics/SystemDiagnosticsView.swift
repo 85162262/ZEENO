@@ -202,10 +202,10 @@ struct SystemDiagnosticsView: View {
             }
         }
         .onChange(of: keepAwake) { value in
-            UIApplication.shared.isIdleTimerDisabled = value
+            IdleTimerManager.setActive(value, owner: "diagnostics.keepAwake")
         }
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = keepAwake
+            IdleTimerManager.setActive(keepAwake, owner: "diagnostics.keepAwake")
         }
     }
 
@@ -1663,11 +1663,11 @@ struct KeyOTAPushView: View {
             return
         }
         errorText = nil
-        UIApplication.shared.isIdleTimerDisabled = true
+        IdleTimerManager.setActive(true, owner: "ota.stagedFlash")
         Task {
             await engine.triggerStagedFlash(host: target, port: OTAWire.defaultPort)
             await MainActor.run {
-                UIApplication.shared.isIdleTimerDisabled = false
+                IdleTimerManager.setActive(false, owner: "ota.stagedFlash")
             }
         }
     }
@@ -1700,11 +1700,11 @@ struct KeyOTAPushView: View {
         }
         errorText = nil
         let flash = triggerFlash
-        UIApplication.shared.isIdleTimerDisabled = true
+        IdleTimerManager.setActive(true, owner: "ota.push")
         Task {
             await engine.push(fileURL: url, host: target, port: OTAWire.defaultPort, triggerFlash: flash)
             await MainActor.run {
-                UIApplication.shared.isIdleTimerDisabled = false
+                IdleTimerManager.setActive(false, owner: "ota.push")
             }
         }
     }

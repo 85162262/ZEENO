@@ -2418,7 +2418,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         stopDisconnectWatchdog()
         setEditing(false)
         applyUIState(animated: true)
-        UIApplication.shared.isIdleTimerDisabled = true
+        IdleTimerManager.setActive(true, owner: "carplay.mirror")
         updateZeehoStatus("正在连接 \(LANSimulator.host):\(LANSimulator.port)…")
 
         // 不建 RTSP 监听、不传 MFi 身份、不启动 sameDevice（iAP2 认证）。
@@ -2553,7 +2553,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         startDisconnectWatchdog()
         setEditing(false)
         applyUIState(animated: true)
-        UIApplication.shared.isIdleTimerDisabled = true
+        IdleTimerManager.setActive(true, owner: "carplay.mirror")
         updateZeehoStatus("正在连接 \(zeehoTargetAddress)…")
 
         if autoTriggered && UIApplication.shared.applicationState != .active {
@@ -2771,7 +2771,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         receiver.onListening = nil
         sameDevice.stop(markClean: markSessionClean)
         receiver.stop()
-        UIApplication.shared.isIdleTimerDisabled = false
+        IdleTimerManager.setActive(false, owner: "carplay.mirror")
         setEditing(true)
         updateIdleSummary()
         log("CarPlay 推流已停止")

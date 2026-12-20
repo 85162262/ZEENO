@@ -39,7 +39,6 @@ enum CommunityTask {
         UserDefaults.standard.set(true, forKey: key)
         let defaults = UserDefaults(suiteName: WidgetSnapshot.suiteName)
         defaults?.set(true, forKey: key)
-        defaults?.synchronize()
     }
 
     /// 今日社区是否完成：本地日期标记或积分明细显示四项已拿满。

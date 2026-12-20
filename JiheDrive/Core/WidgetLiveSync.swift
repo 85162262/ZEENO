@@ -528,7 +528,6 @@ enum WidgetLiveSync {
             defaults?.set(true, forKey: versionKey)
             defaults?.set(todayKey, forKey: "widget_points_baseline_date")
             defaults?.set(baseline, forKey: "widget_points_baseline")
-            defaults?.synchronize()
         }
         return (total, max(0, total - baseline, alreadyToday))
     }

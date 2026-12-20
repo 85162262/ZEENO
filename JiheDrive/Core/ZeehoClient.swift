@@ -34,7 +34,6 @@ final class ZeehoClient {
         if let uid = store.value(for: .userId), !uid.isEmpty {
             UserDefaults(suiteName: WidgetSnapshot.suiteName)?.set(uid, forKey: "sessionUserId")
         }
-        UserDefaults(suiteName: WidgetSnapshot.suiteName)?.synchronize()
     }
 
     var token: String? {
@@ -50,7 +49,6 @@ final class ZeehoClient {
             } else {
                 defaults?.removeObject(forKey: "sessionToken")
             }
-            defaults?.synchronize()
         }
     }
 
@@ -67,7 +65,6 @@ final class ZeehoClient {
             } else {
                 defaults?.removeObject(forKey: "sessionUserId")
             }
-            defaults?.synchronize()
         }
     }
 

@@ -223,7 +223,7 @@ final class AppCoverCache {
                let image = Self.downsampled(data) {
                 self.cache.setObject(image, forKey: url as NSString)
                 self.inFlight.remove(url)
-                DispatchQueue.main.async { self.onLoaded?() }
+                DispatchQueue.main.async { [weak self] in self?.onLoaded?() }
                 return
             }
 
@@ -235,7 +235,7 @@ final class AppCoverCache {
                     try? data.write(to: path, options: .atomic)
                 }
                 self.cache.setObject(image, forKey: url as NSString)
-                DispatchQueue.main.async { self.onLoaded?() }
+                DispatchQueue.main.async { [weak self] in self?.onLoaded?() }
             }.resume()
         }
     }

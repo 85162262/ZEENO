@@ -93,7 +93,8 @@ final class WorkBuddyVoice {
                 guard let self else { return }
                 if let result {
                     let text = result.bestTranscription.formattedString
-                    DispatchQueue.main.async {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
                         self.lastText = text
                         self.onPartial?(text)
                         if result.isFinal { self.finish(text) }
@@ -101,7 +102,7 @@ final class WorkBuddyVoice {
                 }
                 if error != nil, self.isListening {
                     // 静音超时、网络抖动都会走到这里：拿已有的半句话收尾，不弹错。
-                    DispatchQueue.main.async { self.finish(nil) }
+                    DispatchQueue.main.async { [weak self] in self?.finish(nil) }
                 }
             }
 

@@ -179,7 +179,7 @@ final class ExternalControllerBLETransport: NSObject, ControllerBLETransport, CB
         let needsScan = userScanning || fallbackScanWhileConnecting || (activePeripheral == nil && (pendingDeviceID != nil || (pendingNameHint?.isEmpty == false)))
         if needsScan {
             if !mgr.isScanning {
-                mgr.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+                mgr.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
             }
         } else if mgr.isScanning {
             mgr.stopScan()

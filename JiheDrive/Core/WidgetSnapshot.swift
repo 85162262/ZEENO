@@ -214,7 +214,6 @@ enum WidgetSnapshot {
 
     static func markSignedToday() {
         suiteDefaults()?.set(CommunityTask.todayKey(), forKey: lastSignDateKey)
-        suiteDefaults()?.synchronize()
     }
 
     static func lotteryClaimedToday() -> Bool {
@@ -223,7 +222,6 @@ enum WidgetSnapshot {
 
     static func markLotteryClaimed() {
         suiteDefaults()?.set(CommunityTask.todayKey(), forKey: lastBlindBoxDateKey)
-        suiteDefaults()?.synchronize()
     }
 
 #if !WIDGET_EXTENSION
@@ -366,13 +364,11 @@ enum WidgetSnapshot {
             for (key, value) in payload where key != "userSelectedVin" {
                 defaults.set(value, forKey: key)
             }
-            defaults.synchronize()
         }
         let standard = UserDefaults.standard
         for (key, value) in payload where key != "sessionToken" {
             standard.set(value, forKey: "widget_\(key)")
         }
-        standard.synchronize()
 
         if let url = snapshotURL(),
            let data = try? JSONSerialization.data(withJSONObject: payload) {
@@ -520,11 +516,9 @@ enum WidgetSnapshot {
         KeychainStore.shared.set(value.isEmpty ? nil : value, for: .selectedVin)
         suiteDefaults()?.set(value, forKey: "userSelectedVin")
         suiteDefaults()?.set(value, forKey: "selectedVin")
-        suiteDefaults()?.synchronize()
         UserDefaults.standard.set(value, forKey: "jihe.selected.vin")
         UserDefaults.standard.set(value, forKey: "widget_selectedVin")
         UserDefaults.standard.set(value, forKey: "selectedVin")
-        UserDefaults.standard.synchronize()
         if let url = selectedVinFileURL() {
             try? value.data(using: .utf8)?.write(to: url, options: [.atomic])
         }
@@ -696,7 +690,6 @@ enum WidgetSnapshot {
             try? payload.write(to: url, options: [.atomic])
         }
         suiteDefaults()?.set(payload, forKey: "widget_image_\(key)")
-        suiteDefaults()?.synchronize()
         if sameVin(targetVin, selectedVin()) {
             KeychainStore.shared.setData(payload, for: .widgetImage)
             if let generic = imageFileURL() {

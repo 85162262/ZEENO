@@ -301,7 +301,7 @@ final class KeyOTAEngine: ObservableObject {
             let verify = try await request(.otaEnd, timeout: 60, expecting: .otaVerify)
             setPhase(.verifying)
             let verifyText = String(data: verify, encoding: .utf8) ?? "\(verify.count) 字节"
-            DispatchQueue.main.async { self.verifyResponse = verifyText }
+            DispatchQueue.main.async { [weak self] in self?.verifyResponse = verifyText }
             log("校验响应：\(verifyText)", tone: 1)
             setPhase(.success)
             log("已发送独立 OTA 命令；仪表开始 VerifyChecksum 与底层刷写", tone: 1)
@@ -362,7 +362,7 @@ final class KeyOTAEngine: ObservableObject {
                 let version = try await request(.version, timeout: 5, expecting: .version)
                 if let text = String(data: version, encoding: .utf8) {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    DispatchQueue.main.async { self.instrumentVersion = trimmed.isEmpty ? "（空）" : trimmed }
+                    DispatchQueue.main.async { [weak self] in self?.instrumentVersion = trimmed.isEmpty ? "（空）" : trimmed }
                     log("仪表版本：\(trimmed)", tone: 1)
                 }
             } catch {
@@ -432,7 +432,7 @@ final class KeyOTAEngine: ObservableObject {
             setPhase(.verifying)
 
             let verifyText = String(data: verify, encoding: .utf8) ?? "\(verify.count) 字节"
-            DispatchQueue.main.async { self.verifyResponse = verifyText }
+            DispatchQueue.main.async { [weak self] in self?.verifyResponse = verifyText }
             log("校验响应：\(verifyText)", tone: 1)
 
             setPhase(.success)
@@ -556,7 +556,7 @@ final class KeyOTAEngine: ObservableObject {
         switch cmd {
         case .version:
             if let text = String(data: payload, encoding: .utf8) {
-                DispatchQueue.main.async { self.instrumentVersion = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                DispatchQueue.main.async { [weak self] in self?.instrumentVersion = text.trimmingCharacters(in: .whitespacesAndNewlines) }
             }
         case .log:
             if shouldLog, let text = String(data: payload, encoding: .utf8), !text.isEmpty {
@@ -564,7 +564,7 @@ final class KeyOTAEngine: ObservableObject {
             }
         case .otaVerify:
             if let text = String(data: payload, encoding: .utf8) {
-                DispatchQueue.main.async { self.verifyResponse = text }
+                DispatchQueue.main.async { [weak self] in self?.verifyResponse = text }
             }
         default:
             break
@@ -676,12 +676,13 @@ final class KeyOTAEngine: ObservableObject {
         stateLock.lock()
         currentPhase = next
         stateLock.unlock()
-        DispatchQueue.main.async { self.phase = next }
+        DispatchQueue.main.async { [weak self] in self?.phase = next }
     }
 
     private func publishProgress(_ sent: Int, total: Int) {
         let percent = total > 0 ? Double(sent) / Double(total) : 0
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.sentBytes = sent
             self.totalBytes = total
             self.progress = percent
@@ -778,9 +779,7 @@ final class OTAImportInbox: ObservableObject {
 
     func receive(_ url: URL) {
         let name = url.lastPathComponent
-        DispatchQueue.main.async {
-            self.pendingName = name
-        }
+        DispatchQueue.main.async { [weak self] in self?.pendingName = name }
         DispatchQueue.global(qos: .userInitiated).async {
             let secured = url.startAccessingSecurityScopedResource()
             defer { if secured { url.stopAccessingSecurityScopedResource() } }

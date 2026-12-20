@@ -17,7 +17,7 @@ struct SettingsView: View {
     @State private var showSigninDetail = false
     @State private var showCoffee = false
     @State private var showDiagnostics = false
-    @StateObject private var signin = SigninStore.shared
+    @ObservedObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
     var body: some View {

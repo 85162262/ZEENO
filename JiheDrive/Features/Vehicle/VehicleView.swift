@@ -22,10 +22,10 @@ struct VehicleView: View {
     @State private var rideExtra: RideTrackService.RideExtra?
     @State private var rideLoading = false
     @State private var resolvedAddress: String?
-    @StateObject private var signin = SigninStore.shared
-    @StateObject private var bmsLive = BMSLiveStore.shared
-    @StateObject private var rangeStore = RangeEstimateStore.shared
-    @StateObject private var modelLibrary = VehicleModelLibrary.shared
+    @ObservedObject private var signin = SigninStore.shared
+    @ObservedObject private var bmsLive = BMSLiveStore.shared
+    @ObservedObject private var rangeStore = RangeEstimateStore.shared
+    @ObservedObject private var modelLibrary = VehicleModelLibrary.shared
 
     @State private var showMap = false
     @State private var showPicker = false

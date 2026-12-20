@@ -3,6 +3,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import Network
+import UIKit
 
 // MARK: - 统一诊断日志
 //
@@ -29,16 +30,16 @@ final class DiagnosticsLog: ObservableObject {
     func append(_ channel: String, _ text: String, tone: Int = 0) {
         let entry = Entry(id: UUID(), date: Date(), channel: channel, text: text, tone: tone)
         NSLog("[ZEENO][%@] %@", channel, text)
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.entries.append(entry)
             if self.entries.count > self.limit {
-                self.entries.removeFirst(self.entries.count - self.limit)
-            }
+                self.entries.removeFirst(self.entries.count - self.limit) }
         }
     }
 
     func clear() {
-        DispatchQueue.main.async { self.entries.removeAll() }
+        DispatchQueue.main.async { [weak self] in self?.entries.removeAll() }
     }
 
     func recent(_ channel: String, limit: Int = 40) -> [Entry] {
@@ -489,5 +490,22 @@ enum FirmwareAnalyzer {
 
     static func md5Hex(_ data: Data) -> String {
         Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+
+// MARK: - 全局屏幕常亮管理器（防多页面互踩）
+
+@MainActor
+enum IdleTimerManager {
+    private static var activeOwners = Set<String>()
+
+    static func setActive(_ active: Bool, owner: String) {
+        if active {
+            activeOwners.insert(owner)
+        } else {
+            activeOwners.remove(owner)
+        }
+        UIApplication.shared.isIdleTimerDisabled = !activeOwners.isEmpty
     }
 }

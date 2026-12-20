@@ -90,7 +90,9 @@ enum AmapChargerService {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(from: url)
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 10
+            (data, response) = try await URLSession.shared.data(for: request)
         } catch {
             throw ServiceError.network(error.localizedDescription)
         }
