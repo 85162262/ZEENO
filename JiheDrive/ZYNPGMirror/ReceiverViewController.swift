@@ -3173,7 +3173,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 .action("PC 地址", icon: ("network", .systemTeal), detail: {
                     if LANSimulator.hasValidHost { return "\(LANSimulator.host) · \(LANSimulator.port)" }
                     return LANSimulator.host.isEmpty ? "点一下填写 PC 的 IP" : "\(LANSimulator.host) · 格式不对"
-                }) { [weak self] in self?.simulatorEditHost() ?? UIViewController() }
+                }) { [weak self] in self?.simulatorEditHost() }
             ]
             if editable {
                 rows.append(.action("测试连接（\(LANSimulator.port)）", icon: ("antenna.radiowaves.left.and.right", .systemTeal)) { [weak self] in
