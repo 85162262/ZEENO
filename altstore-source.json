@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.17",
+          "buildVersion": "24",
+          "date": "2026-12-20T03:34:23Z",
+          "localizedDescription": "- 去掉 93 处 [unowned self]：ReceiverViewController.swift（79 处）与 BMSUIManager.swift（14 处）全部改为 [weak self] 安全捕获，按返回类型分别处理空返回、nil、UIViewController() 与 return，避免页面销毁后回调触发闪退。 - 网络与钥匙串安全解包：ZeehoClient.makeURL …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.17/ZEENO-1.0.17-unsigned.ipa",
+          "size": 26988506,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.16",
           "buildVersion": "21",
           "date": "2026-12-19T14:56:30Z",
