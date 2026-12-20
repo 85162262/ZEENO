@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.18（Build 25）** |
-| 安装包 | [Releases · v1.0.18](https://github.com/85162262/ZEENO/releases/tag/v1.0.18) → `ZEENO-1.0.18-unsigned.ipa` |
-| 大小 / SHA‑256 | 26,986,721 B / `25bcf5f04e0a5d1a98362b8202b0cc32d2f6ade23f18a1a6f191cd2b937d8145` |
+| 版本 | **1.0.19（Build 26）** |
+| 安装包 | [Releases · v1.0.19](https://github.com/85162262/ZEENO/releases/tag/v1.0.19) → `ZEENO-1.0.19-unsigned.ipa` |
+| 大小 / SHA‑256 | 构建后更新 |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |

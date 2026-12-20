@@ -2,7 +2,8 @@ import Foundation
 import CryptoKit
 import Security
 
-/// Per-network credentials stay on this device, accessible only while unlocked.
+/// Per-network credentials stay on this device. 使用 AfterFirstUnlock：
+/// 设备首次解锁后锁屏也能读取，用于锁屏/后台自动启动 CarPlay 时建立上联。
 enum WiFiCredentials {
     #if targetEnvironment(simulator)
     private static var simulatorFallback: [String: String] = [:]
@@ -30,7 +31,7 @@ enum WiFiCredentials {
     }
     static func save(_ password: String, for ssid: String) throws {
         let attributes: [String: Any] = [kSecValueData as String: Data(password.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         var status = SecItemUpdate(query(ssid) as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             status = SecItemAdd(query(ssid).merging(attributes) { _, value in value } as CFDictionary, nil)
@@ -43,6 +44,25 @@ enum WiFiCredentials {
         #endif
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
+
+    /// 把旧版本保存的 Wi-Fi 密码迁移为首次解锁后可读（锁屏后台也能读）。
+    static func migrateAccessibilityForBackgroundUse() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "local.zynpg.jh.wifi"
+        ]
+        let changes: [String: Any] = [
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            #if targetEnvironment(simulator)
+            if status == errSecMissingEntitlement { return }
+            #endif
+            AppDebugLog.shared.logAuto("Wi-Fi 密码 Keychain 后台访问迁移失败：\(status)")
+        }
+    }
+
     static func forget(_ ssid: String) throws {
         #if targetEnvironment(simulator)
         simulatorFallback.removeValue(forKey: ssid)

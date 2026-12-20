@@ -58,9 +58,21 @@ enum AccessoryIdentityStore {
     }
 
     /// 优先从 Keychain 快速载入已验证的身份；仅在 Keychain 为空时才导入内置 `App/authentication` 证书。
-    static func loadAvailable() throws -> (identity: AccessoryIdentity, source: Source) {
-        if let stored = try? load() {
+    /// - Parameter allowBundledImport: 后台锁屏启动传 false，禁止静默回退到内置证书或 Documents 文件，
+    ///   否则用户导入过自定义证书时会在后台错用默认身份；失败时由调用方提示用户解锁打开一次 App。
+    static func loadAvailable(allowBundledImport: Bool = true) throws -> (identity: AccessoryIdentity, source: Source) {
+        do {
+            let stored = try load()
             return (stored, isUsingCustomIdentity ? .keychainCustom : .keychainDefault)
+        } catch {
+            // 锁屏/重启首次解锁前 Keychain 不可读：绝不能静默回退内置证书（用户可能导入了自定义证书），
+            // 把错误交给调用方，解锁打开 App 迁移 Keychain 后即可读取。
+            if let storeError = error as? StoreError,
+               case .keychain(let status) = storeError,
+               status == errSecInteractionNotAllowed || status == errSecNotAvailable {
+                throw error
+            }
+            if !allowBundledImport { throw error }
         }
         if hasBundledDefault {
             let bundled = try importBundledDefault()
@@ -70,6 +82,26 @@ enum AccessoryIdentityStore {
             return (imported, .documents)
         }
         throw StoreError.identityMissing
+    }
+
+    /// 把旧版本写入的 `WhenUnlockedThisDeviceOnly` MFi 证书与私钥迁移为
+    /// `AfterFirstUnlockThisDeviceOnly`，让锁屏状态下被蓝牙/快捷指令唤醒的后台进程也能读取。
+    /// 已解锁并运行过本方法后，后续锁屏期间可直接 load（重启后仍需先解锁一次）。
+    static func migrateAccessibilityForBackgroundUse() {
+        let accessible: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        var queries: [[CFString: Any]] = []
+        for account in [chainAccount, leafAccount] {
+            queries.append(dataQuery(account: account))
+        }
+        queries.append(privateKeyQuery())
+        let changes: [CFString: Any] = [kSecAttrAccessible: accessible]
+        for query in queries {
+            // SecItemUpdate 不需要返回数据，也不会因为 items 不存在而失败。
+            let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+            if status != errSecSuccess && status != errSecItemNotFound {
+                AppDebugLog.shared.logAuto("MFi 身份 Keychain 后台访问迁移失败：\(status)")
+            }
+        }
     }
 
     static func load() throws -> AccessoryIdentity {
@@ -403,7 +435,7 @@ enum AccessoryIdentityStore {
         }
         SecItemDelete(privateKeyQuery() as CFDictionary)
         var query = privateKeyQuery()
-        query[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         query[kSecValueRef] = key
         try requireSuccess(SecItemAdd(query as CFDictionary, nil))
     }
@@ -425,7 +457,7 @@ enum AccessoryIdentityStore {
         let base = dataQuery(account: account)
         SecItemDelete(base as CFDictionary)
         var query = base
-        query[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        query[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         query[kSecValueData] = data
         try requireSuccess(SecItemAdd(query as CFDictionary, nil))
     }

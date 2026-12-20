@@ -1,8 +1,11 @@
 import SwiftUI
+import UIKit
 import UserNotifications
 
 @main
 struct JiheDriveApp: App {
+    @UIApplicationDelegateAdaptor(JiheDriveAppDelegate.self) private var appDelegate
+
     init() {
         // 2.1.19：老版本默认值是 30 秒，升级后一次性迁到 5 秒离车保护；
         // 用户明确选过其它档位的不覆盖。
@@ -23,9 +26,10 @@ struct JiheDriveApp: App {
         BMSBootstrapper.startIfConfigured()
         // 之前开启并配置过外接控制器的用户，冷启动自动发起独立蓝牙连接。
         ExternalControllerManager.shared.startIfConfigured()
-        // 车机蓝牙自动唤醒必须在冷启动就武装：挂经典蓝牙路由监听、BLE 待连接、OBD 复用触发。
-        // 之前这里漏了调用，整条自动唤醒链路只有设置页的“手动测试”按钮能走通。
-        AppAutoStartCoordinator.shared.bootstrapOnLaunch()
+        // 车机蓝牙自动唤醒必须在冷启动就武装：挂经典蓝牙路由监听、BLE 待连接、OBD 复用触发；
+        // 同时把 Keychain 迁移成 AfterFirstUnlock，锁屏/后台无界面也能读取证书与热点密码。
+        // 注意：调用方可能是后台冷启动（蓝牙状态恢复），这里不做任何强制拉起界面的操作。
+        BackgroundRuntimeBootstrap.start()
     }
 
     var body: some Scene {
