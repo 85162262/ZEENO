@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.19",
+          "buildVersion": "26",
+          "date": "2026-12-20T14:03:10Z",
+          "localizedDescription": "- 锁屏 / 后台直接启动：新增无界面 CarPlayBackgroundEngine；StartCarPlayIntent 改为 openAppWhenRun = false，快捷指令自动化触发时不再尝试把 App 拉到前台。后台任务 + 静音保活读取 MFi 证书与热点密码，等待极核同网段地址稳定后直接建立 RTSP / iAP2 CarPlay 会话。 - 防误触发与超时兜底：可读到 SSI…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.19/ZEENO-1.0.19-unsigned.ipa",
+          "size": 27030635,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.18",
           "buildVersion": "25",
           "date": "2026-12-20T09:38:39Z",
