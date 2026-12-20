@@ -67,6 +67,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }()
     private var ultraProbeReport = CarPlayUltraProbeReport(altScreenEnabled: true)
 
+    // 后台唤醒：当前界面是否正在显示无界面引擎托管的 CarPlay 会话。
+    private var adoptedBackgroundEngine = false
+    private var backgroundEngineObserver: NSObjectProtocol?
+    private var autoStartAttachmentToken: UUID?
+
     private let ssidField = UITextField()
     private let passwordField = UITextField()
     private var passwordLoadedForSSID: String?
@@ -274,6 +279,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         didAttemptLaunchAutoStart = true
         guard !LANSimulator.isActive else { return }
         guard !running, !waitingForNetwork, !stoppingGracefully else { return }
+        guard !CarPlayBackgroundEngine.shared.isActive else { return }
         guard ReceiverConfiguration.localIPv4Address(inSameSubnet24As: zeehoTargetAddress) != nil else {
             wasOnBikeSubnet = false
             log("打开 App 自动投屏：当前不在极核热点网段，跳过")
@@ -327,6 +333,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         configureSettingsControls()
         buildMainLayout()
         wireCallbacks()
+        backgroundEngineObserver = NotificationCenter.default.addObserver(
+            forName: .carPlayBackgroundEngineDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleBackgroundEngineChange()
+        }
+        _ = adoptBackgroundEngineIfActive()
         AppDebugLog.shared.onChange = { [weak self] in
             guard let self, self.appLogView.window != nil else { return }
             self.refreshAppLogView()
@@ -374,6 +388,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     deinit {
+        if let token = autoStartAttachmentToken {
+            AppAutoStartCoordinator.shared.detach(token: token)
+        }
+        if let backgroundEngineObserver {
+            NotificationCenter.default.removeObserver(backgroundEngineObserver)
+        }
         stopIdleNetworkPoller()
         stopDisconnectWatchdog()
         heroBanner.stop()
@@ -1045,7 +1065,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 page.refreshDetails()
             }
         }
-        AppAutoStartCoordinator.shared.attach(
+        autoStartAttachmentToken = AppAutoStartCoordinator.shared.attach(
             onStart: { [weak self] reason in
                 self?.handleAutoStartTrigger(reason: reason)
             },
@@ -1053,6 +1073,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 self?.handleExternalStop(reason: reason)
             }
         )
+        CarPlayBackgroundEngine.shared.setLogHandler { [weak self] message in
+            self?.appendBackgroundEngineLog(message)
+        }
         receiver.onControlConnected = { [weak self] in
             guard let self, !LANSimulator.isActive else { return }
             // 7000 控制连接建立后，CarPlay 拥有仪表画面；应用市场主动退出，
@@ -2258,7 +2281,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 case let .failure(error):
                     self.identity = nil
                     self.identitySourceLabel = "未载入"
-                    self.startButton.isEnabled = false
+                    // 已接管后台引擎时仍需允许点“停止连接/取消等待”。
+                    self.startButton.isEnabled = self.running || self.waitingForNetwork
                     self.applyUIState(animated: true)
                     self.log("MFi 身份未就绪，可在设置 › MFi 认证证书中导入或恢复默认证书。错误：\(error.localizedDescription)")
                 }
@@ -2297,6 +2321,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         if LANSimulator.isActive {
             log("局域网投屏模拟器：忽略车机蓝牙自动唤醒（\(reason)），该模式不依赖蓝牙绑定")
+            return
+        }
+        if CarPlayBackgroundEngine.shared.isActive {
+            if adoptBackgroundEngineIfActive() {
+                log("收到自动唤醒（\(reason)）：后台 CarPlay 引擎已接管，界面同步显示后台状态")
+            } else {
+                log("收到自动唤醒（\(reason)）：后台 CarPlay 引擎正在处理，忽略重复触发")
+            }
             return
         }
         guard !running, !waitingForNetwork, !stoppingGracefully else {
@@ -2428,7 +2460,94 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshConnectionSteps()
     }
 
+    // MARK: - Background Engine Adoption
+
+    /// 后台引擎由蓝牙状态恢复 / 快捷指令在无界面状态下启动。界面后来出现时只是“接管显示”，
+    /// 不再建第二套 NativeReceiver / SameDeviceProbe。
+    @discardableResult
+    private func adoptBackgroundEngineIfActive() -> Bool {
+        let engine = CarPlayBackgroundEngine.shared
+        let snap = engine.snapshot
+        switch snap.phase {
+        case .loadingIdentity, .waitingNetwork, .starting, .running:
+            break
+        case .stopping, .idle, .failed:
+            return false
+        }
+
+        if !adoptedBackgroundEngine {
+            adoptedBackgroundEngine = true
+            let history = engine.recentLogText()
+            if !history.isEmpty {
+                let timestamp = Self.logTimeFormatter.string(from: Date())
+                for line in history.split(separator: "\n").suffix(30) {
+                    lines.append("\(timestamp)  [后台引擎] \(line)")
+                }
+                if lines.count > 200 { lines.removeFirst(lines.count - 200) }
+                if logView.window != nil {
+                    logView.text = lines.joined(separator: "\n")
+                    if !logView.text.isEmpty {
+                        logView.scrollRangeToVisible(NSRange(location: logView.text.utf16.count - 1, length: 1))
+                    }
+                }
+            }
+            log("检测到后台 CarPlay 引擎（\(snap.phase.title)），界面接管显示，不重复启动")
+        }
+
+        stoppingGracefully = false
+        waitingForNetwork = snap.phase == .waitingNetwork
+        running = snap.phase != .waitingNetwork
+        receivedVideo = snap.videoStarted
+        if snap.videoStarted || snap.controlConnected {
+            probeStep = .controlConnected
+        } else if snap.phase == .starting {
+            probeStep = .requestingCarPlay
+        } else {
+            probeStep = .linking
+        }
+        applyUIState(animated: false)
+        // 后台引擎运行/等待时“停止连接/取消等待”必须始终可点（此时界面自己的 MFi 身份可能还没载入完）。
+        startButton.isEnabled = true
+        return true
+    }
+
+    private func handleBackgroundEngineChange() {
+        let engine = CarPlayBackgroundEngine.shared
+        let phase = engine.snapshot.phase
+        switch phase {
+        case .loadingIdentity, .waitingNetwork, .starting, .running:
+            _ = adoptBackgroundEngineIfActive()
+            return
+        case .stopping:
+            // 引擎正在收尾时先等最终 idle/failed 通知，避免界面提前把状态写成“已停止”。
+            return
+        case .idle, .failed:
+            break
+        }
+        guard adoptedBackgroundEngine else { return }
+
+        adoptedBackgroundEngine = false
+        let failure = engine.lastFailureMessage
+        if let failure {
+            failedAtStepIndex = 0
+            failureBadgeText = failure
+        }
+        if running || waitingForNetwork {
+            finishStop(preserveFailure: failure != nil)
+        }
+        if let failure {
+            refreshConnectionSteps()
+            // finishStop 里的 applyUIState 会用通用“热点未连接”标题；这里把后台引擎的真实失败原因显式展示出来。
+            setStatus("后台启动失败", badge: failure, tint: .systemRed, symbol: "exclamationmark.triangle.fill", pulsing: false)
+        }
+    }
+
     private func startSession(autoTriggered: Bool, triggerReason: String?) {
+        if CarPlayBackgroundEngine.shared.isActive {
+            log("检测到后台 CarPlay 引擎正在运行，接管显示而不重复启动")
+            _ = adoptBackgroundEngineIfActive()
+            return
+        }
         if LANSimulator.isActive {
             startSimulatorSession(autoTriggered: autoTriggered, triggerReason: triggerReason)
             return
@@ -2727,6 +2846,27 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                       reason: String = "退出 CarPlay",
                       markSessionClean: Bool = true,
                       onComplete: (() -> Void)? = nil) {
+        if adoptedBackgroundEngine {
+            guard !stoppingGracefully else { return }
+            // 先摘掉接管标记：后台引擎收尾的 idle 通知就会被忽略，由下面的完成回调唯一收尾一次。
+            adoptedBackgroundEngine = false
+            stoppingGracefully = true
+            let shouldEndNavigation = endNavigationIfEnabled && stopNavigationOnExitSwitch.isOn
+            log("停止后台 CarPlay 引擎：\(reason)")
+            CarPlayBackgroundEngine.shared.stop(
+                reason: reason,
+                markSessionClean: markSessionClean,
+                endNavigationIfEnabled: shouldEndNavigation
+            ) { [weak self] in
+                guard let self else {
+                    onComplete?()
+                    return
+                }
+                self.finishStop(preserveFailure: preserveFailure, markSessionClean: markSessionClean)
+                onComplete?()
+            }
+            return
+        }
         if endNavigationIfEnabled && running && stopNavigationOnExitSwitch.isOn {
             guard !stoppingGracefully else { return }
             stoppingGracefully = true
@@ -2895,7 +3035,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     @objc private func willResignActive() {
         heroBanner.pause()
-        guard running else { return }
+        guard running, !adoptedBackgroundEngine else { return }
         keepAlive.start()
         // 2.1.22：后台/锁屏期间降到 15 FPS，少抓一半的屏、少一半编码唤醒。
         receiver.setTargetFPS(15)
@@ -2907,7 +3047,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// 设备上锁：数据保护密钥被回收，VideoToolbox 会话必然失效，只能重建。
     @objc private func deviceProtectedDataGone() {
         heroBanner.pause()
-        guard running else { return }
+        guard running, !adoptedBackgroundEngine else { return }
         keepAlive.start()
         receiver.setTargetFPS(15)
         receiver.noteAppPhase(.background, hard: true)
@@ -2919,7 +3059,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         startIdleNetworkPoller()
         refreshDetectedSSIDSilently()
         refreshNetworkSummary()
-        if running {
+        if running && !adoptedBackgroundEngine {
             keepAlive.start()
             // 回前台立刻把帧率恢复成设定值。
             receiver.setTargetFPS(streamingTargetFPS)
@@ -2938,6 +3078,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if !waitingForNetwork { updateIdleSummary() }
             return
         }
+        guard !adoptedBackgroundEngine else { return }
         DispatchQueue.main.async { [weak self] in self?.applyAppearance() }
     }
 
@@ -2947,6 +3088,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         previewPump?.stop()
         previewVisible = false
         carPlayPreview.releaseTouch()
+        guard !adoptedBackgroundEngine else { return }
         receiver.noteAppPhase(.background)
         guard running else { return }
         if !keepAlive.isRunning {
@@ -3229,7 +3371,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case .light: night = false
         case .dark: night = true
         }
-        receiver.setNightMode(night)
+        if adoptedBackgroundEngine {
+            CarPlayBackgroundEngine.shared.setNightMode(night)
+        } else {
+            receiver.setNightMode(night)
+        }
     }
 
     private func makeControlButton(_ control: CarPlayControl, label: String) -> UIButton {
@@ -3329,6 +3475,24 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         lines.removeAll()
         pendingLogRefresh = false
         logView.text = ""
+    }
+
+    /// 后台引擎自己已经写过 AppDebugLog / NSLog，这里只补界面日志，避免同一条日志重复入库。
+    private func appendBackgroundEngineLog(_ message: String) {
+        let timestamp = Self.logTimeFormatter.string(from: Date())
+        lines.append("\(timestamp)  后台：\(message)")
+        if lines.count > 200 { lines.removeFirst(lines.count - 200) }
+        guard logView.window != nil, !pendingLogRefresh else { return }
+        pendingLogRefresh = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self else { return }
+            self.pendingLogRefresh = false
+            guard self.logView.window != nil else { return }
+            self.logView.text = self.lines.joined(separator: "\n")
+            if !self.logView.text.isEmpty {
+                self.logView.scrollRangeToVisible(NSRange(location: self.logView.text.utf16.count - 1, length: 1))
+            }
+        }
     }
 
     private func log(_ message: String) {

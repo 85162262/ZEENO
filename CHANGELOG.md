@@ -1,3 +1,11 @@
+# ZEENO 1.0.19
+
+## 更新内容（2026-12-20）
+- **后台唤醒启动 CarPlay（锁屏/后台）**：新增无界面 `CarPlayBackgroundEngine`，快捷指令 `StartCarPlayIntent.openAppWhenRun = false`，无界面时由 `AppAutoStartCoordinator` 直接启动后台引擎；支持热点稳定检测与 SSID 防误触发、后台任务与静音保活、断网自动停止、OTA 独占静默，以及锁屏/后台 15 FPS 降载与回前台恢复。
+- **界面接管与停止闭环**：`ReceiverViewController` 接管后台引擎状态显示，不重复创建接收器；点停止时转发给后台引擎并只收尾一次。
+- **Keychain 后台可读**：MFi 身份与 Wi-Fi 密码新写入改为 `AfterFirstUnlockThisDeviceOnly`，启动阶段幂等迁移旧条目，后台严格读取不回退内置证书。
+- 版本号 **1.0.19（Build 26）**；Widget 扩展同步为 **1.0.19（Build 26）**（未发布测试包）。
+
 # ZEENO 1.0.18
 
 ## 更新内容（2026-12-20）

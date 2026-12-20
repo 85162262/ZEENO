@@ -4,8 +4,9 @@ import Foundation
 @available(iOS 16.0, *)
 struct StartCarPlayIntent: AppIntent {
     static var title: LocalizedStringResource = "启动极核 CarPlay"
-    static var description = IntentDescription("自动连接已绑定的极核热点并启动 CarPlay 仪表投屏。")
-    static var openAppWhenRun: Bool = true
+    static var description = IntentDescription("自动连接已绑定的极核热点，在锁屏/后台直接启动 CarPlay 仪表投屏，无需把 App 拉到前台。")
+    // 锁屏时系统禁止 AppIntent 把 App 拉到前台；改为 false 后由 CarPlayBackgroundEngine 在后台建立会话。
+    static var openAppWhenRun: Bool = false
 
     @MainActor
     func perform() async throws -> some IntentResult {

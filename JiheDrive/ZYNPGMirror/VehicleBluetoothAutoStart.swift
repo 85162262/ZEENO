@@ -675,6 +675,7 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
 
     private let lock = NSLock()
     private var attached = false
+    private var attachmentToken: UUID?
     private var onStart: ((String) -> Void)?
     private var onStop: ((String) -> Void)?
     private var pendingStartReason: String?
@@ -699,9 +700,13 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
         VehicleBluetoothAutoStartManager.shared.startIfConfigured()
     }
 
-    func attach(onStart: @escaping (String) -> Void, onStop: @escaping (String) -> Void) {
+    /// 返回本次挂接的 token，界面销毁时用 `detach(token:)` 解除；避免已释放的界面闭包残留。
+    @discardableResult
+    func attach(onStart: @escaping (String) -> Void, onStop: @escaping (String) -> Void) -> UUID {
+        let token = UUID()
         let (startReason, stopReason) = lock.withLock { () -> (String?, String?) in
             self.attached = true
+            self.attachmentToken = token
             self.onStart = onStart
             self.onStop = onStop
             let s = self.pendingStartReason
@@ -714,6 +719,17 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
             DispatchQueue.main.async { onStart(startReason) }
         } else if let stopReason {
             DispatchQueue.main.async { onStop(stopReason) }
+        }
+        return token
+    }
+
+    func detach(token: UUID) {
+        lock.withLock {
+            guard attachmentToken == token else { return }
+            attached = false
+            attachmentToken = nil
+            onStart = nil
+            onStop = nil
         }
     }
 
@@ -728,7 +744,7 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
         let now = ProcessInfo.processInfo.systemUptime
         enum Outcome {
             case dispatch((String) -> Void)
-            case queuedNeedsNotification
+            case startBackgroundEngine
             case suppressed
         }
         let outcome: Outcome = lock.withLock {
@@ -746,19 +762,26 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
             }
             pendingStartReason = reason
             pendingStopReason = nil
-            return .queuedNeedsNotification
+            return .startBackgroundEngine
         }
 
         switch outcome {
         case .dispatch(let handler):
             NotificationCenter.default.post(name: .autoStartRequested, object: nil)
             DispatchQueue.main.async { handler(reason) }
-        case .queuedNeedsNotification:
-            NotificationCenter.default.post(name: .autoStartRequested, object: nil)
-            VehicleBluetoothAutoStartManager.shared.postBackgroundWakeNotification(
-                title: "已检测到车机蓝牙连接",
-                body: "\(reason) · 轻点打开 ZYNPG_JH 启动 CarPlay"
-            )
+        case .startBackgroundEngine:
+            // 界面还没创建（锁屏/后台冷启动，或用户停留在别的 Tab）：
+            // 不等 UI，直接让无界面的后台引擎建立 CarPlay 会话。
+            // 先同步切到主线程把引擎置为 active，再通知 UI 切换，避免界面 attach 时误判为“引擎空闲”。
+            let begin: () -> Void = {
+                CarPlayBackgroundEngine.shared.start(reason: reason)
+                NotificationCenter.default.post(name: .autoStartRequested, object: nil)
+            }
+            if Thread.isMainThread {
+                begin()
+            } else {
+                DispatchQueue.main.async(execute: begin)
+            }
         case .suppressed:
             break
         }
@@ -786,16 +809,25 @@ final class AppAutoStartCoordinator: @unchecked Sendable {
 
     func requestStop(reason: String) {
         let handler = lock.withLock { () -> ((String) -> Void)? in
+            pendingStartReason = nil
             if attached, let onStop {
-                pendingStartReason = nil
                 return onStop
             }
             pendingStopReason = reason
-            pendingStartReason = nil
             return nil
         }
         if let handler {
             DispatchQueue.main.async { handler(reason) }
+        }
+        // 界面可能已接管后台引擎，也可能界面根本不存在：都通知后台引擎收尾（空闲时自动忽略）。
+        // 外部停止与界面停止一样，按“退出 CarPlay 自动结束导航”设置决定是否请求仪表结束导航。
+        let endNavigation = UserDefaults.standard.object(forKey: "stopNavigationOnCarPlayExit") as? Bool ?? true
+        DispatchQueue.main.async {
+            CarPlayBackgroundEngine.shared.stop(
+                reason: reason,
+                markSessionClean: true,
+                endNavigationIfEnabled: endNavigation
+            )
         }
     }
 }
