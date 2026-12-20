@@ -3487,7 +3487,7 @@ extension ReceiverViewController {
             }) { [weak self] in self?.presetsPage() ?? UIViewController() })
             connection.append(.page("车机蓝牙自动唤醒", icon: ("bolt.horizontal.circle.fill", .systemBlue), detail: { [weak self] in
             guard let self else { return nil }
-                self.btAutoStartManager.snapshot.summaryText
+                return self.btAutoStartManager.snapshot.summaryText
             }) { [weak self] in self?.bluetoothAutoStartPage() ?? UIViewController() })
             connection.append(.control("断网自动关闭 CarPlay", icon: ("wifi.slash", .systemOrange), autoStopControl))
             connection.append(.control("退出 CarPlay 自动结束导航", icon: ("location.slash.fill", .systemRed), stopNavigationOnExitSwitch))
@@ -3518,25 +3518,25 @@ extension ReceiverViewController {
                     .control("仪表显示模式", icon: ("gauge.open.with.lines.needle.33percent", .systemIndigo), ultraModeControl),
                     .page("把件按键配置", icon: ("gamecontroller.fill", .systemOrange), detail: { [weak self] in
             guard let self else { return nil }
-                        self.keyMapConfig.summaryText
+                        return self.keyMapConfig.summaryText
                     }) { [weak self] in self?.handlebarKeyConfigPage() ?? UIViewController() },
                     .control("苹果副屏地图 (altScreen 111)", icon: ("map.fill", .systemGreen), altScreenSwitch),
                     .control("手机触控（点画面摸车机）", icon: ("hand.tap.fill", .systemBlue), previewTouchSwitch),
                     .page("副屏协议状态", icon: ("antenna.radiowaves.left.and.right.circle", .systemBlue), detail: { [weak self] in
             guard let self else { return nil }
-                        self.ultraProbeReport.summaryText
+                        return self.ultraProbeReport.summaryText
                     }) { [weak self] in self?.ultraProbePage() ?? UIViewController() }
                 ]),
                 SettingsSection("电池与 BMS", footer: "只读接入蚂蚁 / 彦阳 / 极空 / 蓝宝 / 陆行 / 嘉佰达保护板，保留实时电压、电流、SOC、温度与单体压差；不修改保护板参数。", [
                     .page("电池与 BMS", icon: ("battery.100", .systemGreen), detail: { [weak self] in
             guard let self else { return nil }
-                        self.bms.summaryText
+                        return self.bms.summaryText
                     }) { [weak self] in self?.bms.settingsPage() ?? UIViewController() }
                 ]),
                 SettingsSection("音乐与音频输出", footer: "默认优先级为「耳机 > 车机 > 手机」。极核 Wi-Fi 投屏仅传输画面，音乐与导航播报走 iOS 音频通道；后台静音保活采用混音模式，不抢占音乐焦点。", [
                     .page("音乐播放通道", icon: ("headphones", .systemBlue), detail: { [weak self] in
             guard let self else { return nil }
-                        self.audioRouteManager.snapshot.summaryText
+                        return self.audioRouteManager.snapshot.summaryText
                     }) { [weak self] in self?.audioRoutePage() ?? UIViewController() }
                 ]),
                 SettingsSection("仪表画面", footer: editingLockedFooter ?? "30 FPS 是推荐档；60 FPS 是 2.1.35 重新放开的实验档，选中会把 CarPlay 主屏请求一起抬到 60（否则极核只是把同一批 30 FPS 帧重复编码，不会更流畅），采集、解码、重编码全线翻倍。2.1.22 实车在 60 档出过锁屏时仪表关 10922 会话，以及 VideoToolbox 堆损坏崩溃（后者已在 2.1.23 修掉，VT 回调盒常驻）。25 / 20 FPS 是省电档。锁屏与切后台一律降到 15 FPS，低电量钳到 30，热压力降到 25。", [
@@ -3561,7 +3561,7 @@ extension ReceiverViewController {
                 SettingsSection("固件、证书与日志", [
                     .page("MFi 认证证书", icon: ("key.fill", .systemGreen), detail: { [weak self] in
             guard let self else { return nil }
-                        self.identity != nil ? self.identitySourceLabel : "未导入"
+                        return self.identity != nil ? self.identitySourceLabel : "未导入"
                     }) { [weak self] in self?.identityPage() ?? UIViewController() },
                     .page("运行日志", icon: ("doc.text.fill", .systemGray)) { [weak self] in self?.logPage() ?? UIViewController() },
                     .page("应用市场日志", icon: ("square.grid.2x2.fill", .systemPurple), detail: {
@@ -3724,7 +3724,7 @@ extension ReceiverViewController {
                     },
                     .page("手动添加 Wi-Fi", icon: ("plus", .systemBlue)) { [weak self] in
             guard let self else { return UIViewController() }
-                        self.wifiForm(adding: true)
+                        return self.wifiForm(adding: true)
                     }
                 ]))
             }
@@ -4247,7 +4247,7 @@ extension ReceiverViewController {
 
         let controller = page("应用市场日志") { [weak self] in
             guard let self else { return [] }
-            [
+            return [
                 SettingsSection(footer: "每个应用独立分类，同时写入系统 os_log（subsystem: local.zynpg.jh.appmarket），可用 syslog 抓取。", [.view(stack)]),
                 SettingsSection([
                     .action("复制当前分类日志", icon: ("doc.on.doc.fill", .systemBlue)) { [weak self] in
@@ -4287,7 +4287,7 @@ extension ReceiverViewController {
     private func logPage() -> SettingsPageController {
         let controller = page("运行日志") { [weak self] in
             guard let self else { return [] }
-            [
+            return [
                 SettingsSection("CarPlay 卡住时", footer: "判定依据：0xAA05 认证通过、0x1D02 识别通过、0x4300 收到，但 0x4301 发出后既没有 0x4302 也没有 7000 控制连接——这是 iPhone 侧 CarPlay 会话管理器卡住，换配件身份没用。", [
                     .info("先试（几秒）", "killall -9 SpringBoard"),
                     .info("再试（保留越狱）", "launchctl reboot userspace"),
