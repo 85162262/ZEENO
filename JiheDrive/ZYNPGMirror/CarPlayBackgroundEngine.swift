@@ -544,7 +544,9 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
             }()
             phase = .starting
             RunBreadcrumb.markSessionActive()
-            IdleTimerManager.setActive(true, owner: "carplay.background")
+            DispatchQueue.main.async {
+                IdleTimerManager.setActive(true, owner: "carplay.background")
+            }
             audioRouteManager.startMonitoring()
             wireCallbacks()
             receiver.setUltraDisplayMode(config.ultraDisplayMode)
@@ -688,7 +690,9 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         sameDevice.stop(markClean: markSessionClean)
         receiver.stop()
         RunBreadcrumb.markSessionFinished()
-        IdleTimerManager.setActive(false, owner: "carplay.background")
+        DispatchQueue.main.async {
+            IdleTimerManager.setActive(false, owner: "carplay.background")
+        }
         configuration = nil
         inputs = nil
         localAddress = nil
