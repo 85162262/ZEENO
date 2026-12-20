@@ -159,12 +159,18 @@ final class TaskCenter: ObservableObject {
 
         await claimPrize()
 
+        append("===== 一键流程收尾，刷新状态 =====", tone: .info)
         await refresh(silent: true)
+        append("任务列表 \(items.count) 项 · 总积分 \(totalPoints)", tone: .ok)
+        for item in activeItems {
+            append("\(item.name)：\(item.done ? "服务器确认已完成" : "未完成")", tone: item.done ? .ok : .fail)
+        }
+        let signin = SigninStore.shared
+        append("签到状态：连签 \(signin.streakDays) 天 · \(signin.signedToday ? "今日已签" : "今日未签")", tone: .ok)
         let pending = pendingCount
-        append(
-            failed == 0 && pending == 0 ? "一键执行完成" : "一键执行结束 · 待完成 \(pending) 项",
-            tone: failed == 0 && pending == 0 ? .ok : .info
-        )
+        if failed != 0 || pending != 0 {
+            append("一键执行结束 · 待完成 \(pending) 项", tone: .info)
+        }
     }
 
     /// 单条执行：只跑一条主动任务，跑完复核 completeFlag。
@@ -200,13 +206,23 @@ final class TaskCenter: ObservableObject {
             let result = await CommunityTask.publish(content: content, userId: uid, deleteAfter: deleteAfterPost)
             append(result.summary, tone: result.success ? .ok : .fail)
             guard result.success else { return false }
+            var ids = result.cleanupArticleIds
+            if ids.isEmpty, let articleId = result.cleanupArticleId { ids = [articleId] }
+            if deleteAfterPost, let firstId = ids.first {
+                append("已定位本次发布的动态 (id \(firstId))", tone: .ok)
+            }
             try? await Task.sleep(nanoseconds: 800_000_000)
             let verified = await verify(code: code, uid: uid)
             if deleteAfterPost {
-                var ids = result.cleanupArticleIds
-                if ids.isEmpty, let articleId = result.cleanupArticleId { ids = [articleId] }
-                let deleted = await CommunityTask.cleanupPublishedPost(articleIds: ids, userId: uid)
-                append(deleted ? "临时动态已自动删除" : "删帖:稍后自动清理", tone: deleted ? .info : .info)
+                let outcome = await CommunityTask.cleanupPublishedPostDetailed(
+                    articleIds: ids,
+                    expectedContent: content,
+                    userId: uid
+                )
+                if ids.isEmpty, let located = outcome.locatedId {
+                    append("已定位本次发布的动态 (id \(located))", tone: .ok)
+                }
+                append(outcome.detail, tone: outcome.deleted ? .ok : .fail)
             }
             return verified
         case "1026":

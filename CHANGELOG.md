@@ -1,6 +1,18 @@
+# ZEENO 1.0.17
+
+## 更新内容（2026-12-19）
+- **稳定性优化（去掉 93 处 `[unowned self]`）**：`ReceiverViewController.swift`（79 处）与 `BMSUIManager.swift`（14 处）全部改为 `[weak self]` 安全捕获，防止页面关闭后回调触发闪退。
+- **网络与钥匙串安全解包**：`ZeehoClient.makeURL` 与 `H5Client.send` 移除 `URLComponents(...)!` 强制解包改为安全 `guard let` 抛错；`AccessoryIdentityStore.swift` 新增 `CFGetTypeID(value) == SecKeyGetTypeID()` 校验。
+- **扫码异常处理**：补齐 `WiFiQRScannerViewController.swift` 2 处空 `catch {}`，失败时写入 `DiagnosticsLog` 便于排查。
+- **复用 `DateFormatter`**：在 `CommunityTask.swift` 和 `Models.swift` 中缓存静态北京时间 `DateFormatter` 与 `ISO8601DateFormatter`，减少重复初始化开销。
+- 版本号 **1.0.17（Build 24）**；Widget 扩展同步为 **1.0.17（Build 24）**。
+
 # ZEENO 1.0.16
 
 ## 更新内容（2026-12-19）
+- **修复删帖接口签名校验失败的根本 Bug（Build 23）**：`ZeehoClient.delete` 此前未接收 `query:` 参数，导致 `articleId` 和 `postType` 拼在 path 中、`ZeehoSigner.sign` 对空 `queryString` 签名，所有每日自动删帖与历史删帖请求均被服务端拒绝。现已支持 `delete(_:query:)` 并正确参与签名，同时扩展动态正文/点赞/评论字段解析并在删除失败时透出服务端真实错误码。
+- **任务 / 每日首次发帖自动删帖与日志优化**：修复 `todayKey()` 时区（统一使用 `Asia/Shanghai` 北京时间）并兼容时间戳解析；发帖接口未返回 ID 时增加延迟重试定位，删帖阶段支持最多 4 轮多候选 ID + `postType` 回退重试；日志对齐 `已点赞广场动态` / `已定位本次发布的动态 (id …)` / `已删除本次发布的动态 …` / `已分享广场动态` / `===== 一键流程收尾，刷新状态 =====` 格式。
+- **新增「删除历史发帖」功能**：在「任务」页和「任务设置」页新增入口，可分页扫描 `mineArticleInfo` 历史动态，支持「全选打卡帖 / 全选 / 取消全选」、勾选单条或批量删除，删除时显示实时进度与结果提示。
 - **修复切网弹窗导致 CarPlay 无法投屏的问题**：移除 `waitForLocalNetwork` 启动及重试时的自动 `NEHotspotConfigurationManager` 弹窗调用（保留手动点击「绑定/连接热点」按钮），避免系统弹窗抢走前台、重置无线接口并打断 `0x4301` 握手留下僵尸会话。
 - **Wi-Fi 稳定后自动投屏**：`wifiPathMonitor` 新增上升沿检测，连入极核 `/24` 网段并稳定 2 秒后自动启动 CarPlay；`waitForLocalNetwork` 改为连续 6 次（约 1.5 秒）获取同一极核 IP 再发起会话；放宽 `attemptLaunchAutoStartIfOnBikeNetwork` 条件，不强制依赖蓝牙绑定。
 - **强制指定 Wi-Fi 接口**：为 `DiagnosticsCore.swift`、`KeyOTAEngine.swift`、`DashboardThemeWallpaper.swift`、`LANSimulator.swift` 共 5 处 `NWConnection` 补上 `params.requiredInterfaceType = .wifi`，防止有 5G 信号时局域网探测包走错蜂窝网卡。

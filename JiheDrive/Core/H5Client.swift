@@ -23,7 +23,9 @@ enum H5Client {
         query: [String: String],
         body: [String: Any]?
     ) async throws -> [String: Any] {
-        var components = URLComponents(string: host + path)!
+        guard var components = URLComponents(string: host + path) else {
+            throw ZeehoError.network("无效地址")
+        }
         if !query.isEmpty {
             components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         }

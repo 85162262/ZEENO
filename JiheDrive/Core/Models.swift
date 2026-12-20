@@ -373,20 +373,26 @@ extension Vehicle {
         return SeatState(isClosed: isClosed, sampledAt: seatTimestamp(time))
     }
 
-    private static func seatTimestamp(_ raw: Any?) -> Date? {
-        guard let raw, !(raw is NSNull) else { return nil }
-        let text = "\(raw)".trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text != "<null>" else { return nil }
+    private static let seatDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         // 接口给的是北京时间，别按设备时区解读，否则新鲜度会差几小时
         formatter.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        if let date = formatter.date(from: text) { return date }
+        return formatter
+    }()
+
+    private static let seatISOFormatter = ISO8601DateFormatter()
+
+    private static func seatTimestamp(_ raw: Any?) -> Date? {
+        guard let raw, !(raw is NSNull) else { return nil }
+        let text = "\(raw)".trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != "<null>" else { return nil }
+        if let date = seatDateFormatter.date(from: text) { return date }
         if let number = Double(text), number > 1_000_000_000 {
             return Date(timeIntervalSince1970: number > 1_000_000_000_000 ? number / 1000 : number)
         }
-        return ISO8601DateFormatter().date(from: text)
+        return seatISOFormatter.date(from: text)
     }
 
     /// 在整份响应里递归找模型文件地址（不同车型字段名不统一）

@@ -40,14 +40,15 @@ final class BMSUIManager {
     }
 
     func settingsPage() -> SettingsPageController {
-        SettingsPageController(title: "电池与 BMS") { [unowned self] in
+        SettingsPageController(title: "电池与 BMS") { [weak self] in
+            guard let self else { return [] }
             var sections: [SettingsSection] = [
                 SettingsSection("电池与保护板", [
                     .control("读取并显示 BMS", icon: ("battery.100", .systemGreen), self.enabledSwitch),
                     .note(self.statusLabel),
                     .page("连接设备", icon: ("antenna.radiowaves.left.and.right", .systemBlue),
-                          detail: { [unowned self] in self.client.selectedName }) { [unowned self] in
-                        self.devicesPage()
+                          detail: { [weak self] in self?.client.selectedName }) { [weak self] in
+                        self?.devicesPage() ?? UIViewController()
                     }
                 ]),
                 SettingsSection("实时电池", footer: "实时参数只显示最近 5 秒内的有效数据；锁屏或 BLE 断开后保留最后一次读数最多 5 分钟。", [
@@ -55,17 +56,18 @@ final class BMSUIManager {
                 ]),
                 SettingsSection("显示与记录", [
                     .page("板型与支持范围", icon: ("cpu", .systemBlue),
-                          detail: { [unowned self] in self.client.selectedFamily.title }) { [unowned self] in
-                        self.familyPage()
+                          detail: { [weak self] in self?.client.selectedFamily.title }) { [weak self] in
+                        self?.familyPage() ?? UIViewController()
                     },
-                    .page("电池详情", icon: ("list.bullet.rectangle", .systemGray)) { [unowned self] in
-                        self.detailsPage()
+                    .page("电池详情", icon: ("list.bullet.rectangle", .systemGray)) { [weak self] in
+                        self?.detailsPage() ?? UIViewController()
                     }
                 ])
             ]
             if !self.enabledSwitch.isOn {
                 sections.insert(SettingsSection(footer: "开启后才会扫描并连接保护板。BMS 只读，不修改任何保护板参数。", [
-                    .action("开启读取并查找设备", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
+                    .action("开启读取并查找设备", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [weak self] in
+                        guard let self else { return }
                         self.enabledSwitch.setOn(true, animated: true)
                         self.toggleEnabled()
                     }
@@ -76,14 +78,16 @@ final class BMSUIManager {
     }
 
     private func devicesPage() -> SettingsPageController {
-        let page = SettingsPageController(title: "BMS 连接设备") { [unowned self] in
+        let page = SettingsPageController(title: "BMS 连接设备") { [weak self] in
+            guard let self else { return [] }
             var sections = [SettingsSection("当前设备", [
                 .info("已记住的设备", self.client.selectedName),
                 .note(self.statusLabel)
             ])]
             guard self.enabledSwitch.isOn else {
                 sections.append(SettingsSection(footer: "开启读取后搜索并选择自己的保护板或电量计。", [
-                    .action("开启读取并查找设备", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
+                    .action("开启读取并查找设备", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [weak self] in
+                        guard let self else { return }
                         self.enabledSwitch.setOn(true, animated: true)
                         self.toggleEnabled()
                     }
@@ -91,18 +95,19 @@ final class BMSUIManager {
                 return sections
             }
             sections.append(SettingsSection(footer: "选择设备后先核对板型与实时读数。连接不上时，先断开其他 BMS App。", [
-                .action("扫描附近 BMS", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
-                    self.client.scan()
+                .action("扫描附近 BMS", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [weak self] in
+                    self?.client.scan()
                 },
-                .action("忘记当前 BMS", icon: ("trash", .systemRed), destructive: true) { [unowned self] in
+                .action("忘记当前 BMS", icon: ("trash", .systemRed), destructive: true) { [weak self] in
+                    guard let self else { return }
                     self.client.forget()
                     self.refresh()
                 }
             ]))
             let devices = self.client.devices.map { device in
                 SettingsRow.action(device.name, icon: ("dot.radiowaves.left.and.right", .systemTeal),
-                                   detail: { "\(device.rssi) dBm" }) { [unowned self] in
-                    self.chooseFamily(for: device)
+                                   detail: { "\(device.rssi) dBm" }) { [weak self] in
+                    self?.chooseFamily(for: device)
                 }
             }
             sections.append(SettingsSection("附近设备", footer: "名称和服务只提供板型提示。收到所选协议的有效实时数据后才算连接成功。",
@@ -117,7 +122,8 @@ final class BMSUIManager {
     }
 
     private func familyPage() -> SettingsPageController {
-        SettingsPageController(title: "板型与支持范围") { [unowned self] in
+        SettingsPageController(title: "板型与支持范围") { [weak self] in
+            guard let self else { return [] }
             var sections = [SettingsSection("当前设备", footer: self.client.selectedFamily.supportDescription, [
                 .info("设备", self.client.selectedName),
                 .info("协议型号", self.client.freshReading?.extraDetails["协议"] ?? self.client.selectedFamily.protocolDescription),
@@ -126,11 +132,12 @@ final class BMSUIManager {
             if self.client.selectedID != nil {
                 let rows = BMSFamily.allCases.map { family -> SettingsRow in
                     var row = SettingsRow.action(family.title, icon: ("cpu", .systemBlue),
-                                                 detail: { family.protocolDescription }) { [unowned self] in
+                                                 detail: { family.protocolDescription }) { [weak self] in
+                        guard let self else { return }
                         self.client.setFamily(family)
                         self.refresh()
                     }
-                    row.checked = { [unowned self] in self.client.selectedFamily == family }
+                    row.checked = { [weak self] in self?.client.selectedFamily == family }
                     row.subtitle = { family.supportDescription }
                     return row
                 }
@@ -147,8 +154,9 @@ final class BMSUIManager {
     }
 
     private func detailsPage() -> SettingsPageController {
-        SettingsPageController(title: "电池详情") { [unowned self] in
-            [SettingsSection("实时参数", footer: "仅显示所选协议已返回的字段。蚂蚁、蓝宝和陆行保留原厂电流符号。", [
+        SettingsPageController(title: "电池详情") { [weak self] in
+            guard let self else { return [] }
+            return [SettingsSection("实时参数", footer: "仅显示所选协议已返回的字段。蚂蚁、蓝宝和陆行保留原厂电流符号。", [
                 .note(self.detailLabel())
             ])]
         }

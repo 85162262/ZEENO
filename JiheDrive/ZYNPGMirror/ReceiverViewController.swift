@@ -3165,19 +3165,19 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     fileprivate func simulatorPage() -> SettingsPageController {
         let editable = !running
-        let controller = page("局域网投屏模拟器") { [unowned self] in
+        let controller = page("局域网投屏模拟器") { [weak self] in
+            guard let self else { return [] }
             simulatorPageSwitch.isOn = LANSimulator.isEnabled
             var rows: [SettingsRow] = [
                 .control("启用局域网投屏模拟器", icon: ("desktopcomputer", .systemIndigo), simulatorPageSwitch),
                 .action("PC 地址", icon: ("network", .systemTeal), detail: {
                     if LANSimulator.hasValidHost { return "\(LANSimulator.host) · \(LANSimulator.port)" }
                     return LANSimulator.host.isEmpty ? "点一下填写 PC 的 IP" : "\(LANSimulator.host) · 格式不对"
-                }) { [unowned self] in
-                    self.simulatorEditHost()
-                }
+                }) { [weak self] in self?.simulatorEditHost() ?? UIViewController() }
             ]
             if editable {
-                rows.append(.action("测试连接（\(LANSimulator.port)）", icon: ("antenna.radiowaves.left.and.right", .systemTeal)) { [unowned self] in
+                rows.append(.action("测试连接（\(LANSimulator.port)）", icon: ("antenna.radiowaves.left.and.right", .systemTeal)) { [weak self] in
+            guard let self else { return }
                     self.simulatorProbePort()
                 })
             }
@@ -3473,19 +3473,22 @@ extension ReceiverViewController {
     }
 
     fileprivate func rootSettingsPage() -> SettingsPageController {
-        page("设置") { [unowned self] in
+        page("设置") { [weak self] in
+            guard let self else { return [] }
             var connection: [SettingsRow] = []
             if !running && !waitingForNetwork {
-                connection.append(.action("扫一扫绑定 Wi-Fi", icon: ("qrcode.viewfinder", .systemCyan)) { [unowned self] in
+                connection.append(.action("扫一扫绑定 Wi-Fi", icon: ("qrcode.viewfinder", .systemCyan)) { [weak self] in
+            guard let self else { return }
                     self.presentWiFiQRScanner()
                 })
             }
             connection.append(.page("Wi-Fi 预设与绑定", icon: ("wifi", .systemBlue), detail: {
                 (WiFiPresetStore.lastBound() ?? WiFiPresetStore.selected())?.ssid ?? "未绑定"
-            }) { [unowned self] in self.presetsPage() })
-            connection.append(.page("车机蓝牙自动唤醒", icon: ("bolt.horizontal.circle.fill", .systemBlue), detail: { [unowned self] in
+            }) { [weak self] in self?.presetsPage() ?? UIViewController() })
+            connection.append(.page("车机蓝牙自动唤醒", icon: ("bolt.horizontal.circle.fill", .systemBlue), detail: { [weak self] in
+            guard let self else { return nil }
                 self.btAutoStartManager.snapshot.summaryText
-            }) { [unowned self] in self.bluetoothAutoStartPage() })
+            }) { [weak self] in self?.bluetoothAutoStartPage() ?? UIViewController() })
             connection.append(.control("断网自动关闭 CarPlay", icon: ("wifi.slash", .systemOrange), autoStopControl))
             connection.append(.control("退出 CarPlay 自动结束导航", icon: ("location.slash.fill", .systemRed), stopNavigationOnExitSwitch))
 
@@ -3493,42 +3496,48 @@ extension ReceiverViewController {
                 SettingsSection("桌面与应用管理", footer: "应用市场整屏由 App 绘制后投到仪表，不镜像手机画面；应用商店支持导入文件夹形式的 .zapp 扩展。", [
                     .page("应用市场", icon: ("square.grid.2x2.fill", .systemRed), detail: {
                         AppScreenHost.shared.isActive ? "正在仪表上运行" : "CarPlay / 红果短剧 / WorkBuddy / 小游戏 / 天气"
-                    }) { [unowned self] in self.appMarketPage() },
+                    }) { [weak self] in self?.appMarketPage() ?? UIViewController() },
                     .page("应用商店与离线安装", icon: ("square.stack.3d.up.fill", .systemPurple), detail: {
                         "已装 \(ZappStore.shared.installed.count) 个扩展"
-                    }) { [unowned self] in self.zappStorePage() },
-                    .action("打开应用市场（投到仪表）", icon: ("play.rectangle.fill", .systemRed)) { [unowned self] in
+                    }) { [weak self] in self?.zappStorePage() ?? UIViewController() },
+                    .action("打开应用市场（投到仪表）", icon: ("play.rectangle.fill", .systemRed)) { [weak self] in
+            guard let self else { return }
                         self.openAppMarket()
                     }
                 ]),
                 SettingsSection("连接与自动唤醒", footer: "支持绑定车机 BLE 蓝牙或系统经典蓝牙后自动唤醒并加入极核热点启动 CarPlay；离开极核热点达到设定时间自动关闭，退出前可发送车机导航接管指令通知高德/苹果地图结束行程。", connection),
                 SettingsSection("CarPlay Ultra 与 OBD", footer: "支持「融合地图仪表」（苹果副屏 111 地图 + OBD 实时数据合成）、「全屏数字仪表」和「CarPlay + 悬浮条」；在 CarPlay 应用列表点击「极核仪表」或把件即可实时切屏。", [
-                    .page("OBD 蓝牙设备", icon: ("dot.radiowaves.left.and.right", .systemTeal), detail: { [unowned self] in
+                    .page("OBD 蓝牙设备", icon: ("dot.radiowaves.left.and.right", .systemTeal), detail: { [weak self] in
+            guard let self else { return nil }
                         let snap = self.obdSnapshot
                         if let name = snap.boundName, !name.isEmpty {
                             return "\(name) · \(snap.connectionState.title)"
                         }
                         return snap.connectionState.title
-                    }) { [unowned self] in self.obdPage() },
+                    }) { [weak self] in self?.obdPage() ?? UIViewController() },
                     .control("仪表显示模式", icon: ("gauge.open.with.lines.needle.33percent", .systemIndigo), ultraModeControl),
-                    .page("把件按键配置", icon: ("gamecontroller.fill", .systemOrange), detail: { [unowned self] in
+                    .page("把件按键配置", icon: ("gamecontroller.fill", .systemOrange), detail: { [weak self] in
+            guard let self else { return nil }
                         self.keyMapConfig.summaryText
-                    }) { [unowned self] in self.handlebarKeyConfigPage() },
+                    }) { [weak self] in self?.handlebarKeyConfigPage() ?? UIViewController() },
                     .control("苹果副屏地图 (altScreen 111)", icon: ("map.fill", .systemGreen), altScreenSwitch),
                     .control("手机触控（点画面摸车机）", icon: ("hand.tap.fill", .systemBlue), previewTouchSwitch),
-                    .page("副屏协议状态", icon: ("antenna.radiowaves.left.and.right.circle", .systemBlue), detail: { [unowned self] in
+                    .page("副屏协议状态", icon: ("antenna.radiowaves.left.and.right.circle", .systemBlue), detail: { [weak self] in
+            guard let self else { return nil }
                         self.ultraProbeReport.summaryText
-                    }) { [unowned self] in self.ultraProbePage() }
+                    }) { [weak self] in self?.ultraProbePage() ?? UIViewController() }
                 ]),
                 SettingsSection("电池与 BMS", footer: "只读接入蚂蚁 / 彦阳 / 极空 / 蓝宝 / 陆行 / 嘉佰达保护板，保留实时电压、电流、SOC、温度与单体压差；不修改保护板参数。", [
-                    .page("电池与 BMS", icon: ("battery.100", .systemGreen), detail: { [unowned self] in
+                    .page("电池与 BMS", icon: ("battery.100", .systemGreen), detail: { [weak self] in
+            guard let self else { return nil }
                         self.bms.summaryText
-                    }) { [unowned self] in self.bms.settingsPage() }
+                    }) { [weak self] in self?.bms.settingsPage() ?? UIViewController() }
                 ]),
                 SettingsSection("音乐与音频输出", footer: "默认优先级为「耳机 > 车机 > 手机」。极核 Wi-Fi 投屏仅传输画面，音乐与导航播报走 iOS 音频通道；后台静音保活采用混音模式，不抢占音乐焦点。", [
-                    .page("音乐播放通道", icon: ("headphones", .systemBlue), detail: { [unowned self] in
+                    .page("音乐播放通道", icon: ("headphones", .systemBlue), detail: { [weak self] in
+            guard let self else { return nil }
                         self.audioRouteManager.snapshot.summaryText
-                    }) { [unowned self] in self.audioRoutePage() }
+                    }) { [weak self] in self?.audioRoutePage() ?? UIViewController() }
                 ]),
                 SettingsSection("仪表画面", footer: editingLockedFooter ?? "30 FPS 是推荐档；60 FPS 是 2.1.35 重新放开的实验档，选中会把 CarPlay 主屏请求一起抬到 60（否则极核只是把同一批 30 FPS 帧重复编码，不会更流畅），采集、解码、重编码全线翻倍。2.1.22 实车在 60 档出过锁屏时仪表关 10922 会话，以及 VideoToolbox 堆损坏崩溃（后者已在 2.1.23 修掉，VT 回调盒常驻）。25 / 20 FPS 是省电档。锁屏与切后台一律降到 15 FPS，低电量钳到 30，热压力降到 25。", [
                     .page("仪表自定义壁纸与主题", icon: ("photo.on.rectangle.angled", .systemPink), detail: {
@@ -3547,16 +3556,17 @@ extension ReceiverViewController {
                     .page("模拟器地址", icon: ("network", .systemTeal), detail: {
                         LANSimulator.isActive ? "\(LANSimulator.host):\(LANSimulator.port) · 已启用"
                             : LANSimulator.isEnabled ? "未填地址 · 不生效" : "未启用"
-                    }) { [unowned self] in self.simulatorPage() }
+                    }) { [weak self] in self?.simulatorPage() ?? UIViewController() }
                 ]),
                 SettingsSection("固件、证书与日志", [
-                    .page("MFi 认证证书", icon: ("key.fill", .systemGreen), detail: { [unowned self] in
+                    .page("MFi 认证证书", icon: ("key.fill", .systemGreen), detail: { [weak self] in
+            guard let self else { return nil }
                         self.identity != nil ? self.identitySourceLabel : "未导入"
-                    }) { [unowned self] in self.identityPage() },
-                    .page("运行日志", icon: ("doc.text.fill", .systemGray)) { [unowned self] in self.logPage() },
+                    }) { [weak self] in self?.identityPage() ?? UIViewController() },
+                    .page("运行日志", icon: ("doc.text.fill", .systemGray)) { [weak self] in self?.logPage() ?? UIViewController() },
                     .page("应用市场日志", icon: ("square.grid.2x2.fill", .systemPurple), detail: {
                         "市场 / 红果 / WorkBuddy / 按键 · \(AppDebugLog.shared.recent().count) 条"
-                    }) { [unowned self] in self.appLogPage() }
+                    }) { [weak self] in self?.appLogPage() ?? UIViewController() }
                 ])
             ]
         }
@@ -3565,17 +3575,20 @@ extension ReceiverViewController {
     fileprivate func wifiPage() -> SettingsPageController { wifiForm(adding: false) }
 
     private func appMarketPage() -> SettingsPageController {
-        page("应用市场") { [unowned self] in
+        page("应用市场") { [weak self] in
+            guard let self else { return [] }
             var rows: [SettingsRow] = [
                 .guide("仪表端 1024×600", icon: ("rectangle.on.rectangle", .systemRed),
                        "整屏由 App 自绘后按 PXC 推给仪表；把件 ↑↓ 选择、SET 打开、BACK 返回。")
             ]
             for entry in AppMarketCatalog.entries {
-                rows.append(.action(entry.title, icon: (entry.symbolName, entry.tint), detail: { entry.subtitle }) { [unowned self] in
+                rows.append(.action(entry.title, icon: (entry.symbolName, entry.tint), detail: { entry.subtitle }) { [weak self] in
+            guard let self else { return }
                     self.openMarketEntry(entry)
                 })
             }
-            rows.append(.action("打开应用市场首页", icon: ("square.grid.2x2.fill", .systemRed)) { [unowned self] in
+            rows.append(.action("打开应用市场首页", icon: ("square.grid.2x2.fill", .systemRed)) { [weak self] in
+            guard let self else { return }
                 self.openAppMarket()
             })
             return [SettingsSection("应用", footer: "CarPlay 是系统投屏入口；红果短剧、WorkBuddy、小游戏合集、天气空气都在仪表上运行。", rows)]
@@ -3583,9 +3596,11 @@ extension ReceiverViewController {
     }
 
     private func zappStorePage() -> SettingsPageController {
-        page("应用商店与离线安装") { [unowned self] in
+        page("应用商店与离线安装") { [weak self] in
+            guard let self else { return [] }
             let builtin = AppMarketCatalog.entries.map { entry in
-                SettingsRow.action(entry.title, icon: (entry.symbolName, entry.tint), detail: { entry.subtitle }) { [unowned self] in
+                SettingsRow.action(entry.title, icon: (entry.symbolName, entry.tint), detail: { entry.subtitle }) { [weak self] in
+            guard let self else { return }
                     self.openMarketEntry(entry)
                 }
             }
@@ -3596,7 +3611,8 @@ extension ReceiverViewController {
                     ZappPreviewController(zapp: zapp)
                 }
             }
-            extensions.append(.action("从文件导入 .zapp", icon: ("square.and.arrow.down.fill", .systemBlue)) { [unowned self] in
+            extensions.append(.action("从文件导入 .zapp", icon: ("square.and.arrow.down.fill", .systemBlue)) { [weak self] in
+            guard let self else { return }
                 self.importZapp()
             })
             return [
@@ -3643,15 +3659,17 @@ extension ReceiverViewController {
         }
         activeWiFiForm = form
         let title = isAdding ? "添加 Wi-Fi" : editable ? "编辑 Wi-Fi" : "Wi-Fi 与网络"
-        let controller = page(title) { [unowned self] in
+        let controller = page(title) { [weak self] in
+            guard let self else { return [] }
             var current: [SettingsRow] = []
             if editable {
-                current.append(.action("扫一扫识别极核投屏二维码", icon: ("qrcode.viewfinder", .systemCyan)) { [unowned self] in
+                current.append(.action("扫一扫识别极核投屏二维码", icon: ("qrcode.viewfinder", .systemCyan)) { [weak self] in
+            guard let self else { return }
                     self.presentWiFiQRScanner()
                 })
             }
             if canDetectWiFiName && editable {
-                current.append(.action("读取当前 Wi-Fi", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [unowned self] in
+                current.append(.action("读取当前 Wi-Fi", icon: ("antenna.radiowaves.left.and.right", .systemBlue)) { [weak self] in guard let self else { return };
                     guard !self.running else { return }
                     self.detectNetwork()
                 })
@@ -3691,7 +3709,8 @@ extension ReceiverViewController {
     }
 
     private func presetsPage() -> SettingsPageController {
-        page("Wi-Fi 预设与绑定") { [unowned self] in
+        page("Wi-Fi 预设与绑定") { [weak self] in
+            guard let self else { return [] }
             let presets = WiFiPresetStore.presets()
             let lastBound = WiFiPresetStore.lastBound()
             let editable = !running && !waitingForNetwork
@@ -3699,10 +3718,12 @@ extension ReceiverViewController {
 
             if editable {
                 sections.append(SettingsSection([
-                    .action("扫一扫添加极核 Wi-Fi", icon: ("qrcode.viewfinder", .systemCyan)) { [unowned self] in
+                    .action("扫一扫添加极核 Wi-Fi", icon: ("qrcode.viewfinder", .systemCyan)) { [weak self] in
+            guard let self else { return }
                         self.presentWiFiQRScanner()
                     },
-                    .page("手动添加 Wi-Fi", icon: ("plus", .systemBlue)) { [unowned self] in
+                    .page("手动添加 Wi-Fi", icon: ("plus", .systemBlue)) { [weak self] in
+            guard let self else { return UIViewController() }
                         self.wifiForm(adding: true)
                     }
                 ]))
@@ -3724,7 +3745,8 @@ extension ReceiverViewController {
                     boundRows.append(.info("最近绑定时间", formatted))
                 }
                 if editable {
-                    boundRows.append(.action("请求系统连接此热点", icon: ("wifi.circle.fill", .systemGreen)) { [unowned self] in
+                    boundRows.append(.action("请求系统连接此热点", icon: ("wifi.circle.fill", .systemGreen)) { [weak self] in
+            guard let self else { return }
                         self.connectBoundWiFi(bound)
                     })
                 }
@@ -3738,12 +3760,12 @@ extension ReceiverViewController {
                 return sections
             }
             let rows = presets.map { preset in
-                var row = SettingsRow.action(preset.ssid) { [unowned self] in if editable { self.applyWiFiPreset(preset) } }
+                var row = SettingsRow.action(preset.ssid) { [weak self] in guard let self else { return }; if editable { self.applyWiFiPreset(preset) } }
                 if let summary = preset.metadataSummary {
                     row.subtitle = { summary }
                 }
                 row.checked = { (WiFiPresetStore.lastBound() ?? WiFiPresetStore.selected())?.ssid == preset.ssid }
-                row.onDelete = { [unowned self] in
+                row.onDelete = { [weak self] in guard let self else { return };
                     guard !self.running else { return }
                     do { try WiFiCredentials.forget(preset.ssid) }
                     catch { self.alert("删除失败", "无法删除保存的密码，请重试。"); return }
@@ -3766,14 +3788,15 @@ extension ReceiverViewController {
             }
             sections.append(SettingsSection("全部已存 Wi-Fi", footer: editable ? "轻点切换为当前绑定网络，左滑后确认删除。" : editingLockedFooter, rows))
             if editable {
-                sections.append(SettingsSection([.page("编辑当前 Wi-Fi 参数", icon: ("pencil", .systemBlue)) { [unowned self] in self.wifiPage() }]))
+                sections.append(SettingsSection([.page("编辑当前 Wi-Fi 参数", icon: ("pencil", .systemBlue)) { [weak self] in self?.wifiPage() ?? UIViewController() }]))
             }
             return sections
         }
     }
 
     private func identityPage() -> SettingsPageController {
-        page("MFi 认证证书") { [unowned self] in
+        page("MFi 认证证书") { [weak self] in
+            guard let self else { return [] }
             let statusRows: [SettingsRow] = [
                 .info("当前状态", identity != nil ? "已就绪（ECDSA P-256 自检通过）" : "未载入"),
                 .info("证书来源", identity != nil ? identitySourceLabel : "无"),
@@ -3784,15 +3807,18 @@ extension ReceiverViewController {
             ]
             if !running {
                 var actions: [SettingsRow] = [
-                    .action("从文件导入证书（.p7b + .pk8 / .x963）", icon: ("doc.badge.plus", .systemBlue)) { [unowned self] in
+                    .action("从文件导入证书（.p7b + .pk8 / .x963）", icon: ("doc.badge.plus", .systemBlue)) { [weak self] in
+            guard let self else { return }
                         self.pickIdentityFiles()
                     },
-                    .action("从文件夹导入证书目录", icon: ("folder.badge.plus", .systemIndigo)) { [unowned self] in
+                    .action("从文件夹导入证书目录", icon: ("folder.badge.plus", .systemIndigo)) { [weak self] in
+            guard let self else { return }
                         self.pickIdentityFolder()
                     }
                 ]
                 if AccessoryIdentityStore.hasBundledDefault {
-                    actions.append(.action("恢复 / 重新导入内置默认证书", icon: ("arrow.counterclockwise.circle.fill", .systemGreen)) { [unowned self] in
+                    actions.append(.action("恢复 / 重新导入内置默认证书", icon: ("arrow.counterclockwise.circle.fill", .systemGreen)) { [weak self] in
+            guard let self else { return }
                         self.restoreDefaultIdentity()
                     })
                 }
@@ -3839,7 +3865,8 @@ extension ReceiverViewController {
     }
 
     private func obdPage() -> SettingsPageController {
-        let controller = page("OBD 蓝牙设备") { [unowned self] in
+        let controller = page("OBD 蓝牙设备") { [weak self] in
+            guard let self else { return [] }
             let snap = self.obdSnapshot
             let now = Date().timeIntervalSince1970
             var sections: [SettingsSection] = []
@@ -3852,12 +3879,14 @@ extension ReceiverViewController {
                 statusRows.append(.info("提示信息", error))
             }
             if snap.boundUUID != nil && snap.connectionState != .connected && snap.connectionState != .connecting {
-                statusRows.append(.action("立即重新连接", icon: ("arrow.clockwise.circle.fill", .systemGreen)) { [unowned self] in
+                statusRows.append(.action("立即重新连接", icon: ("arrow.clockwise.circle.fill", .systemGreen)) { [weak self] in
+            guard let self else { return }
                     self.obdManager.reconnectBound()
                 })
             }
             if snap.boundUUID != nil {
-                statusRows.append(.action("断开并解绑此设备", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
+                statusRows.append(.action("断开并解绑此设备", icon: ("trash.fill", .systemRed), destructive: true) { [weak self] in
+            guard let self else { return }
                     self.obdManager.unbindAndDisconnect()
                 })
             }
@@ -3929,7 +3958,8 @@ extension ReceiverViewController {
             var scanActions: [SettingsRow] = [
                 .action(snap.isScanning ? "停止扫描" : "扫描附近 OBD 蓝牙设备",
                         icon: (snap.isScanning ? "stop.circle.fill" : "magnifyingglass.circle.fill",
-                               snap.isScanning ? .systemOrange : .systemBlue)) { [unowned self] in
+                               snap.isScanning ? .systemOrange : .systemBlue)) { [weak self] in
+            guard let self else { return }
                     if self.obdSnapshot.isScanning {
                         self.obdManager.stopScan()
                     } else {
@@ -3942,7 +3972,8 @@ extension ReceiverViewController {
 
             if !snap.discovered.isEmpty {
                 let deviceRows = snap.discovered.map { device -> SettingsRow in
-                    var row = SettingsRow.action(device.name) { [unowned self] in
+                    var row = SettingsRow.action(device.name) { [weak self] in
+            guard let self else { return }
                         self.obdManager.bindAndConnect(id: device.id, name: device.name)
                     }
                     let tag = device.isLikelyMatch ? "极核 485" : "其他蓝牙"
@@ -3968,7 +3999,8 @@ extension ReceiverViewController {
     }
 
     private func bluetoothAutoStartPage() -> SettingsPageController {
-        let controller = page("车机蓝牙自动唤醒") { [unowned self] in
+        let controller = page("车机蓝牙自动唤醒") { [weak self] in
+            guard let self else { return [] }
             let snap = self.btAutoStartManager.snapshot
             self.btAutoStartSwitch.isOn = snap.enabled
             self.showAllAutoWakeBleSwitch.isOn = snap.showAllBLE
@@ -3992,7 +4024,8 @@ extension ReceiverViewController {
                 statusRows.append(.info("最近触发", last))
             }
             if snap.hasAnyBinding {
-                statusRows.append(.action("立即测试自动启动流程", icon: ("play.circle.fill", .systemGreen)) { [unowned self] in
+                statusRows.append(.action("立即测试自动启动流程", icon: ("play.circle.fill", .systemGreen)) { [weak self] in
+            guard let self else { return }
                     self.btAutoStartManager.testTrigger()
                 })
             }
@@ -4001,7 +4034,8 @@ extension ReceiverViewController {
             let obdSnap = self.obdSnapshot
             if let obdID = obdSnap.boundUUID, obdID != snap.boundBLEUUID {
                 let obdName = obdSnap.boundName ?? "极核 OBD"
-                bleRows.append(.action("一键复用已绑定的 OBD 蓝牙（\(obdName)）", icon: ("link.badge.plus", .systemTeal)) { [unowned self] in
+                bleRows.append(.action("一键复用已绑定的 OBD 蓝牙（\(obdName)）", icon: ("link.badge.plus", .systemTeal)) { [weak self] in
+            guard let self else { return }
                     self.btAutoStartManager.bindBLE(id: obdID, name: obdName)
                 })
             }
@@ -4009,7 +4043,8 @@ extension ReceiverViewController {
                 snap.isScanningBLE ? "停止扫描 BLE 设备" : "扫描车机 BLE 蓝牙设备",
                 icon: (snap.isScanningBLE ? "stop.circle.fill" : "magnifyingglass.circle.fill",
                        snap.isScanningBLE ? .systemOrange : .systemBlue)
-            ) { [unowned self] in
+            ) { [weak self] in
+            guard let self else { return }
                 if self.btAutoStartManager.snapshot.isScanningBLE {
                     self.btAutoStartManager.stopBLEScan()
                 } else {
@@ -4018,7 +4053,8 @@ extension ReceiverViewController {
             })
             bleRows.append(.control("显示全部 BLE 设备（未过滤）", icon: ("line.3.horizontal.decrease.circle", .systemGray), self.showAllAutoWakeBleSwitch))
             for device in snap.discoveredBLE {
-                var row = SettingsRow.action(device.name) { [unowned self] in
+                var row = SettingsRow.action(device.name) { [weak self] in
+            guard let self else { return }
                     self.btAutoStartManager.bindBLE(id: device.id, name: device.name)
                 }
                 let tag = device.isLikelyVehicle ? "极核/车辆候选" : "BLE 设备"
@@ -4027,13 +4063,15 @@ extension ReceiverViewController {
                 bleRows.append(row)
             }
             if snap.boundBLEUUID != nil {
-                bleRows.append(.action("解绑 BLE 自动唤醒设备", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
+                bleRows.append(.action("解绑 BLE 自动唤醒设备", icon: ("trash.fill", .systemRed), destructive: true) { [weak self] in
+            guard let self else { return }
                     self.btAutoStartManager.unbindBLE()
                 })
             }
 
             var classicRows: [SettingsRow] = [
-                .action("刷新已连接的系统蓝牙设备", icon: ("arrow.clockwise.circle.fill", .systemBlue)) { [unowned self] in
+                .action("刷新已连接的系统蓝牙设备", icon: ("arrow.clockwise.circle.fill", .systemBlue)) { [weak self] in
+            guard let self else { return }
                     self.btAutoStartManager.refreshClassicDevices()
                 }
             ]
@@ -4041,7 +4079,8 @@ extension ReceiverViewController {
                 classicRows.append(.info("当前系统已连接蓝牙音频/免提", "暂无（请先在系统设置连入极核仪表蓝牙）"))
             } else {
                 for device in snap.connectedClassicDevices {
-                    var row = SettingsRow.action("绑定「\(device.name)」") { [unowned self] in
+                    var row = SettingsRow.action("绑定「\(device.name)」") { [weak self] in
+            guard let self else { return }
                         self.btAutoStartManager.bindClassic(uid: device.uid, name: device.name)
                     }
                     row.subtitle = { "通道类型：\(device.portType)" }
@@ -4053,7 +4092,8 @@ extension ReceiverViewController {
                 }
             }
             if snap.boundClassicUID != nil {
-                classicRows.append(.action("解绑经典蓝牙设备", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
+                classicRows.append(.action("解绑经典蓝牙设备", icon: ("trash.fill", .systemRed), destructive: true) { [weak self] in
+            guard let self else { return }
                     self.btAutoStartManager.unbindClassic()
                 })
             }
@@ -4071,7 +4111,8 @@ extension ReceiverViewController {
                         UIApplication.shared.open(url)
                     }
                 },
-                .action("复制快捷指令自动化步骤", icon: ("doc.on.doc", .systemBlue)) { [unowned self] in
+                .action("复制快捷指令自动化步骤", icon: ("doc.on.doc", .systemBlue)) { [weak self] in
+            guard let self else { return }
                     UIPasteboard.general.string = shortcutGuide
                     self.alert("已复制配置步骤", "前往系统「快捷指令 › 自动化」选择车机蓝牙，添加「启动极核 CarPlay」操作即可实现杀后台全自动拉起。")
                 }
@@ -4094,7 +4135,8 @@ extension ReceiverViewController {
     }
 
     private func ultraProbePage() -> SettingsPageController {
-        page("副屏协议状态") { [unowned self] in
+        page("副屏协议状态") { [weak self] in
+            guard let self else { return [] }
             let report = self.ultraProbeReport
             let proposed = report.proposedFeatures.isEmpty ? "尚未收到（请先启动一次 CarPlay 会话）" : report.proposedFeatures.joined(separator: ", ")
             let enabled = report.enabledFeatures.isEmpty ? "无" : report.enabledFeatures.joined(separator: ", ")
@@ -4110,14 +4152,15 @@ extension ReceiverViewController {
                     .info("观测到的事件/命令", cmds)
                 ]),
                 SettingsSection([
-                    .page("查看完整运行日志", icon: ("doc.text.fill", .systemGray)) { [unowned self] in self.logPage() }
+                    .page("查看完整运行日志", icon: ("doc.text.fill", .systemGray)) { [weak self] in self?.logPage() ?? UIViewController() }
                 ])
             ]
         }
     }
 
     private func audioRoutePage() -> SettingsPageController {
-        let controller = page("音乐播放通道") { [unowned self] in
+        let controller = page("音乐播放通道") { [weak self] in
+            guard let self else { return [] }
             let snap = self.audioRouteManager.snapshot
             let currentSection = SettingsSection("当前播放通道", [
                 .info("当前输出设备", snap.portName),
@@ -4128,7 +4171,8 @@ extension ReceiverViewController {
 
             var priorityRows: [SettingsRow] = snap.priority.enumerated().map { idx, channel in
                 let tint: UIColor = idx == 0 ? .systemGreen : (idx == 1 ? .systemBlue : .systemGray)
-                var row = SettingsRow.action("第 \(idx + 1) 优先级 · \(channel.title)", icon: (channel.sfSymbol, tint)) { [unowned self] in
+                var row = SettingsRow.action("第 \(idx + 1) 优先级 · \(channel.title)", icon: (channel.sfSymbol, tint)) { [weak self] in
+            guard let self else { return }
                     if idx > 0 {
                         self.audioRouteManager.promoteChannel(at: idx)
                     }
@@ -4140,7 +4184,8 @@ extension ReceiverViewController {
                 return row
             }
             if snap.priority != AudioOutputChannel.defaultPriority {
-                priorityRows.append(.action("恢复默认顺序（耳机 > 车机 > 手机）", icon: ("arrow.counterclockwise", .systemBlue)) { [unowned self] in
+                priorityRows.append(.action("恢复默认顺序（耳机 > 车机 > 手机）", icon: ("arrow.counterclockwise", .systemBlue)) { [weak self] in
+            guard let self else { return }
                     self.audioRouteManager.resetDefaultPriority()
                 })
             }
@@ -4154,20 +4199,23 @@ extension ReceiverViewController {
             if !snap.isBuiltIn || self.audioRouteManager.hasDeviceTags {
                 var calibrationRows: [SettingsRow] = []
                 if !snap.isBuiltIn {
-                    var asHeadphone = SettingsRow.action("将「\(snap.portName)」标记为耳机", icon: ("headphones", .systemGreen)) { [unowned self] in
+                    var asHeadphone = SettingsRow.action("将「\(snap.portName)」标记为耳机", icon: ("headphones", .systemGreen)) { [weak self] in
+            guard let self else { return }
                         self.audioRouteManager.tagCurrentDevice(as: .headphone)
                     }
                     asHeadphone.checked = { snap.channel == .headphone }
                     calibrationRows.append(asHeadphone)
 
-                    var asCar = SettingsRow.action("将「\(snap.portName)」标记为车机", icon: ("car.fill", .systemBlue)) { [unowned self] in
+                    var asCar = SettingsRow.action("将「\(snap.portName)」标记为车机", icon: ("car.fill", .systemBlue)) { [weak self] in
+            guard let self else { return }
                         self.audioRouteManager.tagCurrentDevice(as: .car)
                     }
                     asCar.checked = { snap.channel == .car }
                     calibrationRows.append(asCar)
                 }
                 if self.audioRouteManager.hasDeviceTags {
-                    calibrationRows.append(.action("清除已保存的设备标记", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
+                    calibrationRows.append(.action("清除已保存的设备标记", icon: ("trash.fill", .systemRed), destructive: true) { [weak self] in
+            guard let self else { return }
                         self.audioRouteManager.clearDeviceTags()
                     })
                 }
@@ -4197,22 +4245,25 @@ extension ReceiverViewController {
         stack.axis = .vertical
         stack.spacing = 8
 
-        let controller = page("应用市场日志") { [unowned self] in
+        let controller = page("应用市场日志") { [weak self] in
+            guard let self else { return [] }
             [
                 SettingsSection(footer: "每个应用独立分类，同时写入系统 os_log（subsystem: local.zynpg.jh.appmarket），可用 syslog 抓取。", [.view(stack)]),
                 SettingsSection([
-                    .action("复制当前分类日志", icon: ("doc.on.doc.fill", .systemBlue)) { [unowned self] in
+                    .action("复制当前分类日志", icon: ("doc.on.doc.fill", .systemBlue)) { [weak self] in
+            guard let self else { return }
                         UIPasteboard.general.string = AppDebugLog.shared.text(filter: self.selectedAppLogFilter())
                         self.alert("已复制", "当前分类日志已复制到剪贴板。")
                     },
-                    .action("清空应用市场日志", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
+                    .action("清空应用市场日志", icon: ("trash.fill", .systemRed), destructive: true) { [weak self] in
+            guard let self else { return }
                         AppDebugLog.shared.clear()
                         self.refreshAppLogView()
                     }
                 ])
             ]
         }
-        controller.onAppear = { [unowned self] in self.refreshAppLogView() }
+        controller.onAppear = { [weak self] in guard let self else { return }; self.refreshAppLogView() }
         return controller
     }
 
@@ -4234,32 +4285,38 @@ extension ReceiverViewController {
     }
 
     private func logPage() -> SettingsPageController {
-        let controller = page("运行日志") { [unowned self] in
+        let controller = page("运行日志") { [weak self] in
+            guard let self else { return [] }
             [
                 SettingsSection("CarPlay 卡住时", footer: "判定依据：0xAA05 认证通过、0x1D02 识别通过、0x4300 收到，但 0x4301 发出后既没有 0x4302 也没有 7000 控制连接——这是 iPhone 侧 CarPlay 会话管理器卡住，换配件身份没用。", [
                     .info("先试（几秒）", "killall -9 SpringBoard"),
                     .info("再试（保留越狱）", "launchctl reboot userspace"),
-                    .action("复制解卡命令", icon: ("doc.on.clipboard", .systemOrange)) { [unowned self] in
+                    .action("复制解卡命令", icon: ("doc.on.clipboard", .systemOrange)) { [weak self] in
+            guard let self else { return }
                         UIPasteboard.general.string = Self.unstickCommands
                         self.alert("已复制", "解卡命令已复制，在越狱机的终端（NewTerm/SSH）里执行，然后回来点「立即重新连接」。")
                     }
                 ]),
                 SettingsSection(footer: "最近 200 条，不含 Wi-Fi 密码和 MFi 私钥。", [.view(logView)]),
                 SettingsSection(footer: "诊断报告含版本、恢复台账、RTSP 监听器状态和最近 200 条日志，可直接分享成 txt。", [
-                    .action("导出 CarPlay 诊断报告", icon: ("square.and.arrow.up", .systemPurple)) { [unowned self] in
+                    .action("导出 CarPlay 诊断报告", icon: ("square.and.arrow.up", .systemPurple)) { [weak self] in
+            guard let self else { return }
                         self.exportCarPlayDiagnostics()
                     },
-                    .action("复制日志", icon: ("doc.on.doc.fill", .systemBlue)) { [unowned self] in
+                    .action("复制日志", icon: ("doc.on.doc.fill", .systemBlue)) { [weak self] in
+            guard let self else { return }
                         self.copyLog()
                         self.alert("已复制", "日志已复制到剪贴板。")
                     },
-                    .action("清空日志", icon: ("trash.fill", .systemRed), destructive: true) { [unowned self] in
+                    .action("清空日志", icon: ("trash.fill", .systemRed), destructive: true) { [weak self] in
+            guard let self else { return }
                         self.clearLog()
                     }
                 ])
             ]
         }
-        controller.onAppear = { [unowned self] in
+        controller.onAppear = { [weak self] in
+            guard let self else { return }
             self.logView.text = self.lines.joined(separator: "\n")
             if !self.logView.text.isEmpty {
                 self.logView.scrollRangeToVisible(NSRange(location: self.logView.text.utf16.count - 1, length: 1))

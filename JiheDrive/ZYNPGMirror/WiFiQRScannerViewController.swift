@@ -318,7 +318,9 @@ final class WiFiQRScannerViewController: UIViewController,
                 }
                 self.applyNearFocusZoom(device)
                 device.unlockForConfiguration()
-            } catch {}
+            } catch {
+                DiagnosticsLog.shared.append("wifi", "扫码相机参数配置失败：\(error.localizedDescription)", tone: 2)
+            }
 
             DispatchQueue.main.async {
                 let preview = AVCaptureVideoPreviewLayer(session: self.session)
@@ -377,7 +379,9 @@ final class WiFiQRScannerViewController: UIViewController,
                 if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
                 if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = devicePoint }
                 if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
-            } catch {}
+            } catch {
+                DiagnosticsLog.shared.append("wifi", "扫码相机对焦锁定失败：\(error.localizedDescription)", tone: 2)
+            }
         }
     }
 

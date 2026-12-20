@@ -94,8 +94,8 @@ final class ZeehoClient {
         try await send("PUT", path, query: [:], body: body ?? [:], isLogin: false)
     }
 
-    func delete(_ path: String) async throws -> [String: Any] {
-        try await send("DELETE", path, query: [:], body: nil, isLogin: false)
+    func delete(_ path: String, query: [String: String] = [:]) async throws -> [String: Any] {
+        try await send("DELETE", path, query: query, body: nil, isLogin: false)
     }
 
     /// multipart 按字段顺序交错上传（仪表壁纸 save 接口依赖顺序）
@@ -103,7 +103,7 @@ final class ZeehoClient {
         path: String,
         parts: [MultipartPart]
     ) async throws -> [String: Any] {
-        let (url, queryString) = Self.makeURL(path: path, query: [:])
+        let (url, queryString) = try Self.makeURL(path: path, query: [:])
         // 与 Flutter 一致：multipart 签名不带 body 原文
         let sign = ZeehoSigner.sign(query: queryString, bodyJSON: "")
         let boundary = "----Zeeho\(Int(Date().timeIntervalSince1970 * 1000))"
@@ -223,7 +223,7 @@ final class ZeehoClient {
         body: [String: Any]?,
         isLogin: Bool
     ) async throws -> [String: Any] {
-        let (url, queryString) = Self.makeURL(path: path, query: query)
+        let (url, queryString) = try Self.makeURL(path: path, query: query)
 
         var bodyString = ""
         if (method == "POST" || method == "PUT"), let body {
@@ -300,10 +300,13 @@ final class ZeehoClient {
         return dict
     }
 
-    private static func makeURL(path: String, query: [String: String]) -> (URL, String) {
-        var components = URLComponents(string: host + path)!
+    private static func makeURL(path: String, query: [String: String]) throws -> (URL, String) {
+        guard var components = URLComponents(string: host + path) else {
+            throw ZeehoError.network("无效请求地址")
+        }
         guard !query.isEmpty else {
-            return (components.url!, "")
+            guard let url = components.url else { throw ZeehoError.network("无效请求地址") }
+            return (url, "")
         }
         let queryString = query.keys.sorted().map { key -> String in
             let value = query[key] ?? ""
@@ -311,7 +314,10 @@ final class ZeehoClient {
             return "\(key)=\(encoded)"
         }.joined(separator: "&")
         components.percentEncodedQuery = queryString
-        return (components.url!, queryString)
+        guard let url = components.url else {
+            throw ZeehoError.network("无效请求地址")
+        }
+        return (url, queryString)
     }
 
     static func codeString(_ raw: Any?) -> String {

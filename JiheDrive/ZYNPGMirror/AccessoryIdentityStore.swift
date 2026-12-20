@@ -416,7 +416,8 @@ enum AccessoryIdentityStore {
         let status = SecItemCopyMatching(query as CFDictionary, &value)
         guard status != errSecItemNotFound else { throw StoreError.identityMissing }
         try requireSuccess(status)
-        guard let key = value as! SecKey? else { throw StoreError.invalidPrivateKey }
+        guard let value, CFGetTypeID(value) == SecKeyGetTypeID() else { throw StoreError.invalidPrivateKey }
+        let key = value as! SecKey
         return key
     }
 
