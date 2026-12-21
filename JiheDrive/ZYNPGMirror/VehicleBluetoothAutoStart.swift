@@ -47,8 +47,15 @@ final class VehicleBluetoothAutoStartManager: NSObject, CBCentralManagerDelegate
         var summaryText: String {
             guard hasAnyBinding else { return "未绑定" }
             guard enabled else { return "已关闭" }
-            let primaryName = boundBLEName ?? boundClassicName ?? "已绑定车机"
-            return "已开启 · \(primaryName)"
+            let hasBLE = boundBLEUUID != nil
+            let hasClassic = boundClassicUID != nil
+            if hasBLE && hasClassic {
+                return "已开启 · BLE：\(boundBLEName ?? "已绑定") + 经典蓝牙（辅助）"
+            }
+            if hasBLE {
+                return "已开启 · BLE：\(boundBLEName ?? "已绑定")"
+            }
+            return "已开启 · 经典蓝牙：\(boundClassicName ?? "已绑定")（仅驻留时）"
         }
     }
 

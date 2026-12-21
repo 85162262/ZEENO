@@ -3669,7 +3669,7 @@ extension ReceiverViewController {
                         self.openAppMarket()
                     }
                 ]),
-                SettingsSection("连接与自动唤醒", footer: "支持绑定车机 BLE 蓝牙或系统经典蓝牙后自动唤醒并加入极核热点启动 CarPlay；离开极核热点达到设定时间自动关闭，退出前可发送车机导航接管指令通知高德/苹果地图结束行程。", connection),
+                SettingsSection("连接与自动唤醒", footer: "支持绑定 BLE 蓝牙（锁屏/后台可靠唤醒）或系统经典蓝牙（仅 App 驻留时辅助）后自动唤醒并加入极核热点启动 CarPlay；离开极核热点达到设定时间自动关闭，退出前可发送车机导航接管指令通知高德/苹果地图结束行程。", connection),
                 SettingsSection("CarPlay Ultra 与 OBD", footer: "支持「融合地图仪表」（苹果副屏 111 地图 + OBD 实时数据合成）、「全屏数字仪表」和「CarPlay + 悬浮条」；在 CarPlay 应用列表点击「极核仪表」或把件即可实时切屏。", [
                     .page("OBD 蓝牙设备", icon: ("dot.radiowaves.left.and.right", .systemTeal), detail: { [weak self] in
             guard let self else { return nil }
@@ -4170,20 +4170,30 @@ extension ReceiverViewController {
             self.showAllAutoWakeBleSwitch.isOn = snap.showAllBLE
 
             let bleDetail: String = {
-                guard let name = snap.boundBLEName, snap.boundBLEUUID != nil else { return "未绑定" }
-                return "\(name) · \(snap.bleConnected ? "已连接" : "待唤醒")"
+                guard let name = snap.boundBLEName, snap.boundBLEUUID != nil else {
+                    return "未绑定（锁屏/后台唤醒需绑定 BLE）"
+                }
+                return "\(name) · \(snap.bleConnected ? "已连接" : "待唤醒")（支持锁屏/后台）"
             }()
             let classicDetail: String = {
-                guard let name = snap.boundClassicName, snap.boundClassicUID != nil else { return "未绑定" }
-                return "\(name) · \(snap.classicConnected ? "已连接" : "未连接")"
+                guard let name = snap.boundClassicName, snap.boundClassicUID != nil else {
+                    return "未绑定（经典蓝牙仅作驻留辅助）"
+                }
+                if snap.classicConnected {
+                    return "\(name) · 已连接（仅 App 驻留时触发）"
+                }
+                return "\(name) · 未连接（仅 App 驻留时有效）"
             }()
 
             var statusRows: [SettingsRow] = [
                 .control("连接车机蓝牙自动启动 CarPlay", icon: ("bolt.horizontal.circle.fill", .systemBlue), self.btAutoStartSwitch),
                 .info("自动唤醒引擎", self.btAutoStartManager.isEngineStarted ? "已就绪" : "未启动（需彻底退出 App 后重开）"),
-                .info("BLE 唤醒设备", bleDetail),
-                .info("经典蓝牙（音频/免提）", classicDetail)
+                .info("BLE 唤醒设备（锁屏/后台）", bleDetail),
+                .info("经典蓝牙（音频/免提，仅驻留辅助）", classicDetail)
             ]
+            if snap.boundBLEUUID == nil && snap.boundClassicUID != nil {
+                statusRows.append(.info("唤醒能力提示", "当前只绑定经典蓝牙：锁屏挂起或被系统回收后不会自动唤醒，请绑定 BLE 或配下方快捷指令自动化"))
+            }
             if let last = snap.lastTriggerDescription {
                 statusRows.append(.info("最近触发", last))
             }
@@ -4240,7 +4250,7 @@ extension ReceiverViewController {
                 }
             ]
             if snap.connectedClassicDevices.isEmpty {
-                classicRows.append(.info("当前系统已连接蓝牙音频/免提", "暂无（请先在系统设置连入极核仪表蓝牙）"))
+                classicRows.append(.info("当前系统已连接蓝牙音频/免提", "暂无（先到 iPhone 设置 → 蓝牙连上车机音频，再点上方刷新）"))
             } else {
                 for device in snap.connectedClassicDevices {
                     var row = SettingsRow.action("绑定「\(device.name)」") { [weak self] in
@@ -4263,11 +4273,14 @@ extension ReceiverViewController {
             }
 
             let shortcutGuide = """
-            【ZYNPG_JH 蓝牙全自动 CarPlay 配置步骤】
+            【ZYNPG_JH 车机自动启动 CarPlay 配置步骤】
             1. 打开苹果「快捷指令」App → 底部切换「自动化」→ 右上角「+」；
-            2. 选择「蓝牙」→ 选中您的极核仪表蓝牙 → 勾选「已连接」与「立即运行」；
+            2. 任选其一：
+               ·「Wi-Fi」→ 选择加入极核热点（ZEEHO-xxxxxx）；
+               ·「蓝牙」→ 选择车机蓝牙 → 勾选「已连接」；
+               都建议打开「立即运行」，锁屏时也可以执行；
             3. 下一步添加 App 操作「启动极核 CarPlay」（或「打开 URL：zynpgjh://start」）。
-            配置完成后，即便 App 被杀后台，连接车机蓝牙即可自动前台拉起并启动 CarPlay。
+            配置完成后由系统自动化在锁屏/后台拉起极核 CarPlay 后台引擎，不需要先把 App 切到前台；这条路径不依赖 App 驻留，适合替代经典蓝牙或 BLE 监听。
             """
             let shortcutRows: [SettingsRow] = [
                 .action("打开系统「快捷指令」App", icon: ("wand.and.stars", .systemPurple)) {
@@ -4278,15 +4291,15 @@ extension ReceiverViewController {
                 .action("复制快捷指令自动化步骤", icon: ("doc.on.doc", .systemBlue)) { [weak self] in
             guard let self else { return }
                     UIPasteboard.general.string = shortcutGuide
-                    self.alert("已复制配置步骤", "前往系统「快捷指令 › 自动化」选择车机蓝牙，添加「启动极核 CarPlay」操作即可实现杀后台全自动拉起。")
+                    self.alert("已复制配置步骤", "前往系统「快捷指令 › 自动化」配置 Wi-Fi 加入极核热点或蓝牙连接触发，添加「启动极核 CarPlay」操作；锁屏执行请选「立即运行」。")
                 }
             ]
 
             return [
-                SettingsSection("自动唤醒状态", footer: "开启后，App 仍驻留（前台，或后台未被系统回收）时，检测到已绑定车机 BLE 或经典蓝牙连接会自动切入极核 Wi-Fi 并启动 CarPlay。App 被上划清掉后，iOS 不会因车机蓝牙再拉起任何代码，请用下方快捷指令自动化。", statusRows),
-                SettingsSection("绑定车机 BLE 蓝牙（唯一支持后台唤醒）", footer: "基于 iOS CoreBluetooth 状态恢复：绑定后 App 会向系统挂一个待连接请求，手机开机或 App 被系统回收后，BLE 一连接即可拉起 App。前提是允许「蓝牙」权限，且不要在上划多任务里强杀；强杀后需手动打开一次。", bleRows),
-                SettingsSection("绑定车机经典蓝牙（系统蓝牙音频/免提）", footer: "iOS 不开放监听其它设备经典蓝牙连接的接口，这里只能靠系统音频路由变化判断，因此仅在 App 仍驻留时有效；App 已被清掉时不会触发，属系统限制。", classicRows),
-                SettingsSection("杀后台 / 锁屏全自动拉起（系统快捷指令）", footer: "已内置 App Intent「启动极核 CarPlay」及 URL Scheme「zynpgjh://start」。配好 iOS 快捷指令蓝牙自动化后，即使 App 完全被清理，上车连蓝牙也能立即前台启动 CarPlay。", shortcutRows)
+                SettingsSection("自动唤醒状态", footer: "BLE 绑定由系统 CoreBluetooth 状态恢复负责，可在锁屏/后台拉起 App 并启动 CarPlay；经典蓝牙只靠系统音频路由变化判断，仅在 App 仍驻留时辅助触发，锁屏挂起或被系统回收后无效。App 被上划强杀后都不会触发，请用下方快捷指令自动化。", statusRows),
+                SettingsSection("BLE 唤醒设备（唯一支持锁屏/后台状态恢复）", footer: "只有真正的 BLE 外设能绑到这里并享受 CoreBluetooth 状态恢复：绑定后 App 向系统挂起待连接请求，手机开机或 App 被系统回收后，BLE 一连接即可拉起 App。经典蓝牙音频设备（如车机蓝牙音箱 ZEEHO-fc55ed / A2DP / 免提）不是 BLE 外设，不能当 BLE 唤醒设备；它不会作为 BLE 设备连接，请使用下方经典蓝牙辅助或快捷指令。前提是允许「蓝牙」权限，且不要在上划多任务里强杀；强杀后需手动打开一次。", bleRows),
+                SettingsSection("经典蓝牙辅助唤醒（系统音频/免提，仅 App 驻留时）", footer: "ZEEHO 车机蓝牙音箱属于经典蓝牙，不能绑定到上方 BLE 行。iOS 不开放监听其它设备经典蓝牙连接的接口，这里只靠系统音频路由变化判断：需先在 iPhone 设置 → 蓝牙连上该音频设备；仅 App 仍驻留时有效，锁屏挂起/被系统回收后不会触发，也不能拉起 App。要锁屏自动启动，请绑定 BLE 或用下方快捷指令自动化。", classicRows),
+                SettingsSection("锁屏 / 后台全自动启动（系统快捷指令）", footer: "已内置 App Intent「启动极核 CarPlay」（openAppWhenRun = false）及 URL Scheme「zynpgjh://start」。配好 iOS 快捷指令「加入极核 Wi-Fi」或「蓝牙已连接」自动化后，即使 App 被系统回收，系统也能在锁屏/后台直接拉起极核 CarPlay 后台引擎启动投屏，不需要先切到 App 前台。", shortcutRows)
             ]
         }
         controller.onAppear = { [weak self] in
