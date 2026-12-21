@@ -3,7 +3,9 @@
 ## 更新内容（2026-12-21）
 - **CarPlay 顶部悬浮条优化**：左上角续航改为优先读取手机端 BMS 真实续航预估（`RangeEstimateStore.estimate.remainingRangeKm`），次选本地历史样本 × OBD 实时电量，最后兜底原车/OBD 默认续航；右上角四温区数值字号由 17pt 放大至 20pt，并微调胎压/温区列宽与分隔线，避免 `-0.5℃` 等数值与标签或分隔线重叠。
 - **双主题 1:1 原版直绘**：新增 `ZeehoThemeNativeRenderers.swift`，为 `09-cockpit-超跑座舱` 还原拉丝铬金属表圈、3D 功率圆表、红区扇面与发光红针速度主表；为 `31-sixstars-六星通缉 SIX STARS` 接入内置 `sixstars_coast_* / sixstars_midnight_*` 双场景原画（19:00–06:00 自动切夜景）、六星通缉星标、斜切紫黑座舱与真实续航。
-- 版本号 **1.0.23（Build 30）**；Widget 扩展同步为 **1.0.23（Build 30）**。
+- **修复后台投屏模式下全屏数字仪表切换无效**：`CarPlayBackgroundEngine` 新增 `setUltraDisplayMode` / `switchUltraMode` 并同步 `onUltraDisplayModeToggled`；应用市场入口与模式切换不再只修改空闲的前台 `receiver`，后台投屏时也能正确切换到全屏数字仪表并同步触控会话状态。
+- **修复拧油门实时功率停在 0.0 kW**：`ZeehoVehicleState.toTelemetry(at:)` 在 `0x59` 控制器母线功率 `< 5 W` 且 `0x49` BMS 存在新鲜非零电流（`> 0.2 A`）时，自动回落使用 BMS 实时电流 × 电压计算功率。
+- 版本号 **1.0.23 修复版（Build 31）**；Widget 扩展同步为 **1.0.23（Build 31）**。
 
 # ZEENO 1.0.22
 

@@ -214,6 +214,20 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         receiver.setNightMode(night)
     }
 
+    func setUltraDisplayMode(_ mode: ReceiverConfiguration.UltraDisplayMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: "ultraDisplayMode")
+        configuration?.ultraDisplayMode = mode
+        guard phase == .starting || phase == .running else { return }
+        receiver.setUltraDisplayMode(mode)
+    }
+
+    func switchUltraMode(_ next: ReceiverConfiguration.UltraDisplayMode, reason: String) {
+        UserDefaults.standard.set(next.rawValue, forKey: "ultraDisplayMode")
+        configuration?.ultraDisplayMode = next
+        guard phase == .starting || phase == .running else { return }
+        receiver.switchUltraMode(next, reason: reason)
+    }
+
     private func applyPreferredAppearance() {
         let choice = ReceiverConfiguration.Appearance(
             rawValue: UserDefaults.standard.integer(forKey: "carPlayAppearance")
@@ -719,7 +733,11 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         receiver.setAudioRouteManager(audioRouteManager)
         receiver.onPresentSystemAudioPicker = { false }
         receiver.onUltraProbeUpdate = nil
-        receiver.onUltraDisplayModeToggled = nil
+        receiver.onUltraDisplayModeToggled = { [weak self] mode in
+            UserDefaults.standard.set(mode.rawValue, forKey: "ultraDisplayMode")
+            self?.configuration?.ultraDisplayMode = mode
+            self?.notifyStateChanged()
+        }
         receiver.onLog = { [weak self] message in self?.log(message) }
         receiver.onControlConnected = { [weak self] in
             guard let self, self.phase == .starting || self.phase == .running else { return }

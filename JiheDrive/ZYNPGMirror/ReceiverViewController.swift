@@ -1011,9 +1011,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         AppScreenHost.shared.onRequestCarPlay = { [weak self] in
             self?.resumeCarPlayFromMarket()
         }
-        // 仪表市场里选中全屏数字仪表：退出市场并切换到全屏数字仪表模式。
+        // 仪表市场里选中全屏数字仪表：退出市场并切换到全屏数字仪表模式（同步后台投屏引擎）。
         AppScreenHost.shared.onRequestFullCluster = { [weak self] in
-            self?.receiver.switchUltraMode(.fullCluster, reason: "应用市场：已切换为全屏数字仪表")
+            guard let self else { return }
+            UserDefaults.standard.set(ReceiverConfiguration.UltraDisplayMode.fullCluster.rawValue, forKey: "ultraDisplayMode")
+            self.ultraModeControl.selectedSegmentIndex = ReceiverConfiguration.UltraDisplayMode.fullCluster.rawValue
+            self.refreshUltraControlAppearance()
+            if CarPlayBackgroundEngine.shared.isActive {
+                CarPlayBackgroundEngine.shared.switchUltraMode(.fullCluster, reason: "应用市场：已切换为全屏数字仪表")
+            } else {
+                self.receiver.switchUltraMode(.fullCluster, reason: "应用市场：已切换为全屏数字仪表")
+            }
+            self.reloadVisibleSettings()
         }
         receiver.onUltraProbeUpdate = { [weak self] report in
             guard let self else { return }
@@ -3173,6 +3182,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let mode = selectedUltraMode
         UserDefaults.standard.set(mode.rawValue, forKey: "ultraDisplayMode")
         receiver.setUltraDisplayMode(mode)
+        if CarPlayBackgroundEngine.shared.isActive {
+            CarPlayBackgroundEngine.shared.setUltraDisplayMode(mode)
+        }
         refreshZeehoSummary()
         reloadVisibleSettings()
     }

@@ -814,16 +814,21 @@ public struct ZeehoVehicleState: Equatable, Sendable {
 
         let current: Double?
         let power: Double?
-        if motorFresh, let busI = motor?.busCurrent, let busP = motor?.busPowerW {
+        let bmsLiveI: Double? = bmsFresh ? bms?.current : nil
+        if motorFresh, let busI = motor?.busCurrent, let busP = motor?.busPowerW,
+           (abs(busP) >= 5.0 || abs(bmsLiveI ?? 0) <= 0.2) {
             current = busI
             power = busP
-        } else if let bms, let bmsI = bms.current {
+        } else if let bmsI = bmsLiveI {
             current = bmsI
             if let v = voltage {
                 power = v * bmsI
             } else {
                 power = motor?.busPowerW
             }
+        } else if let bms, let bmsI = bms.current {
+            current = bmsI
+            power = voltage.map { $0 * bmsI } ?? motor?.busPowerW
         } else {
             current = motor?.busCurrent
             power = motor?.busPowerW
