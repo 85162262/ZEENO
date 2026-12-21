@@ -70,7 +70,8 @@ final class ZeehoUltraRenderer {
         let powerDeciKw: Int?
         let voltageDeci: Int?
         let controllerTempRounded: Int?
-        let motorTempRounded: Int?
+        let motorTempDeci: Int?
+        let batTempRounded: Int?
         let ambientTempC: Int?
         let tireFrontDeci: Int?
         let tireRearDeci: Int?
@@ -649,7 +650,8 @@ final class ZeehoUltraRenderer {
             powerDeciKw: (motorFresh || batteryFresh) ? telemetry.powerW.map { Int(($0 / 100.0).rounded()) } : nil,
             voltageDeci: (batteryFresh || motorFresh) ? telemetry.voltageV.map { Int(($0 * 10.0).rounded()) } : nil,
             controllerTempRounded: motorFresh ? telemetry.controllerTempC.map { Int($0.rounded()) } : nil,
-            motorTempRounded: motorFresh ? telemetry.motorTempC.map { Int($0.rounded()) } : nil,
+            motorTempDeci: motorFresh ? telemetry.motorTempC.map { Int(($0 * 10.0).rounded()) } : nil,
+            batTempRounded: batteryFresh ? telemetry.batteryTempC.map { Int($0.rounded()) } : nil,
             ambientTempC: ambientTempC,
             tireFrontDeci: tireFrontDeci,
             tireRearDeci: tireRearDeci,
@@ -750,7 +752,7 @@ final class ZeehoUltraRenderer {
                       color: (dashFresh && telemetry.rightTurn) ? turnLit : turnIdle)
 
         // 右侧固定：时间 + 灯光
-        drawDivider(x: rect.minX + 838, cy: cy, height: 58)
+        drawDivider(x: rect.minX + 850, cy: cy, height: 58)
         drawText(clockText, x: rect.minX + 912, yCenter: rect.minY + 28,
                  font: Self.digitFont(32), color: Self.bone, anchor: .center)
         let headOn = dashFresh && (telemetry.highBeam || telemetry.lowBeam || telemetry.positionLamp)
@@ -761,7 +763,7 @@ final class ZeehoUltraRenderer {
         drawText(dashFresh ? telemetry.headlightText : "--", x: rect.minX + 902, yCenter: rect.minY + 62,
                  font: Self.labelFont(16, weight: .semibold), color: headColor, anchor: .left)
 
-        // 胎压 + 气温（无 OBD 时也显示）
+        // 胎压（无 OBD 时也显示）+ 顶部 2×2 温区（气温 / 电池 / 控温 / 电机）
         let tireSnapPill = AppTireSnapshotStore.shared.snapshot
         let tireAlert = tireSnapPill.isAlert
         let tireLabelColor: UIColor = tireAlert ? Self.ember : (tireSnapPill.hasData ? Self.kelp : Self.ash)
@@ -772,17 +774,58 @@ final class ZeehoUltraRenderer {
                  font: Self.labelFont(13, weight: .bold), color: tireSnapPill.isFrontAlert ? Self.ember : tireLabelColor, anchor: .left)
         drawText(fBarStr, x: rect.minX + 672, yCenter: rect.minY + 26,
                  font: Self.digitFont(20), color: tireSnapPill.isFrontAlert ? Self.ember : Self.bone, anchor: .right)
-        drawText("后", x: rect.minX + 614, yCenter: rect.minY + 58,
+        drawText("后", x: rect.minX + 614, yCenter: rect.minY + 59,
                  font: Self.labelFont(13, weight: .bold), color: tireSnapPill.isRearAlert ? Self.ember : tireLabelColor, anchor: .left)
-        drawText(rBarStr, x: rect.minX + 672, yCenter: rect.minY + 58,
+        drawText(rBarStr, x: rect.minX + 672, yCenter: rect.minY + 59,
                  font: Self.digitFont(20), color: tireSnapPill.isRearAlert ? Self.ember : Self.bone, anchor: .right)
 
+        let batTempVal = batteryFresh ? telemetry.batteryTempC : nil
+        let batTempStr = batTempVal.map { Self.temperatureText($0) } ?? "--"
+        let batTempColor: UIColor = {
+            guard let batTempVal else { return Self.ash }
+            if batTempVal >= 55 { return Self.ember }
+            if batTempVal >= 45 { return Self.amber }
+            return Self.bone
+        }()
+        let ctrlTempVal = motorFresh ? telemetry.controllerTempC : nil
+        let ctrlTempStr = ctrlTempVal.map { Self.temperatureText($0) } ?? "--"
+        let ctrlTempColor: UIColor = {
+            guard let ctrlTempVal else { return Self.ash }
+            if ctrlTempVal >= 85 { return Self.ember }
+            if ctrlTempVal >= 65 { return Self.amber }
+            return Self.bone
+        }()
+        let motorTempVal = motorFresh ? telemetry.motorTempC : nil
+        let motorTempStr = motorTempVal.map { Self.temperatureText($0, allowDecimal: true) } ?? "--"
+        let motorTempColor: UIColor = {
+            guard let motorTempVal else { return Self.ash }
+            if motorTempVal >= 100 { return Self.ember }
+            if motorTempVal >= 75 { return Self.amber }
+            return Self.bone
+        }()
         drawDivider(x: rect.minX + 680, cy: cy, height: 58)
-        drawText("气温", x: rect.minX + 716, yCenter: rect.minY + 20,
-                 font: Self.labelFont(14, weight: .bold), color: Self.amber, anchor: .center)
-        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 716, yCenter: rect.minY + 56,
-                       valueFont: Self.digitFont(26), unitFont: Self.labelFont(12, weight: .semibold),
-                       valueColor: Self.bone, unitColor: Self.ash, anchor: .center, spacing: 1)
+        drawDivider(x: rect.minX + 765, cy: cy, height: 48)
+        let tempRow1Y = rect.minY + 23
+        let tempRow2Y = rect.minY + 60
+        let tempLabelFont = Self.labelFont(11, weight: .bold)
+        let tempValueFont = Self.digitFont(17)
+        let tempUnitFont = Self.labelFont(10, weight: .semibold)
+        drawText("气温", x: rect.minX + 688, yCenter: tempRow1Y, font: tempLabelFont, color: Self.amber, anchor: .left)
+        drawMetricPair(value: ambientStr, unit: "℃", x: rect.minX + 759, yCenter: tempRow1Y,
+                       valueFont: tempValueFont, unitFont: tempUnitFont,
+                       valueColor: Self.bone, unitColor: Self.ash, anchor: .right, spacing: 1)
+        drawText("电池", x: rect.minX + 688, yCenter: tempRow2Y, font: tempLabelFont, color: Self.amber, anchor: .left)
+        drawMetricPair(value: batTempStr, unit: "℃", x: rect.minX + 759, yCenter: tempRow2Y,
+                       valueFont: tempValueFont, unitFont: tempUnitFont,
+                       valueColor: batTempColor, unitColor: batTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
+        drawText("控温", x: rect.minX + 773, yCenter: tempRow1Y, font: tempLabelFont, color: Self.amber, anchor: .left)
+        drawMetricPair(value: ctrlTempStr, unit: "℃", x: rect.minX + 843, yCenter: tempRow1Y,
+                       valueFont: tempValueFont, unitFont: tempUnitFont,
+                       valueColor: ctrlTempColor, unitColor: ctrlTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
+        drawText("电机", x: rect.minX + 773, yCenter: tempRow2Y, font: tempLabelFont, color: Self.amber, anchor: .left)
+        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 843, yCenter: tempRow2Y,
+                       valueFont: tempValueFont, unitFont: tempUnitFont,
+                       valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
 
         if !anyFresh {
             let statusText: String
@@ -896,35 +939,6 @@ final class ZeehoUltraRenderer {
                  font: speedFont, color: Self.bone, anchor: .center)
         drawText("km/h", x: speedCenterX + speedSize.width * 0.5 + 6, yCenter: cy + 8,
                  font: Self.labelFont(16, weight: .semibold), color: Self.ash, anchor: .left)
-
-        // 控制器温度（上方）+ 电机温度（下方）上下叠放，与气温并排
-        let ctrlTempVal = motorFresh ? telemetry.controllerTempC : nil
-        let ctrlTempStr = ctrlTempVal.map { String(format: "%.0f", $0) } ?? "--"
-        let ctrlTempColor: UIColor = {
-            guard let ctrlTempVal else { return Self.ash }
-            if ctrlTempVal >= 85 { return Self.ember }
-            if ctrlTempVal >= 65 { return Self.amber }
-            return Self.bone
-        }()
-        let motorTempVal = motorFresh ? telemetry.motorTempC : nil
-        let motorTempStr = motorTempVal.map { String(format: "%.0f", $0) } ?? "--"
-        let motorTempColor: UIColor = {
-            guard let motorTempVal else { return Self.ash }
-            if motorTempVal >= 100 { return Self.ember }
-            if motorTempVal >= 75 { return Self.amber }
-            return Self.bone
-        }()
-        drawDivider(x: rect.minX + 754, cy: rect.minY + 42, height: 48)
-        drawText("控温", x: rect.minX + 762, yCenter: rect.minY + 25,
-                 font: Self.labelFont(13, weight: .bold), color: Self.amber, anchor: .left)
-        drawMetricPair(value: ctrlTempStr, unit: "℃", x: rect.minX + 834, yCenter: rect.minY + 25,
-                       valueFont: Self.digitFont(20), unitFont: Self.labelFont(11, weight: .semibold),
-                       valueColor: ctrlTempColor, unitColor: ctrlTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
-        drawText("电机", x: rect.minX + 762, yCenter: rect.minY + 59,
-                 font: Self.labelFont(13, weight: .bold), color: Self.amber, anchor: .left)
-        drawMetricPair(value: motorTempStr, unit: "℃", x: rect.minX + 834, yCenter: rect.minY + 59,
-                       valueFont: Self.digitFont(20), unitFont: Self.labelFont(11, weight: .semibold),
-                       valueColor: motorTempColor, unitColor: motorTempColor.withAlphaComponent(0.85), anchor: .right, spacing: 1)
     }
 
     // MARK: - Full Screen Ultra Cluster (1024 x 600)
@@ -1228,7 +1242,7 @@ final class ZeehoUltraRenderer {
         let ctrlTempStr = ctrlTempVal.map { String(format: "%.0f ℃", $0) } ?? "--"
         let tempLabel: String = {
             if let mt = motorFresh ? telemetry.motorTempC : nil {
-                return String(format: "控温 %@ · 机温 %.0f℃", ctrlTempStr, mt)
+                return "控温 \(ctrlTempStr) · 机温 \(Self.temperatureText(mt, allowDecimal: true))℃"
             }
             return "控温 \(ctrlTempStr)"
         }()
@@ -1415,7 +1429,7 @@ final class ZeehoUltraRenderer {
         let deltaStr = (dashFresh ? telemetry.cellDeltaMv : nil).map { "\($0)mV" } ?? "-- mV"
         let deltaCol: UIColor = (telemetry.cellDeltaMv ?? 0) >= 100 ? Self.ember : ((telemetry.cellDeltaMv ?? 0) >= 50 ? Self.amber : Self.kelp)
         let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
-        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { "\(Self.temperatureText($0, allowDecimal: true))℃" } ?? "--" : "--"
         let vStr = (batteryFresh || motorFresh) ? telemetry.voltageV.map { String(format: "%.1fV", $0) } ?? "--" : "--"
         let iStr = (batteryFresh || motorFresh) ? telemetry.currentA.map { String(format: "%.1fA", $0) } ?? "--" : "--"
         let rpmStr = motorFresh ? telemetry.rpm.map { "\($0)" } ?? "--" : "--"
@@ -1665,7 +1679,7 @@ final class ZeehoUltraRenderer {
         let thrStr = thrVal.map { "\($0)%" } ?? "--"
         let soeStr = batteryFresh ? telemetry.soeWh.map { String(format: "%.0fWh", $0) } ?? "--" : "--"
         let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
-        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { "\(Self.temperatureText($0, allowDecimal: true))℃" } ?? "--" : "--"
         let sohBadge: String? = {
             if let s = telemetry.batterySpecText, !s.isEmpty { return s }
             if batteryFresh, let soh = telemetry.sohPercent, soh > 0 { return "SOH \(soh)%" }
@@ -1853,7 +1867,7 @@ final class ZeehoUltraRenderer {
         let rpmStr = motorFresh ? telemetry.rpm.map { "\($0) RPM" } ?? "--" : "--"
         let tqStr = motorFresh ? telemetry.torqueNm.map { String(format: "%.1f Nm", $0) } ?? "--" : "--"
         let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
-        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { "\(Self.temperatureText($0, allowDecimal: true))℃" } ?? "--" : "--"
         let rangeStr = telemetry.effectiveRange(at: now).map { String(format: "%.1f km", $0.km) } ?? "--"
         let rightRows: [(String, String, UIColor)] = [
             ("续航里程", rangeStr, Self.bone),
@@ -1974,7 +1988,7 @@ final class ZeehoUltraRenderer {
         let rpmStr = motorFresh ? telemetry.rpm.map { "\($0)" } ?? "--" : "--"
         let tqStr = motorFresh ? telemetry.torqueNm.map { String(format: "%.1f Nm", $0) } ?? "--" : "--"
         let ctrlStr = motorFresh ? telemetry.controllerTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
-        let motStr = motorFresh ? telemetry.motorTempC.map { String(format: "%.0f℃", $0) } ?? "--" : "--"
+        let motStr = motorFresh ? telemetry.motorTempC.map { "\(Self.temperatureText($0, allowDecimal: true))℃" } ?? "--" : "--"
         let soeStr = batteryFresh ? telemetry.soeWh.map { String(format: "%.0f Wh", $0) } ?? "--" : "--"
         drawText("\(rpmStr) RPM", x: rCard.maxX - 18, yCenter: rCard.minY + 34, font: Self.digitFont(24), color: Self.bone, anchor: .right)
         drawText("扭矩 \(tqStr)", x: rCard.maxX - 18, yCenter: rCard.minY + 76, font: Self.labelFont(14, weight: .semibold), color: Self.iceCyan, anchor: .right)
@@ -2186,7 +2200,7 @@ final class ZeehoUltraRenderer {
         drawText("转速 \(rpmStr) RPM", x: leftCard.minX + 18, yCenter: leftCard.maxY - 58,
                  font: Self.labelFont(13, weight: .medium), color: Self.ash, anchor: .left)
         if let motorWinding = motorFresh ? telemetry.motorTempC : nil {
-            drawText(String(format: "机温 %.0f℃", motorWinding), x: leftCard.maxX - 18, yCenter: leftCard.maxY - 58,
+            drawText("机温 \(Self.temperatureText(motorWinding, allowDecimal: true))℃", x: leftCard.maxX - 18, yCenter: leftCard.maxY - 58,
                      font: Self.labelFont(12, weight: .medium), color: Self.ash, anchor: .right)
         }
         if telemetry.hasFault {
@@ -2569,6 +2583,19 @@ final class ZeehoUltraRenderer {
     }
 
     private enum Anchor { case left, center, right }
+
+    /// 温度数值格式化：默认取整；电机绕组温度允许保留一位小数，并把 -0 归一成 0，避免顶部出现 “-0℃”。
+    private static func temperatureText(_ value: Double, allowDecimal: Bool = false) -> String {
+        guard value.isFinite else { return "--" }
+        let tenth = (value * 10.0).rounded() / 10.0
+        if allowDecimal && abs(tenth - tenth.rounded()) > 0.05 {
+            let text = String(format: "%.1f", tenth)
+            return text == "-0.0" ? "0.0" : text
+        }
+        let rounded = tenth.rounded()
+        if abs(rounded) < 0.5 { return "0" }
+        return String(format: "%.0f", rounded)
+    }
 
     private func drawText(_ text: String, x: CGFloat, yCenter: CGFloat, font: UIFont, color: UIColor, anchor: Anchor) {
         guard !text.isEmpty, x.isFinite, yCenter.isFinite else { return }
