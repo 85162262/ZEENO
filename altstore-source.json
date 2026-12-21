@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.20",
+          "buildVersion": "27",
+          "date": "2026-12-21T00:43:32Z",
+          "localizedDescription": "- 等待极核 Wi-Fi 自动重试 2 次：CarPlayBackgroundEngine 在锁屏 / 后台启动时，单次等待 60 秒未拿到 192.168.0.x 同网段地址不再立即失败，而是保留后台任务与静音保活，自动进入下一次尝试；最多 3 次 × 60 秒（累计最长 3 分钟）。 - 每次重试重建探测链路：前两次超时后会重置 SSID 检测、10930 端口探测冷却和稳定计数，重建 NWP…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.20/ZEENO-1.0.20-unsigned.ipa",
+          "size": 27034057,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.19",
           "buildVersion": "26",
           "date": "2026-12-20T14:03:10Z",
