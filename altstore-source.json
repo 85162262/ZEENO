@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.21",
+          "buildVersion": "28",
+          "date": "2026-12-21T02:46:45Z",
+          "localizedDescription": "- 明确 BLE 与经典蓝牙的能力边界：设置页将「BLE 唤醒设备」标注为唯一支持锁屏/后台 CoreBluetooth 状态恢复的通道；车机经典蓝牙音箱（如 ZEEHO-fc55ed，A2DP/免提）不是 BLE 外设，不能绑定到 BLE 行，只能作为 App 驻留时的音频路由辅助触发。 - 经典蓝牙状态细分：未绑定时显示“未绑定（经典蓝牙仅作驻留辅助）”；已绑定未连接显示“未连接（仅 App …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.21/ZEENO-1.0.21-unsigned.ipa",
+          "size": 27033132,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.20",
           "buildVersion": "27",
           "date": "2026-12-21T00:43:32Z",
