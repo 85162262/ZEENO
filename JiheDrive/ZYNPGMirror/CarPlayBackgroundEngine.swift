@@ -95,6 +95,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private var localAddress: String?
     private var candidateAddress: String?
     private var stableTicks = 0
+    private var networkAttempt = 0
     private var waitStartedAt: TimeInterval = 0
     private var wifiDisconnectedSince: TimeInterval?
     private var detectedSSID: String?
@@ -114,7 +115,8 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private var notificationObservers: [NSObjectProtocol] = []
     private var prepared = false
 
-    private static let maxNetworkWaitSeconds: TimeInterval = 60
+    private static let networkAttemptSeconds: TimeInterval = 60
+    private static let maxNetworkAttempts = 3
     private static let maxStartingWaitSeconds: TimeInterval = 40
     private static let requiredStableTicks = 3
     private static let tickInterval: TimeInterval = 0.5
@@ -309,9 +311,11 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
                 case .success(let loaded):
                     self.inputs = loaded
                     self.phase = .waitingNetwork
+                    self.networkAttempt = 1
                     self.waitStartedAt = ProcessInfo.processInfo.systemUptime
                     self.startWatchingNetwork()
-                    self.log("后台配置已就绪：SSID=\(loaded.ssid)，等待极核 \(LANSimulator.defaultZeehoAddress) 同网段 IP 稳定 1.5 秒")
+                    let totalSeconds = Int(Self.networkAttemptSeconds) * Self.maxNetworkAttempts
+                    self.log("后台配置已就绪：SSID=\(loaded.ssid)，等待极核 \(LANSimulator.defaultZeehoAddress) 同网段 IP 稳定 1.5 秒（第 1/\(Self.maxNetworkAttempts) 次，累计最长 \(totalSeconds) 秒）")
                     self.notifyStateChanged()
                     self.evaluateNetworkAndStart()
                 }
@@ -491,6 +495,8 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private func stopNetworkTimer() {
         networkTimer?.cancel()
         networkTimer = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
         candidateAddress = nil
         stableTicks = 0
     }
@@ -520,11 +526,36 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
 
     private func networkTick() {
         guard phase == .waitingNetwork else { return }
-        if ProcessInfo.processInfo.systemUptime - waitStartedAt >= Self.maxNetworkWaitSeconds {
-            fail("等待极核 Wi-Fi 超时（\(Int(Self.maxNetworkWaitSeconds)) 秒）")
+        if ProcessInfo.processInfo.systemUptime - waitStartedAt >= Self.networkAttemptSeconds {
+            if networkAttempt < Self.maxNetworkAttempts {
+                beginNextNetworkAttempt()
+            } else {
+                let totalSeconds = Int(Self.networkAttemptSeconds) * Self.maxNetworkAttempts
+                fail("等待极核 Wi-Fi 超时（已重试 \(Self.maxNetworkAttempts - 1) 次，共等待 \(totalSeconds) 秒）")
+            }
             return
         }
         refreshDetectedSSIDIfNeeded()
+        evaluateNetworkAndStart()
+    }
+
+    /// 单次等待 60 秒未拿到极核同网段地址时不立即放弃后台保活，重建 NWPathMonitor 后继续等待；
+    /// 最多 3 次（累计 3 分钟），锁屏期间若系统稍晚才自动加入热点，仍可在后续尝试中启动投屏。
+    private func beginNextNetworkAttempt() {
+        let failedAttempt = networkAttempt
+        networkAttempt += 1
+        waitStartedAt = ProcessInfo.processInfo.systemUptime
+        stopNetworkTimer()
+        detectedSSID = nil
+        ssidMismatchLogged = false
+        lastSSIDRefreshUptime = 0
+        lastProbeFailedUptime = 0
+        dashboardProbeFailLogged = false
+        startWatchingNetwork()
+        let totalSeconds = Int(Self.networkAttemptSeconds) * Self.maxNetworkAttempts
+        log("等待极核 Wi-Fi 第 \(failedAttempt)/\(Self.maxNetworkAttempts) 次超时（\(Int(Self.networkAttemptSeconds)) 秒），自动重试第 \(networkAttempt)/\(Self.maxNetworkAttempts) 次（累计最长 \(totalSeconds) 秒）")
+        notifyStateChanged()
+        refreshDetectedSSIDIfNeeded(force: true)
         evaluateNetworkAndStart()
     }
 
@@ -801,6 +832,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
 
     private func cleanupSession(markSessionClean: Bool, keepFailure _: Bool) {
         stopNetworkTimer()
+        networkAttempt = 0
         stopDisconnectWatchdog()
         cancelFirstFrameTimeout()
         endBackgroundTask()
@@ -846,6 +878,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
 
     private func resetStateForNewAttempt() {
         stopNetworkTimer()
+        networkAttempt = 0
         stopDisconnectWatchdog()
         cancelFirstFrameTimeout()
         inputs = nil

@@ -1,6 +1,6 @@
-# ZEENO 1.0.19 后台唤醒启动 CarPlay
+# ZEENO 后台唤醒启动 CarPlay
 
-基线：`main` @ `996b43c`（1.0.18 / Build 25），本版 **1.0.19（Build 26）**。包含完整工程源码与后台唤醒专项优化。
+基线：`main` @ `2b12b9c`（1.0.19 / Build 26），当前 **1.0.20（Build 27）**。包含完整工程源码与后台唤醒启动优化（1.0.20 新增 Wi-Fi 等待自动重试）。
 
 ## 解决的问题
 
@@ -36,7 +36,7 @@ XcodeGen 的 `project.yml` 按 `JiheDrive` 目录自动收录 Swift 文件，新
 1. **触发**：快捷指令自动化（`StartCarPlayIntent`）或已绑定车机 BLE/OBD 连接（`CBCentralManager` 带恢复标识 `local.zynpg.jh.vehicle-autowake-ble`，状态恢复回调 `willRestoreState`）→ `AppAutoStartCoordinator.requestStart`。
 2. **无界面分支**：协调器没挂接界面时，直接调用 `CarPlayBackgroundEngine.shared.start(reason:)`；先 `beginBackgroundTask` + `BackgroundKeepAlive` 静音保活。
 3. **读取配置**：后台队列严格读取 Keychain 中的 MFi 身份与已保存热点密码（不回退内置证书），读取 `WiFiPresetStore.lastBound() ?? selected()` 的 SSID/信道/开放网络标记。
-4. **等待热点**：`NWPathMonitor(.wifi)` + 0.25 秒定时器检测 `192.168.0.0/24` 本机地址连续 6 次稳定（约 1.5 秒），最长 60 秒；能读到当前 SSID 且与绑定 SSID 不一致时继续等待（避免家庭 192.168.0.1 误启动）。
+4. **等待热点**：`NWPathMonitor(.wifi)` + 0.5 秒轮询检测 `192.168.0.0/24` 本机地址连续 3 次稳定（约 1.5 秒）。1.0.20 起最多尝试 3 次、每次 60 秒（累计最长 3 分钟）：前两次超时不释放后台保活，重置 SSID / 10930 探测状态并重建 `NWPathMonitor` 后自动继续等待；能读到当前 SSID 且与绑定 SSID 不一致时继续等待（避免家庭 192.168.0.1 误启动）。
 5. **建立会话**：按持久化的帧率/图标宽度/显示模式/预览触控等设置生成 `ReceiverConfiguration` 并 `validate`；启动 `NativeReceiver`，监听就绪后启动 `SameDeviceProbe`；控制连接建立后保持运行，视频流启动后结束后台任务、靠 audio + external-accessory/audio 后台模式继续运行。
 6. **界面接管**：用户打开 App 时 `ReceiverViewController` 读取引擎 `snapshot`，映射 `running/waitingForNetwork/receivedVideo/probeStep` 到现有 UI；不会建第二套接收器；界面点停止会停止后台引擎并收尾一次。
 7. **停止/失败**：断网看门狗（`wifiDisconnectAutoStopSeconds`，默认 5 秒）、OTA 独占静默、外部 `StopCarPlayIntent` / `zynpgjh://stop` 均会停止引擎；后台失败会发本地通知并在界面显示真实失败原因。
