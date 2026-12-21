@@ -1,3 +1,10 @@
+# ZEENO 1.0.23
+
+## 更新内容（2026-12-21）
+- **CarPlay 顶部悬浮条优化**：左上角续航改为优先读取手机端 BMS 真实续航预估（`RangeEstimateStore.estimate.remainingRangeKm`），次选本地历史样本 × OBD 实时电量，最后兜底原车/OBD 默认续航；右上角四温区数值字号由 17pt 放大至 20pt，并微调胎压/温区列宽与分隔线，避免 `-0.5℃` 等数值与标签或分隔线重叠。
+- **双主题 1:1 原版直绘**：新增 `ZeehoThemeNativeRenderers.swift`，为 `09-cockpit-超跑座舱` 还原拉丝铬金属表圈、3D 功率圆表、红区扇面与发光红针速度主表；为 `31-sixstars-六星通缉 SIX STARS` 接入内置 `sixstars_coast_* / sixstars_midnight_*` 双场景原画（19:00–06:00 自动切夜景）、六星通缉星标、斜切紫黑座舱与真实续航。
+- 版本号 **1.0.23（Build 30）**；Widget 扩展同步为 **1.0.23（Build 30）**。
+
 # ZEENO 1.0.22
 
 ## 更新内容（2026-12-21）
