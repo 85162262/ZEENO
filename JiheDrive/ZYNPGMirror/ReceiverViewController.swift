@@ -1676,12 +1676,40 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
 
+    /// 设置页本身是 modal 出来的：App 设置里点行时若直接 `self.present`，
+    /// UIKit 会因为 ReceiverViewController 已经在展示 settingsNavigation 而静默忽略。
+    /// 所以统一交给当前真正露在屏幕上的控制器去 present。
+    private var activePresenter: UIViewController {
+        if let nav = settingsNavigation, nav.viewIfLoaded?.window != nil { return nav }
+        return self
+    }
+
+    private func presentOnActive(_ controller: UIViewController, delay: TimeInterval = 0) {
+        let presenter = activePresenter
+        let presentNow = { [weak presenter] in
+            guard let presenter else { return }
+            if presenter.presentedViewController != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak presenter] in
+                    guard let presenter, presenter.presentedViewController == nil else { return }
+                    presenter.present(controller, animated: true)
+                }
+            } else {
+                presenter.present(controller, animated: true)
+            }
+        }
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: presentNow)
+        } else {
+            presentNow()
+        }
+    }
+
     private func presentDouyinLogin() {
         view.endEditing(true)
         let vc = DouyinLoginViewController()
         vc.onFinished = { [weak self] in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                guard let self, self.presentedViewController == nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                guard let self else { return }
                 self.presentAppMarketNotice(
                     title: "抖音登录态已同步",
                     message: "\(DouyinAccountStore.shared.summary)\n仪表端打开「抖音」会自动拉取推荐流并起播，无需手动添加链接。"
@@ -1690,7 +1718,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .fullScreen
-        present(nav, animated: true)
+        // 等 actionSheet / alert 的收起动画结束再弹全屏登录页，否则也会被 UIKit 拒绝。
+        presentOnActive(nav, delay: 0.35)
     }
 
     private func syncDouyinSessionFromStore(showNotice: Bool) {
@@ -1766,12 +1795,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         sheet.addAction(UIAlertAction(title: "抖音播放设置（外部 REST / 手动列表）", style: .default) { [weak self] _ in
             self?.presentDouyinConfigPanel()
         })
+        let presenter = activePresenter
         sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
         if let pop = sheet.popoverPresentationController {
-            pop.sourceView = view
-            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
+            pop.sourceView = presenter.view
+            pop.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY - 80, width: 1, height: 1)
         }
-        present(sheet, animated: true)
+        presentOnActive(sheet)
     }
 
     private func presentDouyinConfigPanel() {
@@ -1813,7 +1843,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 message: "当前共 \(cfg.loadQueue().count) 条作品。在应用市场打开「抖音」即进入全屏播放，↑↓ 切换、SET 暂停/播放、BACK 返回。"
             )
         })
-        present(alert, animated: true)
+        presentOnActive(alert)
     }
 
     private func presentAppMarketAlert(message: String) {
@@ -2019,7 +2049,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func presentAppMarketNotice(title: String, message: String) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "好", style: .default))
-        present(alert, animated: true)
+        presentOnActive(alert)
     }
 
     @objc private func openHandlebarKeyConfig() {
