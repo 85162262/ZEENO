@@ -20,6 +20,8 @@ struct DouyinQueueItem: Codable, Equatable, Identifiable {
     var lastCoverURL: String?
     var lastDescription: String?
     var isLive: Bool?
+    var authorName: String? = nil
+    var authorAvatar: String? = nil
 }
 
 final class DouyinRestConfig {
@@ -107,6 +109,8 @@ struct DouyinMediaResult {
     let referer: String?
     let isLive: Bool
     let quality: String?
+    let authorName: String?
+    let authorAvatar: String?
 }
 
 enum DouyinRestError: LocalizedError {
@@ -117,7 +121,7 @@ enum DouyinRestError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidBaseURL: return "接口地址无效，请在手机端设置 Douyin REST 地址"
+        case .invalidBaseURL: return "未连接抖音核心，请在手机端检查设置"
         case .badResponse(let code, let msg): return "接口错误(\(code))：\(msg)"
         case .missingStream(let msg): return msg
         case .taskTimeout: return "任务轮询超时，请稍后重试"
@@ -313,6 +317,9 @@ final class DouyinRestClient {
         let streams = (media?["streams"] as? [[String: Any]]) ?? []
         let access = media?["access"] as? [String: Any]
         let referer = access?["referer"] as? String
+        let author = data["author"] as? [String: Any]
+        let authorName = (author?["nickname"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let authorAvatar = author?["avatar"] as? String
 
         var coverURL: String?
         if let covers = media?["covers"] as? [[String: Any]], let first = covers.first {
@@ -331,7 +338,9 @@ final class DouyinRestClient {
             streamURL: streamURL,
             referer: referer,
             isLive: false,
-            quality: nil
+            quality: nil,
+            authorName: (authorName?.isEmpty == false) ? authorName : nil,
+            authorAvatar: (authorAvatar?.isEmpty == false) ? authorAvatar : nil
         ))
     }
 
@@ -340,6 +349,9 @@ final class DouyinRestClient {
         let isLive = (data["is_live"] as? Bool) ?? false
         let coverURL = (data["cover"] as? [String: Any])?["url"] as? String
         let referer = (data["access"] as? [String: Any])?["referer"] as? String
+        let author = data["author"] as? [String: Any]
+        let authorName = (author?["nickname"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let authorAvatar = author?["avatar"] as? String
         let streams = (data["streams"] as? [[String: Any]]) ?? []
 
         // AVPlayer 原生支持 HLS (m3u8)，不支持直接播 flv
@@ -361,7 +373,9 @@ final class DouyinRestClient {
             streamURL: streamURL,
             referer: referer,
             isLive: isLive,
-            quality: chosen?["quality"] as? String
+            quality: chosen?["quality"] as? String,
+            authorName: (authorName?.isEmpty == false) ? authorName : nil,
+            authorAvatar: (authorAvatar?.isEmpty == false) ? authorAvatar : nil
         ))
     }
 
@@ -386,6 +400,7 @@ final class DouyinNativePlayer {
     private var item: AVPlayerItem?
     private var lastFrame: CVPixelBuffer?
     private var endObserver: NSObjectProtocol?
+    private var statusObserver: NSKeyValueObservation?
     private(set) var isPlaying = false
 
     var onEnded: (() -> Void)?
@@ -417,6 +432,15 @@ final class DouyinNativePlayer {
             self?.isPlaying = false
             self?.onEnded?()
         }
+        statusObserver = newItem.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            guard observed.status == .failed else { return }
+            let message = observed.error?.localizedDescription ?? "未知播放错误"
+            DispatchQueue.main.async {
+                guard let self, self.item === observed else { return }
+                self.isPlaying = false
+                self.onFailed?(message)
+            }
+        }
         if autoplay {
             player.play()
             isPlaying = true
@@ -434,6 +458,23 @@ final class DouyinNativePlayer {
         return isPlaying
     }
 
+    /// 播放结束后像抖音一样从头循环。
+    func replay() {
+        guard item != nil else { return }
+        player.seek(to: .zero)
+        player.play()
+        isPlaying = true
+    }
+
+    /// 0…1 播放进度；直播或时长未知时返回 0，界面据此隐藏进度条。
+    func playbackProgress() -> Double {
+        guard let item else { return 0 }
+        let duration = item.duration.seconds
+        let current = player.currentTime().seconds
+        guard duration.isFinite, duration > 0, current.isFinite, current >= 0 else { return 0 }
+        return min(1, max(0, current / duration))
+    }
+
     func copyFrame() -> CVPixelBuffer? {
         let time = output.itemTime(forHostTime: CACurrentMediaTime())
         if time.isValid, output.hasNewPixelBuffer(forItemTime: time),
@@ -449,6 +490,8 @@ final class DouyinNativePlayer {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
         }
+        statusObserver?.invalidate()
+        statusObserver = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         item = nil

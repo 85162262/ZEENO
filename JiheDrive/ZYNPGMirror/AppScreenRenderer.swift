@@ -67,6 +67,10 @@ struct AppScreenState {
     var douyinDetail: String = ""
     var douyinStatus: String = ""
     var douyinShowingVideo: Bool = false
+    var douyinLoading: Bool = false
+    var douyinError: String = ""
+    var douyinLiked: Bool = false
+    var douyinProgress: Double = 0
     var focus: Int = 0
     var items: [HongguoDrama] = []
     var selected: HongguoDrama?
@@ -1577,108 +1581,456 @@ final class AppScreenRenderer {
         return buffer
     }
 
-    // MARK: 抖音（自建 REST 接口 + 原生 AVPlayer）
+    // MARK: - 抖音短视频 Feed（全屏视频 + 右侧互动区 + 底部作者文案）
 
     private func drawDouyin(_ state: AppScreenState, frame: CVPixelBuffer?) {
-        if state.douyinShowingVideo, let frame {
-            let ci = CIImage(cvPixelBuffer: frame)
-            let ui = UIImage(ciImage: ci)
-            let full = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
-            let iw = ui.size.width, ih = ui.size.height
-            if iw > 1, ih > 1 {
-                let scale = min(full.width / iw, full.height / ih)
-                let dw = iw * scale, dh = ih * scale
-                ui.draw(in: CGRect(x: full.midX - dw * 0.5, y: full.midY - dh * 0.5, width: dw, height: dh))
-            }
-            // 顶部细长半透明标题条
-            let bar = UIBezierPath(rect: CGRect(x: 0, y: 0, width: Self.width, height: 50))
-            UIColor.black.withAlphaComponent(0.56).setFill()
-            bar.fill()
-            let stateText = state.douyinPlaying ? "播放中" : "已暂停"
-            (state.douyinTitle as NSString).draw(
-                at: CGPoint(x: 24, y: 13),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 20, weight: .bold), .foregroundColor: UIColor.white]
-            )
-            let badge = "\(stateText)  ·  ↑↓切条  SET播/停  BACK返回列表"
-            let bSize = (badge as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold)])
-            (badge as NSString).draw(
-                at: CGPoint(x: CGFloat(Self.width) - bSize.width - 24, y: 17),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UIColor(white: 0.9, alpha: 0.9)]
-            )
+        let W = CGFloat(Self.width), H = CGFloat(Self.height)
+        let full = CGRect(x: 0, y: 0, width: W, height: H)
+        UIColor.black.setFill()
+        UIBezierPath(rect: full).fill()
+
+        let item = state.douyinItems.indices.contains(state.douyinFocus) ? state.douyinItems[state.douyinFocus] : nil
+
+        if state.douyinShowingVideo {
+            drawDouyinVideo(frame, item: item, state: state, full: full)
             return
         }
-
-        // 列表视图
-        let header = "抖音播放（自建 REST 接口）"
-        (header as NSString).draw(
-            at: CGPoint(x: 34, y: 26),
-            withAttributes: [.font: UIFont.systemFont(ofSize: 28, weight: .heavy), .foregroundColor: UIColor.white]
-        )
-        let tip = "SET 解析并播放 · ↑↓ 切换 · BACK 返回应用市场 · 手机点「应用市场 → 抖音接口设置」配置地址和链接"
-        (tip as NSString).draw(
-            at: CGPoint(x: 34, y: 66),
-            withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: UIColor(white: 0.72, alpha: 1)]
-        )
-
-        if state.douyinItems.isEmpty {
-            let card = UIBezierPath(roundedRect: CGRect(x: 34, y: 120, width: 956, height: 220), cornerRadius: 18)
-            UIColor(white: 1, alpha: 0.08).setFill()
-            card.fill()
-            let emptyMsg = "播放列表为空"
-            (emptyMsg as NSString).draw(
-                at: CGPoint(x: 68, y: 170),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 26, weight: .bold), .foregroundColor: UIColor.white]
-            )
-            let subMsg = "请在手机端「应用市场」弹窗中点击「抖音接口设置」：\n1) 填写服务器地址（注意真机勿填 127.0.0.1，请填局域网 IP 或公网域名）与 API Key\n2) 添加抖音分享链接、aweme_id 或直播间 URL"
-            (subMsg as NSString).draw(
-                in: CGRect(x: 68, y: 218, width: 888, height: 100),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 16, weight: .regular), .foregroundColor: UIColor(white: 0.80, alpha: 1)]
-            )
-        } else {
-            let visibleCount = min(6, state.douyinItems.count)
-            let startIdx = max(0, min(state.douyinFocus - 2, max(0, state.douyinItems.count - visibleCount)))
-            for row in 0..<visibleCount {
-                let idx = startIdx + row
-                let item = state.douyinItems[idx]
-                let selected = (idx == state.douyinFocus)
-                let rect = CGRect(x: 34, y: 112 + row * 68, width: 956, height: 58)
-                let path = UIBezierPath(roundedRect: rect, cornerRadius: 14)
-                (selected ? UIColor(red: 0.98, green: 0.22, blue: 0.42, alpha: 0.28) : UIColor(white: 1, alpha: 0.07)).setFill()
-                path.fill()
-                if selected {
-                    UIColor(red: 0.98, green: 0.22, blue: 0.42, alpha: 0.95).setStroke()
-                    path.lineWidth = 2
-                    path.stroke()
-                }
-                let kindLabel = item.kind == .live ? "直播" : "视频"
-                let badgeRect = CGRect(x: rect.minX + 16, y: rect.midY - 13, width: 52, height: 26)
-                let badgePath = UIBezierPath(roundedRect: badgeRect, cornerRadius: 7)
-                (item.kind == .live ? UIColor.systemRed : UIColor.systemPink).setFill()
-                badgePath.fill()
-                (kindLabel as NSString).draw(
-                    at: CGPoint(x: badgeRect.minX + 12, y: badgeRect.minY + 5),
-                    withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: UIColor.white]
-                )
-                (item.title as NSString).draw(
-                    in: CGRect(x: rect.minX + 82, y: rect.minY + 10, width: 620, height: 24),
-                    withAttributes: [.font: UIFont.systemFont(ofSize: 18, weight: selected ? .bold : .semibold), .foregroundColor: UIColor.white]
-                )
-                (item.input as NSString).draw(
-                    in: CGRect(x: rect.minX + 82, y: rect.minY + 34, width: 780, height: 18),
-                    withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: UIColor(white: 0.65, alpha: 1)]
-                )
-            }
+        if state.douyinLoading {
+            drawDouyinBackdrop()
+            drawDouyinTopBar(showControls: false)
+            drawDouyinBackPill()
+            drawDouyinLoading(title: state.douyinTitle)
+            return
         }
+        if let item, !state.douyinError.isEmpty {
+            drawDouyinBackdrop()
+            drawDouyinTopBar(showControls: false)
+            drawDouyinBackPill()
+            drawDouyinErrorCard(state.douyinError)
+            drawDouyinMiniFooter(item: item)
+            return
+        }
+        if let item {
+            drawDouyinBackdrop()
+            drawDouyinTopBar(showControls: false)
+            drawDouyinBackPill()
+            drawDouyinReady(item: item)
+            return
+        }
+        // 还没有添加作品：保持抖音风空 Feed，而不是调试列表。
+        drawDouyinBackdrop()
+        drawDouyinTopBar(showControls: false)
+        drawDouyinBackPill()
+        drawDouyinEmpty()
+    }
+
+    private func drawDouyinVideo(_ frame: CVPixelBuffer?, item: DouyinQueueItem?, state: AppScreenState, full: CGRect) {
+        let W = full.width, H = full.height
+        if let frame, let ui = Self.image(from: frame) {
+            if let ctx = UIGraphicsGetCurrentContext() {
+                ctx.saveGState()
+                ctx.clip(to: full)
+                ui.draw(in: Self.aspectFill(size: ui.size, in: full))
+                ctx.restoreGState()
+            }
+        } else {
+            drawDouyinBackdrop()
+        }
+
+        // 顶部/底部/左侧压暗，保证文字与互动区在任意亮色画面上都能看清。
+        drawDouyinGradient(colors: [UIColor(white: 0, alpha: 0.62), UIColor(white: 0, alpha: 0)],
+                           locations: [0, 1],
+                           start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 112))
+        drawDouyinGradient(colors: [UIColor(white: 0, alpha: 0), UIColor(white: 0, alpha: 0.56), UIColor(white: 0, alpha: 0.93)],
+                           locations: [0, 0.46, 1],
+                           start: CGPoint(x: 0, y: 260), end: CGPoint(x: 0, y: H))
+        drawDouyinGradient(colors: [UIColor(white: 0, alpha: 0.52), UIColor(white: 0, alpha: 0)],
+                           locations: [0, 1],
+                           start: CGPoint(x: 0, y: 330), end: CGPoint(x: 560, y: 330))
+        drawDouyinGradient(colors: [UIColor(white: 0, alpha: 0), UIColor(white: 0, alpha: 0.34)],
+                           locations: [0, 1],
+                           start: CGPoint(x: W - 230, y: 0), end: CGPoint(x: W, y: 0))
+
+        drawDouyinTopBar()
+        drawDouyinBackPill()
+
+        if let item {
+            drawDouyinRightRail(state: state, item: item)
+            drawDouyinCaption(state: state, item: item)
+        }
+
+        if !state.douyinPlaying {
+            let circle = CGRect(x: W / 2 - 40, y: H / 2 - 40, width: 80, height: 80)
+            UIColor.black.withAlphaComponent(0.42).setFill()
+            UIBezierPath(ovalIn: circle).fill()
+            drawSymbol("play.fill", in: CGRect(x: circle.midX - 14, y: circle.midY - 17, width: 32, height: 34), color: UIColor(white: 1, alpha: 0.94))
+        }
+
+        drawDouyinProgressBar(state.douyinProgress, live: item?.isLive == true)
 
         if !state.douyinStatus.isEmpty {
-            let stRect = CGRect(x: 34, y: 534, width: 956, height: 42)
-            let stPath = UIBezierPath(roundedRect: stRect, cornerRadius: 10)
-            UIColor(white: 1, alpha: 0.10).setFill()
-            stPath.fill()
-            (state.douyinStatus as NSString).draw(
-                at: CGPoint(x: 52, y: 545),
-                withAttributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor(red: 1, green: 0.84, blue: 0.4, alpha: 1)]
-            )
+            drawDouyinToast(state.douyinStatus)
         }
+    }
+
+    // MARK: 抖音背景与通用绘制
+
+    private func drawDouyinBackdrop() {
+        let W = CGFloat(Self.width), H = CGFloat(Self.height)
+        let full = CGRect(x: 0, y: 0, width: W, height: H)
+        UIColor(red: 0.045, green: 0.045, blue: 0.07, alpha: 1).setFill()
+        UIBezierPath(rect: full).fill()
+        drawDouyinGlow(color: UIColor(red: 0.16, green: 0.86, blue: 0.94, alpha: 0.22),
+                       center: CGPoint(x: 170, y: 105), radius: 440)
+        drawDouyinGlow(color: UIColor(red: 1.0, green: 0.16, blue: 0.36, alpha: 0.24),
+                       center: CGPoint(x: W - 150, y: H - 20), radius: 520)
+        drawDouyinGradient(colors: [UIColor(white: 0, alpha: 0), UIColor(white: 0, alpha: 0.35)],
+                           locations: [0, 1],
+                           start: CGPoint(x: 0, y: H * 0.42), end: CGPoint(x: 0, y: H))
+    }
+
+    private func drawDouyinGradient(colors: [UIColor], locations: [CGFloat], start: CGPoint, end: CGPoint) {
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: colors.map { $0.cgColor } as CFArray,
+                                        locations: locations),
+              let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState()
+        ctx.drawLinearGradient(gradient, start: start, end: end, options: [])
+        ctx.restoreGState()
+    }
+
+    private func drawDouyinGlow(color: UIColor, center: CGPoint, radius: CGFloat) {
+        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                        colors: [color.cgColor, color.withAlphaComponent(0).cgColor] as CFArray,
+                                        locations: [0, 1]),
+              let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState()
+        ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0,
+                               endCenter: center, endRadius: radius, options: [])
+        ctx.restoreGState()
+    }
+
+    private func drawDouyinTopBar(showControls: Bool = true) {
+        let W = CGFloat(Self.width)
+        let followFont = UIFont.systemFont(ofSize: 19, weight: .semibold)
+        let recFont = UIFont.systemFont(ofSize: 21, weight: .bold)
+        let followW = measure("关注", font: followFont)
+        let recW = measure("推荐", font: recFont)
+        let gap: CGFloat = 44
+        let startX = (W - followW - gap - recW) / 2
+
+        drawText("关注", at: CGPoint(x: startX, y: 22), font: followFont,
+                 color: UIColor(white: 1, alpha: 0.58), width: followW + 8)
+        let recX = startX + followW + gap
+        drawText("推荐", at: CGPoint(x: recX, y: 19), font: recFont, color: .white, width: recW + 8)
+        UIColor(red: 1, green: 0.2, blue: 0.36, alpha: 1).setFill()
+        UIBezierPath(roundedRect: CGRect(x: recX + recW / 2 - 14, y: 53, width: 28, height: 3),
+                     cornerRadius: 1.5).fill()
+
+        guard showControls else { return }
+        drawText("↑↓ 切换 · SET 播放/暂停",
+                 at: CGPoint(x: W - 294, y: 27),
+                 font: UIFont.systemFont(ofSize: 12, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.55),
+                 width: 268, alignment: .right)
+    }
+
+    private func drawDouyinBackPill() {
+        let pill = CGRect(x: 24, y: 18, width: 112, height: 34)
+        let path = UIBezierPath(roundedRect: pill, cornerRadius: 17)
+        UIColor.black.withAlphaComponent(0.32).setFill()
+        path.fill()
+        UIColor(white: 1, alpha: 0.16).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        drawSymbol("chevron.left", in: CGRect(x: pill.minX + 12, y: pill.midY - 8, width: 10, height: 16),
+                   color: UIColor(white: 1, alpha: 0.94))
+        drawText("应用市场", at: CGPoint(x: pill.minX + 28, y: pill.minY + 8),
+                 font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+                 color: UIColor(white: 1, alpha: 0.94), width: 78)
+    }
+
+    private func douyinAuthor(_ item: DouyinQueueItem) -> String {
+        if let name = item.authorName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return "抖音用户"
+    }
+
+    private func drawDouyinAvatar(initial: String, in rect: CGRect) {
+        let path = UIBezierPath(ovalIn: rect)
+        if let ctx = UIGraphicsGetCurrentContext() {
+            ctx.saveGState()
+            path.addClip()
+            drawDouyinGradient(colors: [UIColor(red: 1, green: 0.2, blue: 0.42, alpha: 1),
+                                        UIColor(red: 0.56, green: 0.28, blue: 0.94, alpha: 1)],
+                               locations: [0, 1],
+                               start: CGPoint(x: rect.minX, y: rect.minY),
+                               end: CGPoint(x: rect.maxX, y: rect.maxY))
+            ctx.restoreGState()
+        }
+        UIColor.white.setStroke()
+        path.lineWidth = 2
+        path.stroke()
+        let font = UIFont.systemFont(ofSize: 24, weight: .bold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.white]
+        let size = (initial as NSString).size(withAttributes: attrs)
+        (initial as NSString).draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
+                                   withAttributes: attrs)
+    }
+
+    private func drawDouyinRightRail(state: AppScreenState, item: DouyinQueueItem) {
+        let W = CGFloat(Self.width)
+        let cx = W - 62
+
+        let author = douyinAuthor(item)
+        let initial = String(author.prefix(1))
+        drawDouyinAvatar(initial: initial, in: CGRect(x: cx - 28, y: 146, width: 56, height: 56))
+
+        let badge = CGRect(x: cx - 10, y: 192, width: 20, height: 20)
+        UIColor(red: 1, green: 0.2, blue: 0.36, alpha: 1).setFill()
+        UIBezierPath(ovalIn: badge).fill()
+        let badgePath = UIBezierPath(ovalIn: badge)
+        UIColor.white.setStroke()
+        badgePath.lineWidth = 1.5
+        badgePath.stroke()
+        drawSymbol("plus", in: CGRect(x: badge.midX - 5, y: badge.midY - 5, width: 10, height: 10), color: .white)
+
+        let pink = UIColor(red: 1, green: 0.2, blue: 0.36, alpha: 1)
+        drawSymbol(state.douyinLiked ? "heart.fill" : "heart",
+                   in: CGRect(x: cx - 21, y: 250, width: 42, height: 38),
+                   color: state.douyinLiked ? pink : .white)
+        drawText(state.douyinLiked ? "已赞" : "赞",
+                 at: CGPoint(x: cx - 34, y: 292),
+                 font: UIFont.systemFont(ofSize: 12, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.88), width: 68, alignment: .center)
+
+        drawSymbol("text.bubble.fill", in: CGRect(x: cx - 20, y: 338, width: 40, height: 36), color: .white)
+        drawText("评论", at: CGPoint(x: cx - 34, y: 378),
+                 font: UIFont.systemFont(ofSize: 12, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.88), width: 68, alignment: .center)
+
+        drawSymbol("arrowshape.turn.up.right.fill", in: CGRect(x: cx - 21, y: 424, width: 42, height: 34), color: .white)
+        drawText("分享", at: CGPoint(x: cx - 34, y: 462),
+                 font: UIFont.systemFont(ofSize: 12, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.88), width: 68, alignment: .center)
+
+        let disc = CGRect(x: cx - 25, y: 516, width: 50, height: 50)
+        UIColor(white: 0, alpha: 0.55).setFill()
+        UIBezierPath(ovalIn: disc).fill()
+        let discPath = UIBezierPath(ovalIn: disc)
+        UIColor(white: 1, alpha: 0.92).setStroke()
+        discPath.lineWidth = 2
+        discPath.stroke()
+        drawSymbol("music.note", in: CGRect(x: disc.midX - 11, y: disc.midY - 12, width: 22, height: 24), color: .white)
+    }
+
+    private func drawDouyinCaption(state: AppScreenState, item: DouyinQueueItem) {
+        let leftX: CGFloat = 40
+        let maxW: CGFloat = 740
+        let author = douyinAuthor(item)
+        let isLive = item.isLive == true
+
+        if isLive {
+            let liveRect = CGRect(x: leftX, y: 408, width: 86, height: 28)
+            UIColor(red: 1, green: 0.16, blue: 0.32, alpha: 0.95).setFill()
+            UIBezierPath(roundedRect: liveRect, cornerRadius: 14).fill()
+            UIColor.white.setFill()
+            UIBezierPath(ovalIn: CGRect(x: liveRect.minX + 12, y: liveRect.midY - 4, width: 8, height: 8)).fill()
+            drawText("直播中", at: CGPoint(x: liveRect.minX + 26, y: liveRect.minY + 5),
+                     font: UIFont.systemFont(ofSize: 14, weight: .bold), color: .white, width: 56)
+        }
+
+        drawText("@\(author)", at: CGPoint(x: leftX, y: 452),
+                 font: UIFont.systemFont(ofSize: 24, weight: .bold), color: .white, width: maxW)
+
+        let rawDescription: String
+        if isLive {
+            rawDescription = item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "正在直播" : item.title
+        } else {
+            let description = (item.lastDescription ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            rawDescription = description.isEmpty ? item.title : description
+        }
+        let description = rawDescription.replacingOccurrences(of: "\n", with: " ")
+        drawDouyinMultiline(description,
+                            in: CGRect(x: leftX, y: 486, width: maxW, height: 50),
+                            font: UIFont.systemFont(ofSize: 18, weight: .regular),
+                            color: UIColor(white: 1, alpha: 0.94),
+                            alignment: .left, lineSpacing: 2)
+
+        drawSymbol("music.note", in: CGRect(x: leftX, y: 546, width: 16, height: 16),
+                   color: UIColor(white: 1, alpha: 0.86))
+        let musicText = isLive ? "直播原声 - \(author)" : "原声 - \(author)"
+        drawText(musicText, at: CGPoint(x: leftX + 22, y: 543),
+                 font: UIFont.systemFont(ofSize: 15, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.86), width: maxW - 22)
+    }
+
+    private func drawDouyinProgressBar(_ progress: Double, live: Bool) {
+        guard !live else { return }
+        let W = CGFloat(Self.width), H = CGFloat(Self.height)
+        let y = H - 4
+        UIColor(white: 1, alpha: 0.22).setFill()
+        CGRect(x: 0, y: y, width: W, height: 3).fill()
+        let ratio = CGFloat(max(0, min(1, progress)))
+        guard ratio > 0 else { return }
+        UIColor(white: 1, alpha: 0.95).setFill()
+        CGRect(x: 0, y: y, width: W * ratio, height: 3).fill()
+    }
+
+    private func drawDouyinToast(_ text: String) {
+        let W = CGFloat(Self.width)
+        let font = UIFont.systemFont(ofSize: 15, weight: .medium)
+        let pillW = min(W - 160, measure(text, font: font) + 40)
+        let rect = CGRect(x: (W - pillW) / 2, y: 76, width: pillW, height: 34)
+        UIColor.black.withAlphaComponent(0.52).setFill()
+        UIBezierPath(roundedRect: rect, cornerRadius: 17).fill()
+        drawText(text, at: CGPoint(x: rect.minX + 20, y: rect.minY + 7),
+                 font: font, color: UIColor(white: 1, alpha: 0.95),
+                 width: pillW - 40, alignment: .center)
+    }
+
+    private func drawDouyinMultiline(_ text: String, in rect: CGRect, font: UIFont, color: UIColor,
+                                     alignment: NSTextAlignment, lineSpacing: CGFloat = 2) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineSpacing = lineSpacing
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph,
+        ]
+        (text as NSString).draw(with: rect,
+                                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                attributes: attrs, context: nil)
+    }
+
+    // MARK: 抖音空态 / 加载 / 失败 / 待播
+
+    private func drawDouyinEmpty() {
+        let W = CGFloat(Self.width)
+        let logoRect = CGRect(x: W / 2 - 46, y: 138, width: 92, height: 92)
+        let logoPath = UIBezierPath(roundedRect: logoRect, cornerRadius: 26)
+        if let ctx = UIGraphicsGetCurrentContext() {
+            ctx.saveGState()
+            logoPath.addClip()
+            drawDouyinGradient(colors: [UIColor(red: 1, green: 0.18, blue: 0.36, alpha: 1),
+                                        UIColor(red: 0.55, green: 0.28, blue: 0.95, alpha: 1),
+                                        UIColor(red: 0.15, green: 0.88, blue: 0.95, alpha: 1)],
+                               locations: [0, 0.52, 1],
+                               start: CGPoint(x: logoRect.minX, y: logoRect.minY),
+                               end: CGPoint(x: logoRect.maxX, y: logoRect.maxY))
+            ctx.restoreGState()
+        }
+        drawSymbol("music.note", in: CGRect(x: W / 2 - 22, y: 162, width: 44, height: 44), color: .white)
+
+        drawText("抖音", at: CGPoint(x: W / 2 - 150, y: 250),
+                 font: UIFont.systemFont(ofSize: 34, weight: .heavy), color: .white,
+                 width: 300, alignment: .center)
+        drawText("还没有作品，先在手机上添加分享链接",
+                 at: CGPoint(x: W / 2 - 320, y: 302),
+                 font: UIFont.systemFont(ofSize: 20, weight: .regular),
+                 color: UIColor(white: 1, alpha: 0.88), width: 640, alignment: .center)
+
+        let card = CGRect(x: W / 2 - 265, y: 358, width: 530, height: 104)
+        let cardPath = UIBezierPath(roundedRect: card, cornerRadius: 20)
+        UIColor(white: 1, alpha: 0.08).setFill()
+        cardPath.fill()
+        UIColor(white: 1, alpha: 0.14).setStroke()
+        cardPath.lineWidth = 1
+        cardPath.stroke()
+        drawText("1  手机打开 ZEENO → 应用市场 → 抖音",
+                 at: CGPoint(x: card.minX + 28, y: card.minY + 22),
+                 font: UIFont.systemFont(ofSize: 16, weight: .semibold),
+                 color: UIColor(white: 1, alpha: 0.94), width: card.width - 56)
+        drawText("2  粘贴抖音分享链接或直播间地址，点「保存并添加」",
+                 at: CGPoint(x: card.minX + 28, y: card.minY + 58),
+                 font: UIFont.systemFont(ofSize: 15, weight: .regular),
+                 color: UIColor(white: 1, alpha: 0.66), width: card.width - 56)
+
+        drawText("BACK 返回应用市场", at: CGPoint(x: W / 2 - 200, y: 548),
+                 font: UIFont.systemFont(ofSize: 13, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.42), width: 400, alignment: .center)
+    }
+
+    private func drawDouyinLoading(title: String) {
+        let W = CGFloat(Self.width)
+        let circle = CGRect(x: W / 2 - 42, y: 208, width: 84, height: 84)
+        UIColor(white: 1, alpha: 0.10).setFill()
+        UIBezierPath(ovalIn: circle).fill()
+        let circlePath = UIBezierPath(ovalIn: circle)
+        UIColor(white: 1, alpha: 0.22).setStroke()
+        circlePath.lineWidth = 1.5
+        circlePath.stroke()
+        drawSymbol("music.note", in: CGRect(x: W / 2 - 18, y: 232, width: 36, height: 38), color: .white)
+
+        drawText("正在加载作品…", at: CGPoint(x: W / 2 - 220, y: 320),
+                 font: UIFont.systemFont(ofSize: 22, weight: .semibold), color: .white,
+                 width: 440, alignment: .center)
+        if !title.isEmpty {
+            drawText(title, at: CGPoint(x: W / 2 - 330, y: 358),
+                     font: UIFont.systemFont(ofSize: 16, weight: .regular),
+                     color: UIColor(white: 1, alpha: 0.62), width: 660, alignment: .center)
+        }
+        drawText("↑↓ 切换作品 · BACK 返回", at: CGPoint(x: W / 2 - 220, y: 404),
+                 font: UIFont.systemFont(ofSize: 13, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.4), width: 440, alignment: .center)
+    }
+
+    private func drawDouyinReady(item: DouyinQueueItem) {
+        let W = CGFloat(Self.width)
+        let circle = CGRect(x: W / 2 - 44, y: 208, width: 88, height: 88)
+        UIColor.black.withAlphaComponent(0.4).setFill()
+        UIBezierPath(ovalIn: circle).fill()
+        let circlePath = UIBezierPath(ovalIn: circle)
+        UIColor(white: 1, alpha: 0.25).setStroke()
+        circlePath.lineWidth = 1.5
+        circlePath.stroke()
+        drawSymbol("play.fill", in: CGRect(x: W / 2 - 15, y: 232, width: 34, height: 40), color: .white)
+
+        drawText(item.title, at: CGPoint(x: W / 2 - 360, y: 320),
+                 font: UIFont.systemFont(ofSize: 20, weight: .semibold), color: .white,
+                 width: 720, alignment: .center)
+        drawText("SET 开始播放 · ↑↓ 切换作品 · BACK 返回", at: CGPoint(x: W / 2 - 260, y: 362),
+                 font: UIFont.systemFont(ofSize: 14, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.55), width: 520, alignment: .center)
+    }
+
+    private func drawDouyinErrorCard(_ message: String) {
+        let W = CGFloat(Self.width)
+        let card = CGRect(x: W / 2 - 300, y: 154, width: 600, height: 292)
+        let cardPath = UIBezierPath(roundedRect: card, cornerRadius: 24)
+        UIColor.black.withAlphaComponent(0.46).setFill()
+        cardPath.fill()
+        UIColor(white: 1, alpha: 0.14).setStroke()
+        cardPath.lineWidth = 1
+        cardPath.stroke()
+
+        drawSymbol("exclamationmark.triangle.fill",
+                   in: CGRect(x: W / 2 - 18, y: 184, width: 36, height: 34),
+                   color: UIColor(red: 1, green: 0.78, blue: 0.25, alpha: 1))
+        drawText("解析失败", at: CGPoint(x: W / 2 - 150, y: 232),
+                 font: UIFont.systemFont(ofSize: 24, weight: .bold), color: .white,
+                 width: 300, alignment: .center)
+        drawDouyinMultiline(message,
+                            in: CGRect(x: card.minX + 44, y: 278, width: card.width - 88, height: 60),
+                            font: UIFont.systemFont(ofSize: 16, weight: .regular),
+                            color: UIColor(white: 1, alpha: 0.78),
+                            alignment: .center, lineSpacing: 3)
+        drawText("SET 重试   ·   ↑↓ 切换作品   ·   BACK 返回",
+                 at: CGPoint(x: card.minX + 40, y: 374),
+                 font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+                 color: UIColor(white: 1, alpha: 0.55),
+                 width: card.width - 80, alignment: .center)
+    }
+
+    private func drawDouyinMiniFooter(item: DouyinQueueItem) {
+        let W = CGFloat(Self.width)
+        drawText("@\(douyinAuthor(item)) · \(item.title)",
+                 at: CGPoint(x: 60, y: 560),
+                 font: UIFont.systemFont(ofSize: 13, weight: .medium),
+                 color: UIColor(white: 1, alpha: 0.45),
+                 width: W - 120, alignment: .center)
     }
 }

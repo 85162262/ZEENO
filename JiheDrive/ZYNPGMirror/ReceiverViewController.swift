@@ -1679,18 +1679,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private func presentDouyinConfigPanel() {
         let cfg = DouyinRestConfig.shared
         let alert = UIAlertController(
-            title: "抖音自建接口设置",
-            message: "真机请填局域网 IP 或公网域名（不要填 127.0.0.1）；可粘贴视频分享链接、aweme_id 或直播间 URL。",
+            title: "抖音播放设置",
+            message: "内置核心会自动解析，无需服务器；仅当使用外部 REST 时才填写服务地址与 API Key。可粘贴视频分享链接、aweme_id 或直播间 URL。",
             preferredStyle: .alert
         )
         alert.addTextField { tf in
-            tf.placeholder = "服务地址，如 http://192.168.1.100:8000"
+            tf.placeholder = "服务地址（可选，仅外部 REST）"
             tf.text = cfg.baseURL
             tf.keyboardType = .URL
             tf.autocapitalizationType = .none
         }
         alert.addTextField { tf in
-            tf.placeholder = "API Key（dtk_...）"
+            tf.placeholder = "API Key（可选）"
             tf.text = cfg.apiKey
             tf.autocapitalizationType = .none
         }
@@ -1712,7 +1712,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             self?.presentAppMarketNotice(
                 title: "已保存",
-                message: "接口：\(cfg.baseURL)\n列表共 \(cfg.loadQueue().count) 条。在应用市场打开「抖音播放」即可用把件 ↑↓/SET/BACK 控制。"
+                message: "当前共 \(cfg.loadQueue().count) 条作品。在应用市场打开「抖音」即进入全屏播放，↑↓ 切换、SET 暂停/播放、BACK 返回。"
             )
         })
         present(alert, animated: true)
@@ -1726,7 +1726,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         alert.addAction(UIAlertAction(title: "WorkBuddy", style: .default) { [weak self] _ in
             self?.presentWorkBuddyPanel()
         })
-        alert.addAction(UIAlertAction(title: "抖音接口设置", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "抖音播放设置", style: .default) { [weak self] _ in
             self?.presentDouyinConfigPanel()
         })
         alert.addAction(UIAlertAction(title: "退出市场", style: .destructive) { _ in
