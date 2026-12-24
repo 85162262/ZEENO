@@ -257,6 +257,7 @@ final class AppScreenHost {
         }
         player.stop()
         douyinPlayer.stop()
+        douyinRequestToken += 1
         douyinToastWork?.cancel()
         douyinToastWork = nil
         if state.page == .douyin {
@@ -1296,6 +1297,7 @@ final class AppScreenHost {
             render()
             return "已返回应用市场"
         case .douyin:
+            douyinRequestToken += 1
             douyinPlayer.stop()
             douyinToastWork?.cancel()
             douyinToastWork = nil
@@ -2427,6 +2429,7 @@ final class AppScreenHost {
     // MARK: 抖音短视频 Feed（进程内 Go 核心 + 原生 AVPlayer）
 
     private var douyinToastWork: DispatchWorkItem?
+    private var douyinRequestToken = 0
 
     private func showDouyinToast(_ message: String) {
         douyinToastWork?.cancel()
@@ -2441,6 +2444,8 @@ final class AppScreenHost {
     }
 
     private func openDouyin() {
+        if !isActive { activate() }
+        douyinRequestToken += 1
         state.page = .douyin
         state.douyinItems = DouyinRestConfig.shared.loadQueue()
         state.douyinFocus = min(max(0, state.douyinFocus), max(0, state.douyinItems.count - 1))
@@ -2488,6 +2493,7 @@ final class AppScreenHost {
                 playDouyinItem(at: state.douyinFocus)
             }
         case .back:
+            douyinRequestToken += 1
             douyinPlayer.stop()
             douyinToastWork?.cancel()
             douyinToastWork = nil
@@ -2506,6 +2512,8 @@ final class AppScreenHost {
 
     private func playDouyinItem(at index: Int) {
         guard state.douyinItems.indices.contains(index) else { return }
+        douyinRequestToken += 1
+        let requestToken = douyinRequestToken
         douyinToastWork?.cancel()
         douyinToastWork = nil
         let item = state.douyinItems[index]
@@ -2524,7 +2532,7 @@ final class AppScreenHost {
 
         DouyinRestClient.shared.resolve(item: item) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self, self.state.page == .douyin else { return }
+                guard let self, self.isActive, self.douyinRequestToken == requestToken, self.state.page == .douyin else { return }
                 // 等待解析时用户已切到别的作品：丢弃过期结果。
                 guard self.state.douyinItems.indices.contains(index),
                       self.state.douyinItems[index].id == item.id,
@@ -2565,7 +2573,8 @@ final class AppScreenHost {
                     self.state.douyinProgress = 0
                     self.state.douyinStatus = ""
                     self.douyinPlayer.onEnded = { [weak self] in
-                        guard let self, self.state.page == .douyin, self.state.douyinShowingVideo else { return }
+                        guard let self, self.isActive, self.douyinRequestToken == requestToken,
+                              self.state.page == .douyin, self.state.douyinShowingVideo else { return }
                         guard !media.isLive else { return }
                         // 和正常抖音一致：单条播完自动从头循环，↑↓ 才切换。
                         self.douyinPlayer.replay()
@@ -2575,7 +2584,8 @@ final class AppScreenHost {
                     }
                     self.douyinPlayer.onFailed = { [weak self] message in
                         DispatchQueue.main.async {
-                            guard let self, self.state.page == .douyin, self.state.douyinShowingVideo else { return }
+                            guard let self, self.isActive, self.douyinRequestToken == requestToken,
+                                  self.state.page == .douyin, self.state.douyinShowingVideo else { return }
                             self.state.douyinShowingVideo = false
                             self.state.douyinPlaying = false
                             self.state.douyinLoading = false
