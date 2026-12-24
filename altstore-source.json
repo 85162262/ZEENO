@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.29",
+          "buildVersion": "37",
+          "date": "2026-12-24T12:34:00Z",
+          "localizedDescription": "- 手机端内嵌抖音登录：新增「抖音账号与推荐流」入口（设置 → 应用管理 / 应用市场弹窗），在 App 内嵌 WKWebView 完成抖音网页登录（短信验证码 / 密码 / 扫码均可），自动抓取本机抖音 Cookie 与配套 Chrome/90 桌面 UA。 - 登录态只保存在本机钥匙串，并注入本机 127.0.0.1 Go 核心，不上传任何外部服务器。 - 登录后自动检测 sessionid …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.29/ZEENO-1.0.29-unsigned.ipa",
+          "size": 28022772,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.28",
           "buildVersion": "36",
           "date": "2026-12-24T11:51:55Z",
