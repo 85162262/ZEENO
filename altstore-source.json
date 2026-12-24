@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.28",
+          "buildVersion": "36",
+          "date": "2026-12-24T11:51:55Z",
+          "localizedDescription": "- 抖音页改为正常短视频全屏 Feed：打开即全屏播放当前作品，不再是「抖音播放（自建 REST 接口）/播放列表为空」的列表与调试样式。 - 视频按铺满裁切（aspect-fill）覆盖整个 1024×600 仪表屏，叠加顶部/底部/左右压暗渐变，保证文字与按钮可读。 - 顶部为「关注 / 推荐」频道栏与选中下划线，左上角保留「应用市场」返回胶囊，右上角显示车把提示。 - 右侧竖排互动区：作者头…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.28/ZEENO-1.0.28-unsigned.ipa",
+          "size": 27951793,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.27",
           "buildVersion": "35",
           "date": "2026-12-24T10:28:51Z",
