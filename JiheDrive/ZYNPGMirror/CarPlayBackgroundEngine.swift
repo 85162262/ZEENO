@@ -116,7 +116,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private var prepared = false
 
     private static let networkAttemptSeconds: TimeInterval = 60
-    private static let maxNetworkAttempts = 3
+    private static let maxNetworkAttempts = 5
     private static let maxStartingWaitSeconds: TimeInterval = 40
     private static let requiredStableTicks = 3
     private static let tickInterval: TimeInterval = 0.5
@@ -554,7 +554,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     }
 
     /// 单次等待 60 秒未拿到极核同网段地址时不立即放弃后台保活，重建 NWPathMonitor 后继续等待；
-    /// 最多 3 次（累计 3 分钟），锁屏期间若系统稍晚才自动加入热点，仍可在后续尝试中启动投屏。
+    /// 最多 5 次（累计 5 分钟），锁屏期间若系统稍晚才自动加入热点，仍可在后续尝试中启动投屏。
     private func beginNextNetworkAttempt() {
         let failedAttempt = networkAttempt
         networkAttempt += 1

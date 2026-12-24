@@ -87,6 +87,7 @@ final class NativeReceiver {
     var onLog: ((String) -> Void)?
     var onListening: ((UInt16) -> Void)?
     var onControlConnected: (() -> Void)?
+    var onControlDisconnected: (() -> Void)?
     var onVideoStarted: (() -> Void)?
     var onFailure: (() -> Void)?
     var onUltraProbeUpdate: ((CarPlayUltraProbeReport) -> Void)?
@@ -248,13 +249,24 @@ final class NativeReceiver {
                         DispatchQueue.main.async { [weak self] in self?.onControlConnected?() }
                         self.receive(connection, id: id, state: state, configuration: configuration, identity: identity)
                     case .failed(let error):
-                        self.log("CarPlay 控制连接异常断开：\(error.debugDescription)（\(state.media != nil ? "会话进行中" : "会话尚未建立")）")
+                        let hadActiveSession = state.media != nil
+                        let wasTracked = self.connections[id] != nil
+                        self.log("CarPlay 控制连接异常断开：\(error.debugDescription)（\(hadActiveSession ? "会话进行中" : "会话尚未建立")）")
                         state.media?.stop(); self.sessions.removeValue(forKey: id); self.connections.removeValue(forKey: id)
+                        if hadActiveSession, wasTracked {
+                            DispatchQueue.main.async { [weak self] in self?.onControlDisconnected?() }
+                        }
                     case .cancelled:
                         // iOS 侧主动收掉 7000 控制连接时只给 .cancelled，没有原因码。
                         // 锁屏后出现这条，基本就是系统把 CarPlay 会话结束了。
-                        self.log("CarPlay 控制连接已关闭（\(state.media != nil ? "iOS 主动结束会话，常见于锁屏/息屏" : "会话未建立")）")
+                        // 主动 stop 时 connections 已先被清空（wasTracked=false），不会误报。
+                        let hadActiveSession = state.media != nil
+                        let wasTracked = self.connections[id] != nil
+                        self.log("CarPlay 控制连接已关闭（\(hadActiveSession ? "iOS 主动结束会话，常见于锁屏/息屏" : "会话未建立")）")
                         state.media?.stop(); self.sessions.removeValue(forKey: id); self.connections.removeValue(forKey: id)
+                        if hadActiveSession, wasTracked {
+                            DispatchQueue.main.async { [weak self] in self?.onControlDisconnected?() }
+                        }
                     default: break
                     }
                 }

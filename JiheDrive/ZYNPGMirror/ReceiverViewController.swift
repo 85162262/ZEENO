@@ -1096,6 +1096,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self.carPlayPausedForMarket = false
             self.sameDevice.didConnectControl()
         }
+        receiver.onControlDisconnected = { [weak self] in
+            guard let self, self.running, !self.adoptedBackgroundEngine, !self.stoppingGracefully,
+                  !LANSimulator.isActive, UIApplication.shared.applicationState != .active else { return }
+            // 1.0.24：锁屏/后台时 iOS 结束 CarPlay 会话后界面原先仍保持 running，
+            // 下一次蓝牙唤醒会被“CarPlay 已在运行”挡掉。这里释放旧会话并保留一次自动续投窗口。
+            self.log("锁屏/后台期间 CarPlay 控制连接被系统结束，已释放旧会话，等待下次唤醒或回到前台恢复")
+            self.stop(preserveFailure: false, reason: "锁屏控制连接结束", markSessionClean: false)
+            self.lastAutoWakeTimeoutAt = ProcessInfo.processInfo.systemUptime
+            self.lastAutoWakeTriggerReason = "锁屏控制连接结束后的自动恢复"
+        }
         receiver.onVideoStarted = { [weak self] in
             guard let self, self.running, !self.receivedVideo else { return }
             self.receivedVideo = true
@@ -2151,15 +2161,24 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 applyUIState(animated: true)
             }
             if let timeoutAt = lastAutoWakeTimeoutAt,
-               ProcessInfo.processInfo.systemUptime - timeoutAt <= 120.0,
-               identity != nil,
+               ProcessInfo.processInfo.systemUptime - timeoutAt <= 600.0,
                !stoppingGracefully {
                 let reason = lastAutoWakeTriggerReason ?? "蓝牙唤醒延迟连网"
-                lastAutoWakeTimeoutAt = nil
-                lastAutoWakeTriggerReason = nil
-                log("极核 Wi-Fi 已就绪（\(zeehoIP)），自动继续启动 CarPlay")
-                startSession(autoTriggered: true, triggerReason: reason)
-                return
+                if UIApplication.shared.applicationState != .active {
+                    // 1.0.24：锁屏/后台下不回到界面自己的等待逻辑，直接交给后台引擎（5×60 秒 + 保活）。
+                    lastAutoWakeTimeoutAt = nil
+                    lastAutoWakeTriggerReason = nil
+                    log("极核 Wi-Fi 已就绪（\(zeehoIP)），转交后台引擎自动继续启动 CarPlay")
+                    handleAutoStartTrigger(reason: reason)
+                    return
+                }
+                if identity != nil {
+                    lastAutoWakeTimeoutAt = nil
+                    lastAutoWakeTriggerReason = nil
+                    log("极核 Wi-Fi 已就绪（\(zeehoIP)），自动继续启动 CarPlay")
+                    startSession(autoTriggered: true, triggerReason: reason)
+                    return
+                }
             }
         }
         refreshConnectionSteps()
@@ -2324,6 +2343,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     private func handleAutoStartTrigger(reason: String) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.handleAutoStartTrigger(reason: reason) }
+            return
+        }
         if otaExclusiveSilenceActive {
             log("OTA 刷写独占静默中：忽略自动唤醒（\(reason)）")
             return
@@ -2338,6 +2361,28 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             } else {
                 log("收到自动唤醒（\(reason)）：后台 CarPlay 引擎正在处理，忽略重复触发")
             }
+            return
+        }
+        // 1.0.24：App 打开过后锁屏，界面仍然 attached；此前这类自动唤醒会落到界面自己的
+        // 45 秒等待并提前释放静音保活，导致锁屏下热点稍晚出现就失败。锁屏/后台一律交给
+        // 后台引擎：保留静音保活 + 后台任务，支持 5×60 秒重试、10930 探测和首帧超时回收。
+        if UIApplication.shared.applicationState != .active {
+            if running {
+                log("收到自动唤醒（\(reason)）：CarPlay 已在运行，忽略重复触发")
+                return
+            }
+            if stoppingGracefully {
+                log("收到自动唤醒（\(reason)）：正在停止旧会话，忽略本次触发")
+                return
+            }
+            if waitingForNetwork {
+                log("锁屏/后台自动唤醒（\(reason)）：将界面等待交接给后台引擎，重新计时")
+                stop(preserveFailure: false, reason: "交接后台自动启动")
+            }
+            guard !running, !waitingForNetwork, !stoppingGracefully else { return }
+            log("锁屏/后台自动唤醒：转交后台引擎处理（\(reason)）")
+            CarPlayBackgroundEngine.shared.start(reason: reason)
+            _ = adoptBackgroundEngineIfActive()
             return
         }
         guard !running, !waitingForNetwork, !stoppingGracefully else {
@@ -2545,6 +2590,13 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             finishStop(preserveFailure: failure != nil)
         }
         if let failure {
+            if failure.contains("等待极核 Wi-Fi 超时") {
+                // 1.0.24：后台引擎 5 分钟等待结束后仍保留 10 分钟自动续投窗口；
+                // 锁屏下后续连入极核 Wi-Fi 或回到前台时可自动继续，不必手动点开始。
+                lastAutoWakeTimeoutAt = ProcessInfo.processInfo.systemUptime
+                lastAutoWakeTriggerReason = engine.snapshot.reason
+                log("后台引擎等待极核 Wi-Fi 超时，保留 10 分钟自动续投窗口")
+            }
             refreshConnectionSteps()
             // finishStop 里的 applyUIState 会用通用“热点未连接”标题；这里把后台引擎的真实失败原因显式展示出来。
             setStatus("后台启动失败", badge: failure, tint: .systemRed, symbol: "exclamationmark.triangle.fill", pulsing: false)
@@ -2774,7 +2826,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 body: "正在等待极核 Wi-Fi 稳定后启动 CarPlay…"
             )
         }
-        let maxAttempts = autoTriggered ? 180 : 60
+        let maxAttempts = autoTriggered ? 1200 : 60
         networkStartupTask?.cancel()
         networkStartupTask = Task { [weak self] in
             var candidate: String?
@@ -2810,14 +2862,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if autoTriggered {
                 self.lastAutoWakeTimeoutAt = ProcessInfo.processInfo.systemUptime
                 self.lastAutoWakeTriggerReason = triggerReason
-                self.log("自动等待极核 Wi-Fi 超时（45 秒），后续连入 \(Self.defaultZeehoAddress) 网段后将自动继续启动 CarPlay")
+                self.log("自动等待极核 Wi-Fi 超时（300 秒），后续连入 \(Self.defaultZeehoAddress) 网段后将自动继续启动 CarPlay")
             }
             self.refreshConnectionSteps()
             self.setStatus("热点未连接", badge: "请在系统设置连入极核 Wi-Fi", tint: .systemRed, symbol: "wifi.slash", pulsing: false)
             if autoTriggered && UIApplication.shared.applicationState != .active {
                 self.btAutoStartManager.postBackgroundWakeNotification(
                     title: "等待极核 Wi-Fi 加入",
-                    body: "45 秒内未检测到极核热点，系统连入后将自动继续启动 CarPlay"
+                    body: "5 分钟内未检测到极核热点，系统连入后将自动继续启动 CarPlay"
                 )
             }
         }
