@@ -81,7 +81,7 @@ struct ReceiverConfiguration {
         var title: String {
             switch self {
             case .overlayBar: "CarPlay + 悬浮条"
-            case .fullCluster: "全屏数字仪表"
+            case .fullCluster: "主题仪表"
             case .off: "纯 CarPlay"
             case .fusionMap: "融合地图仪表"
             }

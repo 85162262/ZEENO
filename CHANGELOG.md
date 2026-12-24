@@ -1,3 +1,12 @@
+# ZEENO 1.0.26
+
+## 更新内容（2026-12-24）
+- **31 套 NinebotDash 主题全部完成 1:1 原生 CoreGraphics 直绘还原**：新增 `ZeehoThemeNativeSport.swift`、`ZeehoThemeNativeStyled.swift`、`ZeehoThemeNativeArtwork.swift`，连同已有 `cockpit`、`sixstars` 共 31 套主题接入原生直绘与主题预览资源。
+- **修复主题预览卡片**：App 内「仪表自定义壁纸与主题」顶部预览卡片实时渲染所选主题（1024×600），解决黑屏/不随主题切换问题。
+- **修复全屏数字仪表切应用市场选 CarPlay**：从全屏数字仪表进入应用市场后选择 CarPlay，正确切回 `CarPlay + 悬浮条` 模式并保持后台投屏不断开。
+- 包含 1.0.25 的预览帧源路由、zeehoPhase 同步、锁屏断网 5 分钟回连监听修复。
+- 版本号 **1.0.26（Build 34）**；Widget 扩展同步为 **1.0.26（Build 34）**。
+
 # ZEENO 1.0.25
 
 ## 更新内容（2026-12-24）

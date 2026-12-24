@@ -78,7 +78,7 @@ enum DashboardThemePreset: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - 全屏数字仪表主题布局（可插拔多套动态主题）
+// MARK: - 主题仪表主题布局（可插拔多套动态主题）
 
 enum DashboardClusterStyle: String, CaseIterable, Identifiable {
     case classic
@@ -870,6 +870,8 @@ struct DashboardThemeWallpaperView: View {
     @State private var speedCardImage: UIImage?
     @State private var rotate180 = false
     @State private var preflight = OTAPreflightSnapshot.capture()
+    @State private var previewRenderer = ZeehoUltraRenderer()
+    @State private var renderedThemePreview: UIImage?
 
     var body: some View {
         Form {
@@ -882,62 +884,64 @@ struct DashboardThemeWallpaperView: View {
             }
 
             Section {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 10) {
-                        ForEach(DashboardThemeCatalog.all) { spec in
-                            let active = store.selectedClusterThemeID == spec.id
-                            Button {
-                                store.setClusterThemeID(spec.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 6) {
-                                        Circle()
-                                            .fill(Color(spec.bgColor))
-                                            .overlay(Circle().strokeBorder(Color(spec.accentPrimary), lineWidth: 2))
-                                            .frame(width: 22, height: 22)
-                                        Text(spec.shortTag.isEmpty ? (spec.isDark ? "深色" : "高亮") : spec.shortTag)
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color(spec.accentPrimary).opacity(0.18))
-                                            .foregroundColor(Color(spec.accentPrimary))
+                let columns = [
+                    GridItem(.flexible(), spacing: 10),
+                    GridItem(.flexible(), spacing: 10)
+                ]
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(DashboardThemeCatalog.all) { spec in
+                        let active = store.selectedClusterThemeID == spec.id
+                        Button {
+                            store.setClusterThemeID(spec.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ZStack(alignment: .topTrailing) {
+                                    themeThumbnailView(for: spec)
+                                        .aspectRatio(1024.0 / 600.0, contentMode: .fill)
+                                        .frame(maxWidth: .infinity)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    if active {
+                                        Text("使用中")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3)
+                                            .background(Color(spec.accentPrimary))
+                                            .foregroundColor(.black)
                                             .clipShape(Capsule())
-                                        Spacer()
-                                        if active {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.caption)
-                                                .foregroundColor(Color(spec.accentPrimary))
-                                        }
+                                            .padding(6)
                                     }
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
                                     Text(spec.name)
                                         .font(.subheadline.weight(active ? .bold : .semibold))
-                                        .foregroundColor(active ? .primary : .secondary)
+                                        .foregroundColor(.primary)
                                         .lineLimit(1)
-                                    Text(spec.subtitle)
+                                    Text(spec.shortTag.isEmpty ? spec.subtitle : "\(spec.shortTag) · \(spec.subtitle)")
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                         .lineLimit(1)
                                 }
-                                .padding(10)
-                                .frame(width: 176, alignment: .leading)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(active ? Color(spec.accentPrimary).opacity(0.12) : Color(.secondarySystemGroupedBackground))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .strokeBorder(active ? Color(spec.accentPrimary) : Color.secondary.opacity(0.18), lineWidth: active ? 1.8 : 0.8)
-                                )
+                                .padding(.horizontal, 2)
                             }
-                            .buttonStyle(.plain)
+                            .padding(8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(active ? Color(spec.accentPrimary).opacity(0.10) : Color(.secondarySystemGroupedBackground))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(active ? Color(spec.accentPrimary) : Color.secondary.opacity(0.16), lineWidth: active ? 2 : 0.8)
+                            )
                         }
+                        .buttonStyle(.plain)
                     }
-                    .padding(.vertical, 4)
                 }
+                .padding(.vertical, 4)
             } header: {
-                Text("全屏数字仪表主题库（\(DashboardThemeCatalog.all.count) 套）")
+                Text("主题仪表主题库（\(DashboardThemeCatalog.all.count) 套）")
             } footer: {
-                Text("内置极核经典 + 31 套 NinebotDash 风格主题（含浅色高亮与插画底图主题），全部联动 OBD 实时数据、胎压提示与气温，无需重启投屏立即生效。")
+                Text("内置极核经典 + 31 套 NinebotDash 风格主题（均已还原为 1:1 原生直绘），点击卡片立即切换并实时预览。")
             }
 
             Section {
@@ -1127,12 +1131,75 @@ struct DashboardThemeWallpaperView: View {
         }
         .onAppear {
             preflight = OTAPreflightSnapshot.capture()
+            refreshThemePreview()
+        }
+        .onChange(of: store.selectedClusterThemeID) { _ in
+            refreshThemePreview()
+        }
+        .onChange(of: store.selectedTheme) { _ in
+            refreshThemePreview()
+        }
+        .onChange(of: store.wallpaperEnabled) { _ in
+            refreshThemePreview()
+        }
+        .onChange(of: store.wallpaperDim) { _ in
+            refreshThemePreview()
+        }
+        .onChange(of: store.version) { _ in
+            refreshThemePreview()
+        }
+    }
+
+    private func refreshThemePreview() {
+        renderedThemePreview = previewRenderer.renderThemePreviewImage(clusterThemeID: store.selectedClusterThemeID)
+    }
+
+    @ViewBuilder
+    private func themeThumbnailView(for spec: DashboardClusterSpec) -> some View {
+        if let path = Bundle.main.path(forResource: spec.id, ofType: "jpg", inDirectory: "ThemeAssets/previews"),
+           let uiImg = UIImage(contentsOfFile: path) {
+            Image(uiImage: uiImg)
+                .resizable()
+                .scaledToFill()
+        } else {
+            ZStack {
+                Color(spec.bgColor)
+                RadialGradient(
+                    colors: [Color(spec.accentPrimary).opacity(0.45), .clear],
+                    center: .center,
+                    startRadius: 4,
+                    endRadius: 80
+                )
+                VStack(spacing: 2) {
+                    Text("88")
+                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .foregroundColor(spec.isDark ? .white : .black)
+                    Text("km/h")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(Color(spec.accentPrimary))
+                }
+            }
         }
     }
 
     private var previewCard: some View {
         let theme = store.selectedTheme
-        return ZStack {
+        if let previewImage = renderedThemePreview {
+            return AnyView(
+                Image(uiImage: previewImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(1024.0 / 600.0, contentMode: .fit)
+                    .background(theme.backdropColor)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(theme.accentColor.opacity(0.45), lineWidth: 1)
+                    )
+            )
+        }
+        return AnyView(ZStack {
             theme.backdropColor
             if store.wallpaperEnabled, let img = store.previewUIImage {
                 Image(uiImage: img)
@@ -1189,6 +1256,6 @@ struct DashboardThemeWallpaperView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(theme.accentColor.opacity(0.45), lineWidth: 1)
-        )
+        ))
     }
 }

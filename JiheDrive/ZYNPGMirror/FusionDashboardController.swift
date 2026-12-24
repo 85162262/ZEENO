@@ -196,7 +196,7 @@ final class FusionDashboardController: @unchecked Sendable {
             } else {
                 devDetail = "当前使用手机扬声器（外接蓝牙时可校准）"
             }
-            let nextModeTitle = (mode == .fusionMap) ? "全屏数字仪表" : "融合地图仪表"
+            let nextModeTitle = (mode == .fusionMap) ? "主题仪表" : "融合地图仪表"
             items = FusionQuickAction.allCases.map { action in
                 switch action {
                 case .playPause:

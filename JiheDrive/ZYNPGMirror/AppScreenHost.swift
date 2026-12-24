@@ -33,7 +33,7 @@ final class AppScreenHost {
     var onWillActivate: (() -> Void)?
     /// 在市场里选中 CarPlay：退出市场后由上层把 CarPlay 会话拉起来。
     var onRequestCarPlay: (() -> Void)?
-    /// 在市场里选中全屏数字仪表：退出市场并切换到 `.fullCluster` 模式。
+    /// 在市场里选中主题仪表：退出市场并切换到 `.fullCluster` 模式。
     var onRequestFullCluster: (() -> Void)?
 
     /// 核心还在启动时要执行的动作。核心就绪后自动补跑，避免用户按了一次
@@ -516,7 +516,7 @@ final class AppScreenHost {
             deactivate()
             onRequestCarPlay?()
         case .fullCluster:
-            AppDebugLog.shared.log(.market, "打开应用：全屏数字仪表")
+            AppDebugLog.shared.log(.market, "打开应用：主题仪表")
             deactivate()
             onRequestFullCluster?()
         case .hongguo:

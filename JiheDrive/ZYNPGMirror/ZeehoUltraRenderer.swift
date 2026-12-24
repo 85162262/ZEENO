@@ -6,7 +6,7 @@ import UIKit
 /// 纯 CPU (`CoreGraphics` + `UIKit` + `CVPixelBufferPool`) 的 CarPlay Ultra 双模式渲染器：
 /// - 不使用 Metal/GPU，手机锁屏或 App 退入后台时仍可 60FPS 稳定运行；
 /// - `.overlayBar` 模式将底部/顶部胶囊 `CGImage` 缓存至 ≤10Hz 重绘，每帧仅一次内存拷贝 + 单次 `CGContext.draw`，单帧耗时 <0.5ms；
-/// - `.fullCluster` 模式直接在 `1024×600` 画布绘制 CarPlay Ultra 风格全屏数字仪表，并对车速与功率做 60FPS 指数阻尼插值。
+/// - `.fullCluster` 模式直接在 `1024×600` 画布绘制 CarPlay Ultra 风格主题仪表，并对车速与功率做 60FPS 指数阻尼插值。
 final class ZeehoUltraRenderer {
     static let width = ZeehoOutput.width
     static let height = ZeehoOutput.height
@@ -283,6 +283,64 @@ final class ZeehoUltraRenderer {
         return dest
     }
 
+    /// 手机端主题库实时预览（1024×600）：直接复用投屏渲染管线，使用样例车辆数据，
+    /// 确保 32 套主题（含 09-cockpit / 31-sixstars 1:1 原版直绘）与实车仪表一致。
+    func renderThemePreviewImage(clusterThemeID: String) -> UIImage? {
+        let now = Date().timeIntervalSince1970
+        let sample = ZeehoVehicleTelemetry(
+            speedKmh: 88,
+            driveGear: "S",
+            driveMode: .sport,
+            isCruise: false,
+            soc: 86,
+            availableSoc: 86,
+            voltageV: 74.8,
+            currentA: 42.8,
+            powerW: 3200,
+            isCharging: false,
+            rangeKm: 112,
+            estimatedRangeKm: 104,
+            sohPercent: 98,
+            totalDistanceKm: 1286.4,
+            tripKm: 42.6,
+            controllerTempC: 34,
+            motorTempC: 41,
+            batteryTempC: 27,
+            cellDeltaMv: 12,
+            rpm: 6200,
+            throttlePercent: 56,
+            torqueNm: 28.5,
+            motorTimestamp: now,
+            batteryTimestamp: now,
+            dashTimestamp: now,
+            rangeTimestamp: now,
+            tboxTimestamp: now,
+            rearRadarTimestamp: now
+        )
+        guard let cgImage = renderOffscreenCGImage({ ctx in
+            ctx.saveGState()
+            ctx.translateBy(x: 0, y: CGFloat(Self.height))
+            ctx.scaleBy(x: 1, y: -1)
+            UIGraphicsPushContext(ctx)
+            drawFullCluster(
+                rect: CGRect(x: 0, y: 0, width: Self.width, height: Self.height),
+                telemetry: sample,
+                connected: true,
+                boundName: "ZEENO",
+                now: now,
+                displaySpeed: 88,
+                displayPowerKw: 3.2,
+                overlayState: .empty,
+                overrideClusterThemeID: clusterThemeID
+            )
+            UIGraphicsPopContext()
+            ctx.restoreGState()
+        }) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
+
     /// 模式 3：三栏「融合地图仪表」——左右为极核实车数字仪表卡片，中间独立圆角视窗等比居中铺设
     /// CarPlay / 苹果原生 `altScreen (111)` 画面，避免 CarPlay 被左右卡片遮挡割裂。
     func renderFusionDashboard(mapSource: CVPixelBuffer?,
@@ -550,7 +608,7 @@ final class ZeehoUltraRenderer {
         let key = makeDashboardCacheKey(hasMapBackground: false, telemetry: telemetry, connected: connected,
                                         boundName: boundName, now: now, displaySpeed: displaySpeed,
                                         displayPowerKw: displayPowerKw, overlayState: overlayState)
-        if let cachedClusterImage, lastClusterKey == key || uptime - lastClusterRenderUptime < 0.066 {
+        if let cachedClusterImage, lastClusterKey == key || (lastClusterKey?.themeVersion == key.themeVersion && uptime - lastClusterRenderUptime < 0.066) {
             return cachedClusterImage
         }
         let image = renderOffscreenCGImage { ctx in
@@ -967,7 +1025,8 @@ final class ZeehoUltraRenderer {
     private func drawFullCluster(rect: CGRect, telemetry: ZeehoVehicleTelemetry, connected: Bool,
                                  boundName: String?, now: TimeInterval,
                                  displaySpeed: Double, displayPowerKw: Double,
-                                 overlayState: FusionOverlayState) {
+                                 overlayState: FusionOverlayState,
+                                 overrideClusterThemeID: String? = nil) {
         let W = rect.width, H = rect.height
         let motorFresh = telemetry.isMotorFresh(at: now)
         let batteryFresh = telemetry.isBatteryFresh(at: now)
@@ -990,7 +1049,7 @@ final class ZeehoUltraRenderer {
             auraColor = themeSnap.theme.accentUIColor
         }
 
-        let clusterSpec = DashboardThemeCatalog.spec(for: themeSnap.clusterThemeID)
+        let clusterSpec = DashboardThemeCatalog.spec(for: overrideClusterThemeID ?? themeSnap.clusterThemeID)
         if clusterSpec.archetype != .classic {
             drawThemedCluster(rect: rect, spec: clusterSpec, telemetry: telemetry, connected: connected,
                               boundName: boundName, now: now, displaySpeed: displaySpeed,
@@ -998,7 +1057,7 @@ final class ZeehoUltraRenderer {
             return
         }
 
-        // Backdrop (全屏数字仪表固定使用纯深色主题底色，保证读数清晰)
+        // Backdrop (主题仪表固定使用纯深色主题底色，保证读数清晰)
         themeSnap.theme.backdropUIColor.setFill()
         UIRectFill(rect)
         if let ctx = UIGraphicsGetCurrentContext() {
@@ -1514,17 +1573,75 @@ final class ZeehoUltraRenderer {
                                    boundName: String?, now: TimeInterval,
                                    displaySpeed: Double, displayPowerKw: Double,
                                    overlayState: FusionOverlayState) {
-        if spec.id == "cockpit" {
+        switch spec.id {
+        case "cyber":
+            drawNativeCyberTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "track":
+            drawNativeTrackTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "daylight":
+            drawNativeDaylightTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "motosport":
+            drawNativeMotoSportTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "hyper":
+            drawNativeHyperTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "firefly":
+            drawNativeFireflyTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "blade":
+            drawNativeBladeTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "kinetik":
+            drawNativeKinetikTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "cockpit":
             drawNativeCockpitTheme(rect: rect, telemetry: telemetry, connected: connected,
                                    boundName: boundName, now: now,
-                                   displaySpeed: displaySpeed, displayPowerKw: displayPowerKw)
-            return
-        }
-        if spec.id == "sixstars" {
+                                   displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "navhud":
+            drawNativeNavHudTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "warp":
+            drawNativeWarpTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "apex":
+            drawNativeApexTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "aurorachord":
+            drawNativeAuroraChordTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "puremap":
+            drawNativePureMapTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "gearshift":
+            drawNativeGearshiftTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "freedom":
+            drawNativeFreedomTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "windline":
+            drawNativeWindlineTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "orbitalpost":
+            drawNativeOrbitalPostTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "moon":
+            drawNativeMoonTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "lightdots":
+            drawNativeLightDotsTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "pocketarcade":
+            drawNativePocketArcadeTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "coinop":
+            drawNativeCoinOpTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "chromaflux":
+            drawNativeChromaFluxTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "studio4580012345":
+            drawNativeFerrariGialloTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "asuka":
+            drawNativeAsukaTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "hajimiao":
+            drawNativeHajimiaoTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "bigfish":
+            drawNativeBigFishTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "claudenoble":
+            drawNativeClaudeNobleTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "papaya720":
+            drawNativePapaya720Theme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "outproud":
+            drawNativeOutProudTheme(rect: rect, telemetry: telemetry, now: now, displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        case "sixstars":
             drawNativeSixStarsTheme(rect: rect, spec: spec, telemetry: telemetry, connected: connected,
                                     boundName: boundName, now: now,
-                                    displaySpeed: displaySpeed, displayPowerKw: displayPowerKw)
-            return
+                                    displaySpeed: displaySpeed, displayPowerKw: displayPowerKw); return
+        default:
+            break
         }
         let W = rect.width, H = rect.height
         let motorFresh = telemetry.isMotorFresh(at: now)

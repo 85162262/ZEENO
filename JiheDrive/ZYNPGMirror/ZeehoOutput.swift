@@ -753,7 +753,7 @@ final class ZeehoOutput {
                             } else {
                                 switch mode {
                                 case .fusionMap: statusLabel = "正在投屏 · 融合地图仪表 · \(targetFPS) FPS"
-                                case .fullCluster: statusLabel = "正在投屏 · 全屏数字仪表 · \(targetFPS) FPS"
+                                case .fullCluster: statusLabel = "正在投屏 · 主题仪表 · \(targetFPS) FPS"
                                 case .overlayBar: statusLabel = "正在投屏 · CarPlay + 悬浮条 · \(targetFPS) FPS"
                                 case .off: statusLabel = "正在投屏 · 1024×600 · \(targetFPS) FPS"
                                 }

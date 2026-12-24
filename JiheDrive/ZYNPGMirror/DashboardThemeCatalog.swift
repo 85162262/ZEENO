@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// 全屏数字仪表主题布局原型（对应 31 套 NinebotDash 主题 + 极核经典）
+/// 主题仪表主题布局原型（对应 31 套 NinebotDash 主题 + 极核经典）
 enum DashboardClusterArchetype: String, Sendable {
     case classic
     case cyberArc
@@ -329,7 +329,7 @@ enum DashboardThemeCatalog {
     }
 }
 
-/// 线程安全的胎压实时快照（供 CarPlay 悬浮条与全屏数字仪表直接读取）
+/// 线程安全的胎压实时快照（供 CarPlay 悬浮条与主题仪表直接读取）
 struct TirePressureSnapshot: Equatable, Sendable {
     var frontBar: Double? = nil
     var rearBar: Double? = nil

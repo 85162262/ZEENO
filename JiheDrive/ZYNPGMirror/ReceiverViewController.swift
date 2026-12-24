@@ -315,13 +315,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         view.backgroundColor = .systemGroupedBackground
         navigationItem.leftBarButtonItem = UIBarButtonItem(customView: navAudioRoutePicker)
         navigationItem.leftBarButtonItem?.accessibilityLabel = "切换音频输出"
-        navigationItem.rightBarButtonItem = UIBarButtonItem(
+        let settingsItem = UIBarButtonItem(
             image: UIImage(systemName: "gearshape"),
             style: .plain,
             target: self,
             action: #selector(toggleSettings)
         )
-        navigationItem.rightBarButtonItem?.accessibilityLabel = "设置"
+        settingsItem.accessibilityLabel = "设置"
+        let themeItem = UIBarButtonItem(
+            title: "主题",
+            style: .plain,
+            target: self,
+            action: #selector(openThemeGalleryFromMain)
+        )
+        themeItem.accessibilityLabel = "仪表主题"
+        navigationItem.rightBarButtonItems = [settingsItem, themeItem]
         audioRouteManager.startMonitoring()
         locationManager.delegate = self
 
@@ -1015,16 +1023,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         AppScreenHost.shared.onRequestCarPlay = { [weak self] in
             self?.resumeCarPlayFromMarket()
         }
-        // 仪表市场里选中全屏数字仪表：退出市场并切换到全屏数字仪表模式（同步后台投屏引擎）。
+        // 仪表市场里选中主题仪表：退出市场并切换到主题仪表模式（同步后台投屏引擎）。
         AppScreenHost.shared.onRequestFullCluster = { [weak self] in
             guard let self else { return }
             UserDefaults.standard.set(ReceiverConfiguration.UltraDisplayMode.fullCluster.rawValue, forKey: "ultraDisplayMode")
             self.ultraModeControl.selectedSegmentIndex = ReceiverConfiguration.UltraDisplayMode.fullCluster.rawValue
             self.refreshUltraControlAppearance()
             if CarPlayBackgroundEngine.shared.isActive {
-                CarPlayBackgroundEngine.shared.switchUltraMode(.fullCluster, reason: "应用市场：已切换为全屏数字仪表")
+                CarPlayBackgroundEngine.shared.switchUltraMode(.fullCluster, reason: "应用市场：已切换为主题仪表")
             } else {
-                self.receiver.switchUltraMode(.fullCluster, reason: "应用市场：已切换为全屏数字仪表")
+                self.receiver.switchUltraMode(.fullCluster, reason: "应用市场：已切换为主题仪表")
             }
             self.reloadVisibleSettings()
         }
@@ -1580,6 +1588,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         log("低功耗保活 keepAliveLowPower：\(lowPowerKeepAlive ? "开启" : "关闭")（锁屏后 iPhone 是否维持 CarPlay 会话）")
     }
 
+    @objc private func openThemeGalleryFromMain() {
+        let vc = UIHostingController(rootView: DashboardThemeWallpaperView())
+        vc.title = "主题仪表与壁纸"
+        vc.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            systemItem: .close,
+            primaryAction: UIAction { [weak self] _ in
+                self?.dismiss(animated: true)
+            }
+        )
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .pageSheet
+        present(nav, animated: true)
+    }
+
     @objc private func toggleSettings() { revealSettings() }
 
     private func handlebarKeyConfigPage() -> HandlebarKeyConfigViewController {
@@ -1615,7 +1637,31 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// 已经投屏则只要一个关键帧，让仪表立刻从市场画面切回 CarPlay。
     private func resumeCarPlayFromMarket() {
         guard !LANSimulator.isActive else { return }
+        let savedModeRaw = UserDefaults.standard.object(forKey: "ultraDisplayMode") as? Int
+            ?? ReceiverConfiguration.UltraDisplayMode.overlayBar.rawValue
+        let savedMode = ReceiverConfiguration.UltraDisplayMode(rawValue: savedModeRaw) ?? .overlayBar
+        let needsExitCluster = (savedMode == .fullCluster || savedMode == .fusionMap)
+        let targetMode: ReceiverConfiguration.UltraDisplayMode = .overlayBar
+
+        if needsExitCluster {
+            UserDefaults.standard.set(targetMode.rawValue, forKey: "ultraDisplayMode")
+            ultraModeControl.selectedSegmentIndex = targetMode.rawValue
+            refreshUltraControlAppearance()
+            reloadVisibleSettings()
+        }
+
+        if CarPlayBackgroundEngine.shared.isActive {
+            if needsExitCluster {
+                CarPlayBackgroundEngine.shared.switchUltraMode(targetMode, reason: "应用市场：从主题仪表/融合仪表切回 CarPlay")
+            }
+            log("应用市场：已切回 CarPlay 画面（后台投屏引擎）")
+            return
+        }
+
         if running && (receivedVideo || probeStep == .controlConnected) {
+            if needsExitCluster {
+                receiver.switchUltraMode(targetMode, reason: "应用市场：从主题仪表/融合仪表切回 CarPlay")
+            }
             receiver.requestKeyFrame(reason: "退出应用市场返回 CarPlay")
             log("应用市场：已切回 CarPlay 画面")
             return
@@ -3744,7 +3790,7 @@ extension ReceiverViewController {
                     }
                 ]),
                 SettingsSection("连接与自动唤醒", footer: "支持绑定 BLE 蓝牙（锁屏/后台可靠唤醒）或系统经典蓝牙（仅 App 驻留时辅助）后自动唤醒并加入极核热点启动 CarPlay；离开极核热点达到设定时间自动关闭，退出前可发送车机导航接管指令通知高德/苹果地图结束行程。", connection),
-                SettingsSection("CarPlay Ultra 与 OBD", footer: "支持「融合地图仪表」（苹果副屏 111 地图 + OBD 实时数据合成）、「全屏数字仪表」和「CarPlay + 悬浮条」；在 CarPlay 应用列表点击「极核仪表」或把件即可实时切屏。", [
+                SettingsSection("CarPlay Ultra 与 OBD", footer: "支持「融合地图仪表」（苹果副屏 111 地图 + OBD 实时数据合成）、「主题仪表」和「CarPlay + 悬浮条」；在 CarPlay 应用列表点击「极核仪表」或把件即可实时切屏。", [
                     .page("OBD 蓝牙设备", icon: ("dot.radiowaves.left.and.right", .systemTeal), detail: { [weak self] in
             guard let self else { return nil }
                         let snap = self.obdSnapshot
