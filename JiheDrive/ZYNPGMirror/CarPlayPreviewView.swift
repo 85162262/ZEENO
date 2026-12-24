@@ -179,11 +179,55 @@ final class CarPlayPreviewView: UIView {
     }
 }
 
-/// 把 `NativeReceiver.previewFrame()` 按固定频率灌进 `CarPlayPreviewView`。
+/// 1.0.25：手机预览 / 触控的来源。UI 自己投屏时走界面 `NativeReceiver`，
+/// 界面接管后台引擎时走引擎的 `NativeReceiver`，避免预览停在旧的应用市场画面。
+protocol CarPlayPreviewSource: AnyObject {
+    func previewFrame() -> CVPixelBuffer?
+    func setPreviewActive(_ active: Bool)
+    func sendTouch(x: Int, y: Int, down: Bool)
+}
+
+extension NativeReceiver: CarPlayPreviewSource {}
+
+/// 根据当前是否由后台引擎投屏动态选择取帧/触控目标；预览开关同时下发给两者，
+/// 这样无论引擎在预览前还是预览后启动，都能拿到主屏解码帧。
+final class CarPlayPreviewRouter: CarPlayPreviewSource {
+    private weak var foregroundReceiver: NativeReceiver?
+
+    init(receiver: NativeReceiver) {
+        foregroundReceiver = receiver
+    }
+
+    private var usesBackgroundEngine: Bool {
+        CarPlayBackgroundEngine.shared.isActive
+    }
+
+    func previewFrame() -> CVPixelBuffer? {
+        if usesBackgroundEngine {
+            return CarPlayBackgroundEngine.shared.previewFrame()
+        }
+        return foregroundReceiver?.previewFrame()
+    }
+
+    func setPreviewActive(_ active: Bool) {
+        foregroundReceiver?.setPreviewActive(active)
+        CarPlayBackgroundEngine.shared.setPreviewActive(active)
+    }
+
+    func sendTouch(x: Int, y: Int, down: Bool) {
+        if usesBackgroundEngine {
+            CarPlayBackgroundEngine.shared.sendTouch(x: x, y: y, down: down)
+        } else {
+            foregroundReceiver?.sendTouch(x: x, y: y, down: down)
+        }
+    }
+}
+
+/// 把 `CarPlayPreviewSource.previewFrame()` 按固定频率灌进 `CarPlayPreviewView`。
 /// 卡片和全屏各用一个实例，同一时刻只有一个是可见的。
 final class CarPlayPreviewPump {
     private weak var view: CarPlayPreviewView?
-    private weak var receiver: NativeReceiver?
+    private weak var source: CarPlayPreviewSource?
     private let fps: Int
     private var link: CADisplayLink?
     private var proxy: LinkProxy?
@@ -193,9 +237,9 @@ final class CarPlayPreviewPump {
     var onStallChanged: ((Bool) -> Void)?
     private var stalled = false
 
-    init(view: CarPlayPreviewView, receiver: NativeReceiver, fps: Int = 30) {
+    init(view: CarPlayPreviewView, source: CarPlayPreviewSource, fps: Int = 30) {
         self.view = view
-        self.receiver = receiver
+        self.source = source
         self.fps = max(5, min(60, fps))
     }
 
@@ -226,7 +270,7 @@ final class CarPlayPreviewPump {
         let now = CACurrentMediaTime()
         guard now - lastTick >= 1.0 / Double(fps) else { return }
         lastTick = now
-        guard let view, let receiver, let frame = receiver.previewFrame() else {
+        guard let view, let source, let frame = source.previewFrame() else {
             if !stalled { stalled = true; onStallChanged?(true) }
             return
         }

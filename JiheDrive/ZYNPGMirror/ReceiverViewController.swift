@@ -125,6 +125,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let previewMarketButton = UIButton(type: .system)
     private let previewFullscreenButton = UIButton(type: .system)
     private let previewHintLabel = UILabel()
+    private lazy var previewSource = CarPlayPreviewRouter(receiver: receiver)
     private var previewPump: CarPlayPreviewPump?
     private var previewVisible = false
     private var previewCoveredByFullScreen = false
@@ -301,7 +302,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         carPlayPreview.releaseTouch()
         if previewActiveDesired {
             previewActiveDesired = false
-            receiver.setPreviewActive(false)
+            previewSource.setPreviewActive(false)
         }
     }
 
@@ -852,7 +853,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 if down { _ = AppScreenHost.shared.handleTouchOnMain(x: x, y: y) }
                 return
             }
-            self.receiver.sendTouch(x: x, y: y, down: down)
+            self.previewSource.sendTouch(x: x, y: y, down: down)
         }
 
         var marketConfig = UIButton.Configuration.filled()
@@ -923,12 +924,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             previewVisible = pumpWanted
             if pumpWanted {
                 if previewPump == nil {
-                    let pump = CarPlayPreviewPump(view: carPlayPreview, receiver: receiver, fps: 30)
+                    let pump = CarPlayPreviewPump(view: carPlayPreview, source: previewSource, fps: 30)
                     pump.onStallChanged = { [weak self] stalled in
                         self?.carPlayPreview.placeholderText = stalled ? "等待 CarPlay 画面…" : nil
                     }
                     previewPump = pump
                 }
+                // 回前台 / 从后台引擎接管时先清掉旧帧，避免残留应用市场画面盖住提示文案。
+                carPlayPreview.reset()
+                carPlayPreview.placeholderText = "等待 CarPlay 画面…"
                 previewPump?.start()
             } else {
                 previewPump?.stop()
@@ -942,7 +946,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             let wantActive = shouldShow && appActive
             if wantActive != previewActiveDesired {
                 previewActiveDesired = wantActive
-                receiver.setPreviewActive(wantActive)
+                previewSource.setPreviewActive(wantActive)
             }
         }
     }
@@ -970,7 +974,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         carPlayPreview.releaseTouch()
         previewCoveredByFullScreen = true
         refreshPreviewCard()
-        let controller = CarPlayPreviewController(receiver: receiver)
+        let controller = CarPlayPreviewController(source: previewSource)
         controller.onToggleMarket = { [weak self] in self?.previewToggleMarket() }
         controller.onClose = { [weak self] in
             guard let self else { return }
@@ -2552,6 +2556,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         waitingForNetwork = snap.phase == .waitingNetwork
         running = snap.phase != .waitingNetwork
         receivedVideo = snap.videoStarted
+        zeehoPhase = snap.zeehoPhase
         if snap.videoStarted || snap.controlConnected {
             probeStep = .controlConnected
         } else if snap.phase == .starting {
@@ -3149,6 +3154,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         previewPump?.stop()
         previewVisible = false
         carPlayPreview.releaseTouch()
+        carPlayPreview.reset()
+        if previewActiveDesired {
+            previewActiveDesired = false
+            previewSource.setPreviewActive(false)
+        }
         guard !adoptedBackgroundEngine else { return }
         receiver.noteAppPhase(.background)
         guard running else { return }

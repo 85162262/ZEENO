@@ -57,6 +57,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         let videoStarted: Bool
         let controlConnected: Bool
         let localAddress: String?
+        let zeehoPhase: ZeehoStreamPhase
         let updatedAt: Date
     }
 
@@ -114,6 +115,8 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private var logObserver: ((String) -> Void)?
     private var notificationObservers: [NSObjectProtocol] = []
     private var prepared = false
+    private var reconnectWaitWorkItem: DispatchWorkItem?
+    private var suppressFailureNotification = false
 
     private static let networkAttemptSeconds: TimeInterval = 60
     private static let maxNetworkAttempts = 5
@@ -247,10 +250,25 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
                  videoStarted: videoStarted,
                  controlConnected: controlConnected,
                  localAddress: localAddress,
+                 zeehoPhase: zeehoPhase,
                  updatedAt: Date())
     }
 
     var isActive: Bool { phase.isActive }
+
+    // MARK: - 1.0.25 手机预览 / 触控代理（界面接管后台引擎时使用同一份解码结果）
+
+    func previewFrame() -> CVPixelBuffer? {
+        receiver.previewFrame()
+    }
+
+    func setPreviewActive(_ active: Bool) {
+        receiver.setPreviewActive(active)
+    }
+
+    func sendTouch(x: Int, y: Int, down: Bool) {
+        receiver.sendTouch(x: x, y: y, down: down)
+    }
 
     var lastFailureMessage: String? {
         if case .failed(let message) = phase { return message }
@@ -269,11 +287,15 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
 
     /// 快捷指令 App Intent、蓝牙状态恢复、通知/URL 最终都汇到这里。
     /// 无界面即可运行，不要求 ZEENO 在后台有窗口。
-    func start(reason: String) {
+    func start(reason: String, suppressFailureNotification: Bool = false) {
         if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in self?.start(reason: reason) }
+            DispatchQueue.main.async { [weak self] in
+                self?.start(reason: reason, suppressFailureNotification: suppressFailureNotification)
+            }
             return
         }
+        reconnectWaitWorkItem?.cancel()
+        reconnectWaitWorkItem = nil
         // 兜底：快捷指令冷启动 App 时若 App.init / AppDelegate 尚未走到，也在真正启动前完成
         // Keychain 迁移、蓝牙唤醒武装和 OTA 观察者挂接（内部 once 幂等）。
         BackgroundRuntimeBootstrap.start()
@@ -292,6 +314,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         }
 
         resetStateForNewAttempt()
+        self.suppressFailureNotification = suppressFailureNotification
         triggerReason = reason
         phase = .loadingIdentity
         notifyStateChanged()
@@ -373,6 +396,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
             self.triggerReason = ""
             self.log("后台 CarPlay 已停止：\(reason)")
             self.notifyStateChanged()
+            self.schedulePostDisconnectReconnectIfNeeded(reason: reason)
             completion?()
         }
 
@@ -764,7 +788,9 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         }
         receiver.onZeehoPhase = { [weak self] phase in
             guard let self, self.phase == .starting || self.phase == .running else { return }
+            guard self.zeehoPhase != phase else { return }
             self.zeehoPhase = phase
+            self.notifyStateChanged()
         }
         receiver.onFailure = { [weak self] in
             guard let self, self.phase == .starting || self.phase == .running else { return }
@@ -886,12 +912,38 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         cleanupSession(markSessionClean: false, keepFailure: true)
         phase = .failed(message)
         notifyStateChanged()
-        if wasActive || UIApplication.shared.applicationState != .active {
+        if !suppressFailureNotification, wasActive || UIApplication.shared.applicationState != .active {
             VehicleBluetoothAutoStartManager.shared.postBackgroundWakeNotification(
                 title: "CarPlay 后台自动启动失败",
                 body: message
             )
         }
+    }
+
+    /// 1.0.25：锁屏/后台因断网自动关闭后，如果自动唤醒仍开启，不立刻释放一切：
+    /// 保留 5 分钟极核 Wi-Fi 回连监听（静音保活 + NWPathMonitor + 10930 探测），
+    /// 手机锁着重新连上热点时直接续投，不需要解锁 App；最终超时不发失败通知打扰。
+    private func schedulePostDisconnectReconnectIfNeeded(reason: String) {
+        guard reason == "断网自动关闭",
+              UIApplication.shared.applicationState != .active,
+              !otaExclusiveSilenceActive,
+              !LANSimulator.isActive,
+              VehicleBluetoothAutoStartManager.shared.snapshot.enabled else { return }
+        reconnectWaitWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.reconnectWaitWorkItem = nil
+            guard self.phase == .idle,
+                  UIApplication.shared.applicationState != .active,
+                  !self.otaExclusiveSilenceActive,
+                  !LANSimulator.isActive,
+                  VehicleBluetoothAutoStartManager.shared.snapshot.enabled else { return }
+            let totalSeconds = Int(Self.networkAttemptSeconds) * Self.maxNetworkAttempts
+            self.log("断网自动关闭后保持极核 Wi-Fi 回连监听（锁屏/后台，累计最长 \(totalSeconds) 秒）")
+            self.start(reason: "断网后等待极核 Wi-Fi 回连", suppressFailureNotification: true)
+        }
+        reconnectWaitWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
     private func resetStateForNewAttempt() {

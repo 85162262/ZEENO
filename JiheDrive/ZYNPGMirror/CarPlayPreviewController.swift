@@ -8,9 +8,9 @@
 import UIKit
 
 final class CarPlayPreviewController: UIViewController {
-    private let receiver: NativeReceiver
+    private let source: CarPlayPreviewSource
     private let preview = CarPlayPreviewView()
-    private lazy var pump = CarPlayPreviewPump(view: preview, receiver: receiver)
+    private lazy var pump = CarPlayPreviewPump(view: preview, source: source)
 
     private let closeButton = UIButton(type: .system)
     private let rotateButton = UIButton(type: .system)
@@ -28,8 +28,8 @@ final class CarPlayPreviewController: UIViewController {
     /// 全屏页关掉后回调，外层据此恢复卡片上的画面。
     var onClose: (() -> Void)?
 
-    init(receiver: NativeReceiver) {
-        self.receiver = receiver
+    init(source: CarPlayPreviewSource) {
+        self.source = source
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -60,7 +60,7 @@ final class CarPlayPreviewController: UIViewController {
                 if down { _ = AppScreenHost.shared.handleTouchOnMain(x: x, y: y) }
                 return
             }
-            self.receiver.sendTouch(x: x, y: y, down: down)
+            self.source.sendTouch(x: x, y: y, down: down)
         }
         view.addSubview(preview)
         NSLayoutConstraint.activate([
@@ -163,7 +163,7 @@ final class CarPlayPreviewController: UIViewController {
         super.viewDidAppear(animated)
         // 进页面直接横过来：CarPlay 主屏是 1024×600，竖屏拿着看只有中间一条。
         applyOrientation(locked: landscapeLocked)
-        receiver.setPreviewActive(true)
+        source.setPreviewActive(true)
         pump.start()
         refreshMarketTitle()
         marketTitleTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -180,7 +180,7 @@ final class CarPlayPreviewController: UIViewController {
         marketTitleTimer = nil
         pump.stop()
         preview.releaseTouch()
-        receiver.setPreviewActive(false)
+        source.setPreviewActive(false)
     }
 
     @objc private func close() {
