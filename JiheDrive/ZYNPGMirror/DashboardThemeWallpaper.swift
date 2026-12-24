@@ -1156,7 +1156,8 @@ struct DashboardThemeWallpaperView: View {
 
     @ViewBuilder
     private func themeThumbnailView(for spec: DashboardClusterSpec) -> some View {
-        if let path = Bundle.main.path(forResource: spec.id, ofType: "jpg", inDirectory: "ThemeAssets/previews"),
+        if let path = Bundle.main.path(forResource: spec.id, ofType: "jpg", inDirectory: "ThemeAssets/previews")
+            ?? Bundle.main.path(forResource: spec.id, ofType: "jpg"),
            let uiImg = UIImage(contentsOfFile: path) {
             Image(uiImage: uiImg)
                 .resizable()
