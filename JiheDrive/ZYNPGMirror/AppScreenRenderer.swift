@@ -1871,11 +1871,11 @@ final class AppScreenRenderer {
         let W = CGFloat(Self.width), H = CGFloat(Self.height)
         let y = H - 4
         UIColor(white: 1, alpha: 0.22).setFill()
-        CGRect(x: 0, y: y, width: W, height: 3).fill()
+        UIBezierPath(rect: CGRect(x: 0, y: y, width: W, height: 3)).fill()
         let ratio = CGFloat(max(0, min(1, progress)))
         guard ratio > 0 else { return }
         UIColor(white: 1, alpha: 0.95).setFill()
-        CGRect(x: 0, y: y, width: W * ratio, height: 3).fill()
+        UIBezierPath(rect: CGRect(x: 0, y: y, width: W * ratio, height: 3)).fill()
     }
 
     private func drawDouyinToast(_ text: String) {
