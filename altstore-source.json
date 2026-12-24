@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.25",
+          "buildVersion": "33",
+          "date": "2026-12-24T05:35:45Z",
+          "localizedDescription": "- 原因：CarPlayPreviewPump 固定从界面的 NativeReceiver 取帧；界面接管后台引擎后，界面接收器没有会话，previewFrame() 返回 nil，预览保留锁屏前的应用市场最后一帧并显示“等待 CarPlay 画面…”，而仪表端仍由后台引擎正常推流，所以仪表还能操控。 - 修复：新增 CarPlayPreviewSource / CarPlayPreviewRou…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.25/ZEENO-1.0.25-unsigned.ipa",
+          "size": 27089261,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.24",
           "buildVersion": "32",
           "date": "2026-12-24T04:28:29Z",
