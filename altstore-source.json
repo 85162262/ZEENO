@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.27",
+          "buildVersion": "35",
+          "date": "2026-12-24T10:28:51Z",
+          "localizedDescription": "- 融合地图流来源识别：ZeehoUltraRenderer 渲染入口增加 isAltMapStream 参数，ZeehoOutput 在收到副屏 111 的纯苹果地图流时传入 altImage != nil。 - 副屏地图直接整帧铺满：来自副屏 111 的纯地图流不再裁剪，直接等比铺满中间 500×460 圆角视窗。 - 主屏回退自动裁出地图卡片：回退到主屏 110（CarPlay 首页分屏：左…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.27/ZEENO-1.0.27-unsigned.ipa",
+          "size": 27936069,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.26",
           "buildVersion": "34",
           "date": "2026-12-24T07:24:51Z",
