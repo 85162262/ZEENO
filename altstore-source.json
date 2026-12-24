@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.32",
+          "buildVersion": "40",
+          "date": "2026-12-24T14:23:38Z",
+          "localizedDescription": "- 新增下一集播放地址预取缓存（seriesID|vid，5 分钟有效），切集直接使用已缓存地址，免去切集时再等一次 playInfo 接口。 - 当前集起播成功后自动预取下一集地址并预热 AVPlayerItem；切集调用 stop(keepPreload: true) 保留预热项，复用已加载的播放项。 - 从头起播时跳过多余的 seek(.zero)，关闭 automaticallyWaits…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.32/ZEENO-1.0.32-unsigned.ipa",
+          "size": 28037391,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.31",
           "buildVersion": "39",
           "date": "2026-12-24T13:29:43Z",
