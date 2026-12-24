@@ -198,16 +198,18 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
                 return
             }
             DouyinRestClient.shared.syncSession(cookie: cookie, userAgent: userAgent) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let info):
-                    DouyinAccountStore.shared.updateProfile(nickname: info.nickname, uid: info.uid, notify: false)
-                    self.setSyncingUI(false)
-                    self.syncing = false
-                    self.onFinished?()
-                    self.dismiss(animated: true)
-                case .failure(let error):
-                    self.finishSyncFailure(error.localizedDescription)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    switch result {
+                    case .success(let info):
+                        DouyinAccountStore.shared.updateProfile(nickname: info.nickname, uid: info.uid, notify: false)
+                        self.setSyncingUI(false)
+                        self.syncing = false
+                        self.onFinished?()
+                        self.dismiss(animated: true)
+                    case .failure(let error):
+                        self.finishSyncFailure(error.localizedDescription)
+                    }
                 }
             }
         }

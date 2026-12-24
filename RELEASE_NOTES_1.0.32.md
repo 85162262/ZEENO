@@ -10,6 +10,9 @@
 - 当前推荐视频开始播放后，自动预载后面 1～2 条推荐视频的 `AVPlayerItem`（保留 Referer 头），上下切换时直接复用，减少起播等待。
 - 统一起播策略：关闭长起播等待、前向缓冲 2 秒，`stop(keepPreload: true)` 切换条目时保留预热缓存。
 
+## 抖音登录：修复同步会话时崩溃
+- `syncSession` 回调此前直接在非主线程更新 `DouyinAccountStore`、操作 UIKit 并调用 `dismiss`，可能触发主线程检查崩溃；现统一 `DispatchQueue.main.async` 回主线程后再更新登录资料、收起登录页并回调 `onFinished`。
+
 ## 版本
 - 版本号 **1.0.32（Build 40）**；Widget 扩展同步为 **1.0.32（Build 40）**，打包流程保留 Widget plist 补键与断言校验。
 - 包含 1.0.31 全部改动：融合地图全屏铺满、设置页抖音账号与推荐流登录入口修复。
