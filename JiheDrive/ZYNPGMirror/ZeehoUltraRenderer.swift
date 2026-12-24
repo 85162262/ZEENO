@@ -369,8 +369,10 @@ final class ZeehoUltraRenderer {
         ctx.setFillColor(Self.obsidian.cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
 
-        // 中间 CarPlay/地图视窗（对应 UIKit 坐标 x: 262..762, y: 66..526；CGContext 原点在左下角故 y=74）
-        let centerSlotCG = CGRect(x: 262, y: 74, width: 500, height: 460)
+        // 地图铺满整屏（1024×600）做底图，左右仪表卡片与上下状态栏以半透明玻璃卡片叠在上面：
+        // - 副屏 111 整帧地图：直接铺满整屏；
+        // - 主屏 110 回退：裁出 CarPlay 分屏里的实时地图卡片，按整屏高度放大铺满中间可视区，
+        //   两侧被卡片遮住的区域用同一张地图放大压暗补齐，避免漏出 CarPlay 的 Dock / 音乐卡。
         var hasMapBackground = false
         if let mapSource,
            CVPixelBufferGetWidth(mapSource) == Self.width,
@@ -394,15 +396,6 @@ final class ZeehoUltraRenderer {
                     shouldInterpolate: true,
                     intent: .defaultIntent
                    ) {
-                    ctx.saveGState()
-                    let clipPath = CGPath(roundedRect: centerSlotCG, cornerWidth: 22, cornerHeight: 22, transform: nil)
-                    ctx.addPath(clipPath)
-                    ctx.clip()
-                    ctx.setFillColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1)
-                    ctx.fill(centerSlotCG)
-                    // 若来自副屏 111（纯苹果地图流），直接使用整帧等比铺满；
-                    // 若回退到主屏 110（CarPlay 首页分屏：左侧 Dock + 左半实时地图 + 右半音乐/推荐卡），
-                    // 自动裁剪左半实时地图卡片区域并等比放大铺满中间 500×460 视窗，只保留实时地图。
                     let sourceImage: CGImage
                     if isAltMapStream {
                         sourceImage = mapCG
@@ -414,20 +407,35 @@ final class ZeehoUltraRenderer {
                         let mapCardRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
                         sourceImage = mapCG.cropping(to: mapCardRect) ?? mapCG
                     }
-                    let srcW = CGFloat(sourceImage.width)
-                    let srcH = CGFloat(sourceImage.height)
-                    let scale = max(centerSlotCG.width / max(1, srcW), centerSlotCG.height / max(1, srcH))
-                    let drawW = srcW * scale
-                    let drawH = srcH * scale
-                    let drawRect = CGRect(
-                        x: centerSlotCG.midX - drawW * 0.5,
-                        y: centerSlotCG.midY - drawH * 0.5,
-                        width: drawW,
-                        height: drawH
-                    )
+                    let srcW = max(1, CGFloat(sourceImage.width))
+                    let srcH = max(1, CGFloat(sourceImage.height))
+                    let fullRect = CGRect(x: 0, y: 0, width: CGFloat(Self.width), height: CGFloat(Self.height))
                     ctx.interpolationQuality = .high
-                    ctx.draw(sourceImage, in: drawRect)
+
+                    // 1) 两侧/边缘底图：整张图放大铺满整屏并压暗，给半透明卡片一层连续的地图底色
+                    let bgScale = max(fullRect.width / srcW, fullRect.height / srcH)
+                    let bgW = srcW * bgScale
+                    let bgH = srcH * bgScale
+                    let bgRect = CGRect(x: fullRect.midX - bgW * 0.5, y: fullRect.midY - bgH * 0.5,
+                                        width: bgW, height: bgH)
+                    ctx.saveGState()
+                    ctx.setAlpha(0.62)
+                    ctx.draw(sourceImage, in: bgRect)
                     ctx.restoreGState()
+                    ctx.setFillColor(red: 0.02, green: 0.04, blue: 0.08, alpha: 0.72)
+                    ctx.fill(fullRect)
+
+                    // 2) 中间锐利地图：按左右卡片之间 520 宽的可视区与整屏高度等比铺满；
+                    //    主屏分屏裁出的地图约 520×610，刚好盖满可视区，不再有中间小窗和黑边。
+                    let visibleW = CGFloat(Self.width) - 252 * 2
+                    let sharpScale = max(visibleW / srcW, fullRect.height / srcH)
+                    let sharpW = srcW * sharpScale
+                    let sharpH = srcH * sharpScale
+                    let sharpRect = CGRect(x: fullRect.midX - sharpW * 0.5,
+                                           y: fullRect.midY - sharpH * 0.5,
+                                           width: sharpW, height: sharpH)
+                    ctx.draw(sourceImage, in: sharpRect)
+
                     hasMapBackground = true
                 }
             }
@@ -2268,14 +2276,7 @@ final class ZeehoUltraRenderer {
         drawText(connected ? "OBD" : (boundName != nil ? "OBD…" : "未绑"), x: topRect.maxX - 112, yCenter: topCy,
                  font: Self.labelFont(12, weight: .semibold), color: Self.ash, anchor: .left)
 
-        // 中间视窗玻璃边框（与左右卡片对齐）
-        let centerFrameRect = CGRect(x: 262, y: 66, width: 500, height: 460)
-        let centerBorder = UIBezierPath(roundedRect: centerFrameRect, cornerRadius: 22)
-        UIColor(white: 1, alpha: 0.14).setStroke()
-        centerBorder.lineWidth = 1.2
-        centerBorder.stroke()
-
-        // If altScreen 111 stream hasn't delivered first frame yet, show clean centered status in map window
+        // 地图已全屏铺底，不再画中间小窗边框；只在还没拿到地图画面时显示等待提示。
         if !hasMapBackground && !overlayState.menuOpen {
             let hintRect = CGRect(x: W * 0.5 - 140, y: H * 0.5 - 24, width: 280, height: 48)
             drawGlassCard(hintRect, cornerRadius: 24, fill: UIColor(white: 1, alpha: 0.06), border: UIColor(white: 1, alpha: 0.14))
