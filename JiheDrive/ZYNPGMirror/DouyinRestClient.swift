@@ -1,0 +1,450 @@
+import AVFoundation
+import CoreVideo
+import Foundation
+import UIKit
+
+// MARK: - 抖音自建 REST API 配置与播放列表
+
+struct DouyinQueueItem: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable {
+        case video
+        case live
+    }
+
+    let id: String
+    var title: String
+    var kind: Kind
+    var input: String          // 分享链接 / aweme_id / live url / room_id
+    var lastStreamURL: String?
+    var lastReferer: String?
+    var lastCoverURL: String?
+    var lastDescription: String?
+    var isLive: Bool?
+}
+
+final class DouyinRestConfig {
+    static let shared = DouyinRestConfig()
+
+    private enum Keys {
+        static let baseURL = "douyinRestBaseURL"
+        static let apiKey = "douyinRestAPIKey"
+        static let items = "douyinRestQueueItems"
+    }
+
+    private init() {}
+
+    var baseURL: String {
+        get {
+            let v = UserDefaults.standard.string(forKey: Keys.baseURL)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return v.isEmpty ? "http://127.0.0.1:8000" : v
+        }
+        set {
+            let cleaned = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            UserDefaults.standard.set(cleaned, forKey: Keys.baseURL)
+        }
+    }
+
+    var apiKey: String {
+        get { UserDefaults.standard.string(forKey: Keys.apiKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.apiKey) }
+    }
+
+    func loadQueue() -> [DouyinQueueItem] {
+        guard let data = UserDefaults.standard.data(forKey: Keys.items),
+              let list = try? JSONDecoder().decode([DouyinQueueItem].self, from: data) else {
+            return []
+        }
+        return list
+    }
+
+    func saveQueue(_ items: [DouyinQueueItem]) {
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        UserDefaults.standard.set(data, forKey: Keys.items)
+    }
+
+    func addItem(input raw: String, title: String? = nil, kind: DouyinQueueItem.Kind? = nil) -> [DouyinQueueItem] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return loadQueue() }
+        let inferredKind: DouyinQueueItem.Kind = kind ?? (trimmed.localizedCaseInsensitiveContains("live.douyin.com") ? .live : .video)
+        var list = loadQueue()
+        if let idx = list.firstIndex(where: { $0.input == trimmed }) {
+            let existing = list.remove(at: idx)
+            list.insert(existing, at: 0)
+        } else {
+            let displayTitle = (title?.isEmpty == false) ? title! : (inferredKind == .live ? "直播间 · \(trimmed.prefix(18))" : "抖音作品 · \(trimmed.prefix(18))")
+            list.insert(DouyinQueueItem(id: UUID().uuidString, title: displayTitle, kind: inferredKind, input: trimmed), at: 0)
+        }
+        if list.count > 50 { list.removeLast(list.count - 50) }
+        saveQueue(list)
+        return list
+    }
+
+    func updateItem(_ updated: DouyinQueueItem) {
+        var list = loadQueue()
+        if let idx = list.firstIndex(where: { $0.id == updated.id }) {
+            list[idx] = updated
+            saveQueue(list)
+        }
+    }
+}
+
+// MARK: - 响应模型
+
+struct DouyinMediaResult {
+    let title: String
+    let descriptionText: String
+    let coverURL: String?
+    let streamURL: URL
+    let referer: String?
+    let isLive: Bool
+    let quality: String?
+}
+
+enum DouyinRestError: LocalizedError {
+    case invalidBaseURL
+    case badResponse(Int, String)
+    case missingStream(String)
+    case taskTimeout
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidBaseURL: return "接口地址无效，请在手机端设置 Douyin REST 地址"
+        case .badResponse(let code, let msg): return "接口错误(\(code))：\(msg)"
+        case .missingStream(let msg): return msg
+        case .taskTimeout: return "任务轮询超时，请稍后重试"
+        }
+    }
+}
+
+// MARK: - 自建 REST 客户端（支持长轮询 wait=30 及 202 任务轮询）
+
+final class DouyinRestClient {
+    static let shared = DouyinRestClient()
+
+    private let session: URLSession
+
+    private init() {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 45
+        cfg.timeoutIntervalForResource = 50
+        self.session = URLSession(configuration: cfg)
+    }
+
+    func resolve(item: DouyinQueueItem, completion: @escaping (Result<DouyinMediaResult, Error>) -> Void) {
+        switch item.kind {
+        case .video:
+            fetchVideo(input: item.input, completion: completion)
+        case .live:
+            fetchLive(input: item.input, completion: completion)
+        }
+    }
+
+    func fetchVideo(input: String, completion: @escaping (Result<DouyinMediaResult, Error>) -> Void) {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let link = Self.extractFirstURL(from: trimmed) ?? trimmed
+        let isID = !link.contains("http") && link.allSatisfy(\.isNumber)
+        var query = [URLQueryItem(name: "wait", value: "30")]
+        if isID {
+            query.append(URLQueryItem(name: "aweme_id", value: link))
+        } else {
+            query.append(URLQueryItem(name: "url", value: link))
+        }
+        request(path: "/api/v1/douyin/video", query: query) { result in
+            switch result {
+            case .failure(let err):
+                completion(.failure(err))
+            case .success(let data):
+                completion(Self.parseVideoData(data))
+            }
+        }
+    }
+
+    func fetchLive(input: String, completion: @escaping (Result<DouyinMediaResult, Error>) -> Void) {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let link = Self.extractFirstURL(from: trimmed) ?? trimmed
+        var query = [URLQueryItem(name: "wait", value: "30")]
+        if link.lowercased().hasPrefix("http") {
+            query.append(URLQueryItem(name: "url", value: link))
+        } else {
+            query.append(URLQueryItem(name: "room_id", value: link))
+        }
+        request(path: "/api/v1/douyin/live", query: query) { result in
+            switch result {
+            case .failure(let err):
+                completion(.failure(err))
+            case .success(let data):
+                completion(Self.parseLiveData(data))
+            }
+        }
+    }
+
+    private static func extractFirstURL(from text: String) -> String? {
+        guard let range = text.range(of: #"https?://[^\s，。！？、；：""'<>]+"#, options: .regularExpression) else {
+            return nil
+        }
+        let raw = String(text[range])
+        return raw.trimmingCharacters(in: CharacterSet(charactersIn: ").,;!?"))
+    }
+
+    private func buildURL(path: String, query: [URLQueryItem] = []) -> URL? {
+        let root = DouyinRestConfig.shared.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard var comps = URLComponents(string: root + path) else { return nil }
+        if !query.isEmpty { comps.queryItems = query }
+        return comps.url
+    }
+
+    private func request(path: String, query: [URLQueryItem], completion: @escaping (Result<[String: Any], Error>) -> Void) {
+        guard let url = buildURL(path: path, query: query) else {
+            completion(.failure(DouyinRestError.invalidBaseURL))
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        let key = DouyinRestConfig.shared.apiKey
+        if !key.isEmpty {
+            req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+
+        session.dataTask(with: req) { [weak self] body, resp, err in
+            if let err {
+                completion(.failure(err))
+                return
+            }
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard let body,
+                  let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                completion(.failure(DouyinRestError.badResponse(status, "响应不是有效 JSON")))
+                return
+            }
+            // 202 异步任务轮询
+            if status == 202 {
+                let dataDict = (obj["data"] as? [String: Any]) ?? obj
+                if let taskID = dataDict["task_id"] as? String, !taskID.isEmpty {
+                    self?.pollTask(taskID: taskID, attempt: 0, completion: completion)
+                    return
+                }
+            }
+            let success = obj["success"] as? Bool ?? (status >= 200 && status < 300)
+            guard success, let data = obj["data"] as? [String: Any] else {
+                let errMsg = Self.extractErrorMessage(obj["error"]) ?? "请求失败"
+                completion(.failure(DouyinRestError.badResponse(status, errMsg)))
+                return
+            }
+            completion(.success(data))
+        }.resume()
+    }
+
+    private func pollTask(taskID: String, attempt: Int, completion: @escaping (Result<[String: Any], Error>) -> Void) {
+        guard attempt < 25 else {
+            completion(.failure(DouyinRestError.taskTimeout))
+            return
+        }
+        guard let url = buildURL(path: "/api/v1/tasks/\(taskID)") else {
+            completion(.failure(DouyinRestError.invalidBaseURL))
+            return
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        let key = DouyinRestConfig.shared.apiKey
+        if !key.isEmpty {
+            req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.session.dataTask(with: req) { body, resp, err in
+                if let err {
+                    completion(.failure(err))
+                    return
+                }
+                let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard let body,
+                      let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                    completion(.failure(DouyinRestError.badResponse(status, "轮询响应无效")))
+                    return
+                }
+                let data = (obj["data"] as? [String: Any]) ?? obj
+                let state = (data["state"] as? String ?? "").lowercased()
+                if state == "pending" || state == "queued" || state == "running" || state == "processing" {
+                    self?.pollTask(taskID: taskID, attempt: attempt + 1, completion: completion)
+                    return
+                }
+                if state == "failed" || state == "error" || (obj["success"] as? Bool == false) {
+                    let msg = Self.extractErrorMessage(obj["error"] ?? data["error"]) ?? "任务执行失败"
+                    completion(.failure(DouyinRestError.badResponse(status, msg)))
+                    return
+                }
+                let payload: [String: Any]
+                if let result = data["result"] as? [String: Any] {
+                    payload = result
+                } else if let nested = data["data"] as? [String: Any] {
+                    // v5 `/api/v1/tasks/{id}` 完成时把结果放在 task.data 里。
+                    payload = nested
+                } else {
+                    payload = data
+                }
+                completion(.success(payload))
+            }.resume()
+        }
+    }
+
+    private static func extractErrorMessage(_ raw: Any?) -> String? {
+        if let s = raw as? String, !s.isEmpty { return s }
+        if let d = raw as? [String: Any] {
+            if let m = d["message"] as? String, !m.isEmpty { return m }
+            if let m = d["detail"] as? String, !m.isEmpty { return m }
+        }
+        return nil
+    }
+
+    private static func parseVideoData(_ data: [String: Any]) -> Result<DouyinMediaResult, Error> {
+        let title = (data["title"] as? String) ?? "抖音视频"
+        let desc = (data["description"] as? String) ?? ""
+        let media = data["media"] as? [String: Any]
+        let video = media?["video"] as? [String: Any]
+        let streams = (media?["streams"] as? [[String: Any]]) ?? []
+        let access = media?["access"] as? [String: Any]
+        let referer = access?["referer"] as? String
+
+        var coverURL: String?
+        if let covers = media?["covers"] as? [[String: Any]], let first = covers.first {
+            coverURL = first["url"] as? String ?? (first["urls"] as? [String])?.first
+        }
+
+        let primaryStr = (video?["url"] as? String)
+            ?? streams.compactMap({ $0["url"] as? String }).first
+        guard let primaryStr, let streamURL = URL(string: primaryStr) else {
+            return .failure(DouyinRestError.missingStream("未获取到可用的 mp4 直链"))
+        }
+        return .success(DouyinMediaResult(
+            title: title,
+            descriptionText: desc,
+            coverURL: coverURL,
+            streamURL: streamURL,
+            referer: referer,
+            isLive: false,
+            quality: nil
+        ))
+    }
+
+    private static func parseLiveData(_ data: [String: Any]) -> Result<DouyinMediaResult, Error> {
+        let title = (data["title"] as? String) ?? "抖音直播"
+        let isLive = (data["is_live"] as? Bool) ?? false
+        let coverURL = (data["cover"] as? [String: Any])?["url"] as? String
+        let referer = (data["access"] as? [String: Any])?["referer"] as? String
+        let streams = (data["streams"] as? [[String: Any]]) ?? []
+
+        // AVPlayer 原生支持 HLS (m3u8)，不支持直接播 flv
+        let hlsStreams = streams.filter { (($0["format"] as? String) ?? "").lowercased() == "hls" }
+        let ordered = hlsStreams.sorted { a, b in
+            let qa = (a["quality"] as? String ?? "").uppercased()
+            let qb = (b["quality"] as? String ?? "").uppercased()
+            return qualityRank(qa) < qualityRank(qb)
+        }
+        let chosen = ordered.first
+        guard let urlStr = chosen?["url"] as? String, let streamURL = URL(string: urlStr) else {
+            let hint = isLive ? "直播间未返回 AVPlayer 可播的 HLS(m3u8) 流" : "当前直播间未开播"
+            return .failure(DouyinRestError.missingStream(hint))
+        }
+        return .success(DouyinMediaResult(
+            title: title,
+            descriptionText: isLive ? "正在直播" : "未开播",
+            coverURL: coverURL,
+            streamURL: streamURL,
+            referer: referer,
+            isLive: isLive,
+            quality: chosen?["quality"] as? String
+        ))
+    }
+
+    private static func qualityRank(_ q: String) -> Int {
+        switch q {
+        case "FULL_HD1": return 0
+        case "HD1": return 1
+        case "SD1": return 2
+        case "SD2": return 3
+        default: return 10
+        }
+    }
+}
+
+// MARK: - 原生 AVPlayer 播放器（支持 Referer 头与 CVPixelBuffer 拉帧投仪表）
+
+final class DouyinNativePlayer {
+    private let player = AVPlayer()
+    private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    ])
+    private var item: AVPlayerItem?
+    private var lastFrame: CVPixelBuffer?
+    private var endObserver: NSObjectProtocol?
+    private(set) var isPlaying = false
+
+    var onEnded: (() -> Void)?
+    var onFailed: ((String) -> Void)?
+
+    init() {
+        player.actionAtItemEnd = .pause
+        player.automaticallyWaitsToMinimizeStalling = true
+    }
+
+    func load(url: URL, referer: String?, autoplay: Bool = true) {
+        stop()
+        var headers: [String: String] = [:]
+        if let referer, !referer.isEmpty {
+            headers["Referer"] = referer
+        }
+        let asset = headers.isEmpty
+            ? AVURLAsset(url: url)
+            : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let newItem = AVPlayerItem(asset: asset)
+        newItem.preferredForwardBufferDuration = 6
+        newItem.add(output)
+        item = newItem
+        player.replaceCurrentItem(with: newItem)
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: newItem, queue: .main
+        ) { [weak self] _ in
+            self?.isPlaying = false
+            self?.onEnded?()
+        }
+        if autoplay {
+            player.play()
+            isPlaying = true
+        }
+    }
+
+    func togglePlayPause() -> Bool {
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+        } else {
+            player.play()
+            isPlaying = true
+        }
+        return isPlaying
+    }
+
+    func copyFrame() -> CVPixelBuffer? {
+        let time = output.itemTime(forHostTime: CACurrentMediaTime())
+        if time.isValid, output.hasNewPixelBuffer(forItemTime: time),
+           let buf = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
+            lastFrame = buf
+            return buf
+        }
+        return lastFrame
+    }
+
+    func stop() {
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        item = nil
+        lastFrame = nil
+        isPlaying = false
+    }
+}

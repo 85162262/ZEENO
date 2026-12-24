@@ -1676,6 +1676,48 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
 
+    private func presentDouyinConfigPanel() {
+        let cfg = DouyinRestConfig.shared
+        let alert = UIAlertController(
+            title: "抖音自建接口设置",
+            message: "真机请填局域网 IP 或公网域名（不要填 127.0.0.1）；可粘贴视频分享链接、aweme_id 或直播间 URL。",
+            preferredStyle: .alert
+        )
+        alert.addTextField { tf in
+            tf.placeholder = "服务地址，如 http://192.168.1.100:8000"
+            tf.text = cfg.baseURL
+            tf.keyboardType = .URL
+            tf.autocapitalizationType = .none
+        }
+        alert.addTextField { tf in
+            tf.placeholder = "API Key（dtk_...）"
+            tf.text = cfg.apiKey
+            tf.autocapitalizationType = .none
+        }
+        alert.addTextField { tf in
+            tf.placeholder = "新增链接 / aweme_id / 直播间 URL（可选）"
+            tf.autocapitalizationType = .none
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "保存并添加", style: .default) { [weak self] _ in
+            let urlText = alert.textFields?[0].text ?? ""
+            let keyText = alert.textFields?[1].text ?? ""
+            let linkText = alert.textFields?[2].text ?? ""
+            if !urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                cfg.baseURL = urlText
+            }
+            cfg.apiKey = keyText
+            if !linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                _ = cfg.addItem(input: linkText)
+            }
+            self?.presentAppMarketNotice(
+                title: "已保存",
+                message: "接口：\(cfg.baseURL)\n列表共 \(cfg.loadQueue().count) 条。在应用市场打开「抖音播放」即可用把件 ↑↓/SET/BACK 控制。"
+            )
+        })
+        present(alert, animated: true)
+    }
+
     private func presentAppMarketAlert(message: String) {
         let alert = UIAlertController(title: "应用市场", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "红果登录", style: .default) { [weak self] _ in
@@ -1683,6 +1725,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         })
         alert.addAction(UIAlertAction(title: "WorkBuddy", style: .default) { [weak self] _ in
             self?.presentWorkBuddyPanel()
+        })
+        alert.addAction(UIAlertAction(title: "抖音接口设置", style: .default) { [weak self] _ in
+            self?.presentDouyinConfigPanel()
         })
         alert.addAction(UIAlertAction(title: "退出市场", style: .destructive) { _ in
             AppScreenHost.shared.deactivate()

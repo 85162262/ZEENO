@@ -12,6 +12,7 @@ final class AppScreenHost {
     private let bridge = HongguoCoreBridge.shared
     private let renderer = AppScreenRenderer()
     private let player = HongguoPlayer()
+    private let douyinPlayer = DouyinNativePlayer()
 
     private var state = AppScreenState()
     private var frame: CVPixelBuffer?
@@ -482,6 +483,7 @@ final class AppScreenHost {
         case .workbuddy: handleWorkBuddy(control)
         case .games: handleGames(control)
         case .weather: handleWeather(control)
+        case .douyin: handleDouyin(control)
         }
         return true
     }
@@ -533,6 +535,9 @@ final class AppScreenHost {
         case .weather:
             AppDebugLog.shared.log(.weather, "打开应用：天气空气")
             openWeather()
+        case .douyin:
+            AppDebugLog.shared.log(.market, "打开应用：抖音播放（自建接口）")
+            openDouyin()
         case .keyGuide:
             AppDebugLog.shared.log(.keys, "打开应用：按键操作说明")
             state.keyGuideVisible = true
@@ -1234,6 +1239,20 @@ final class AppScreenHost {
         case .weather:
             state.page = .market
             state.focus = AppMarketCatalog.entries.firstIndex { $0.action == .weather } ?? 0
+            render()
+            return "已返回应用市场"
+        case .douyin:
+            if state.douyinShowingVideo {
+                douyinPlayer.stop()
+                state.douyinShowingVideo = false
+                state.douyinPlaying = false
+                state.douyinStatus = "已返回抖音列表"
+                render()
+                return "已返回抖音列表"
+            }
+            douyinPlayer.stop()
+            state.page = .market
+            state.focus = AppMarketCatalog.entries.firstIndex { $0.action == .douyin } ?? 0
             render()
             return "已返回应用市场"
         case .market:
@@ -2257,6 +2276,12 @@ final class AppScreenHost {
             }
             return
         }
+        if state.page == .douyin {
+            // 抖音播放页由 30fps ticker 持续取 AVPlayerItemVideoOutput 帧并重绘。
+            guard state.douyinShowingVideo, state.douyinPlaying else { return }
+            render()
+            return
+        }
         guard state.page == .player else { return }
         // 第一帧解出来才算“看过”：这时候才把这部剧写进历史。
         if player.hasDeliveredFrames, !historyRecorded {
@@ -2286,7 +2311,7 @@ final class AppScreenHost {
             return
         }
         let snapshot = state
-        let playerFrame = snapshot.page == .player ? player.copyFrame() : nil
+        let playerFrame: CVPixelBuffer? = snapshot.page == .player ? player.copyFrame() : (snapshot.page == .douyin && snapshot.douyinShowingVideo ? douyinPlayer.copyFrame() : nil)
         renderLock.lock()
         let alreadyScheduled = renderScheduled
         pendingRender = (snapshot, playerFrame)
@@ -2321,6 +2346,7 @@ final class AppScreenHost {
         case .workbuddy: return "WorkBuddy"
         case .games: return "小游戏"
         case .weather: return "天气"
+        case .douyin: return "抖音"
         case .market: return "应用市场"
         }
     }
@@ -2341,5 +2367,109 @@ final class AppScreenHost {
         }
         statusWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: work)
+    }
+
+    // MARK: 抖音（自建 REST 接口 + 原生 AVPlayer）
+
+    private func openDouyin() {
+        state.page = .douyin
+        state.douyinItems = DouyinRestConfig.shared.loadQueue()
+        state.douyinFocus = min(state.douyinFocus, max(0, state.douyinItems.count - 1))
+        state.douyinShowingVideo = false
+        state.douyinPlaying = false
+        state.douyinStatus = state.douyinItems.isEmpty
+            ? "未添加链接，请在手机端「应用市场 → 抖音接口设置」添加"
+            : "当前接口：\(DouyinRestConfig.shared.baseURL)"
+        render()
+    }
+
+    private func handleDouyin(_ control: CarPlayControl) {
+        let items = state.douyinItems
+        switch control {
+        case .knobPrevious, .previous:
+            guard !items.isEmpty else { return }
+            state.douyinFocus = (state.douyinFocus - 1 + items.count) % items.count
+            if state.douyinShowingVideo {
+                playDouyinItem(at: state.douyinFocus)
+            } else {
+                render()
+            }
+        case .knobNext, .next:
+            guard !items.isEmpty else { return }
+            state.douyinFocus = (state.douyinFocus + 1) % items.count
+            if state.douyinShowingVideo {
+                playDouyinItem(at: state.douyinFocus)
+            } else {
+                render()
+            }
+        case .select, .playPause:
+            if state.douyinShowingVideo {
+                state.douyinPlaying = douyinPlayer.togglePlayPause()
+                state.douyinStatus = state.douyinPlaying ? "继续播放" : "已暂停"
+                render()
+            } else if !items.isEmpty {
+                playDouyinItem(at: state.douyinFocus)
+            }
+        case .back:
+            if state.douyinShowingVideo {
+                douyinPlayer.stop()
+                state.douyinShowingVideo = false
+                state.douyinPlaying = false
+                state.douyinStatus = "已返回列表"
+                render()
+            } else {
+                douyinPlayer.stop()
+                state.page = .market
+                state.focus = AppMarketCatalog.entries.firstIndex { $0.action == .douyin } ?? 0
+                render()
+            }
+        default:
+            break
+        }
+    }
+
+    private func playDouyinItem(at index: Int) {
+        guard state.douyinItems.indices.contains(index) else { return }
+        var item = state.douyinItems[index]
+        state.douyinTitle = item.title
+        state.douyinStatus = "正在请求自建接口解析…"
+        state.douyinShowingVideo = false
+        state.douyinPlaying = false
+        douyinPlayer.stop()
+        render()
+
+        DouyinRestClient.shared.resolve(item: item) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.state.page == .douyin else { return }
+                switch result {
+                case .failure(let error):
+                    self.state.douyinStatus = error.localizedDescription
+                    self.state.douyinShowingVideo = false
+                    self.state.douyinPlaying = false
+                    self.render()
+                case .success(let media):
+                    item.title = media.title
+                    item.lastStreamURL = media.streamURL.absoluteString
+                    item.lastReferer = media.referer
+                    item.lastCoverURL = media.coverURL
+                    item.lastDescription = media.descriptionText
+                    item.isLive = media.isLive
+                    DouyinRestConfig.shared.updateItem(item)
+                    self.state.douyinItems = DouyinRestConfig.shared.loadQueue()
+                    self.state.douyinTitle = media.title
+                    self.state.douyinDetail = media.descriptionText
+                    self.state.douyinShowingVideo = true
+                    self.state.douyinPlaying = true
+                    self.state.douyinStatus = media.isLive ? "正在直播（HLS）" : "正在播放（mp4）"
+                    self.douyinPlayer.onEnded = { [weak self] in
+                        self?.state.douyinPlaying = false
+                        self?.state.douyinStatus = "播放结束，↑↓ 切换下一条"
+                        self?.render()
+                    }
+                    self.douyinPlayer.load(url: media.streamURL, referer: media.referer, autoplay: true)
+                    self.render()
+                }
+            }
+        }
     }
 }

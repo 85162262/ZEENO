@@ -11,6 +11,7 @@ struct MarketEntry: Identifiable {
         case fullCluster
         /// 红果短剧一个入口装下推荐、排行榜与历史观看（参考 TV 端的左侧栏）。
         case hongguo
+        case douyin
         case workbuddy
         case games
         case weather
@@ -136,6 +137,9 @@ enum AppMarketCatalog {
         MarketEntry(id: "hongguo", title: "红果短剧", subtitle: "推荐 · 排行榜 · 历史观看 · 把手控制",
                     tint: UIColor(red: 0.953, green: 0.365, blue: 0.482, alpha: 1),
                     symbolName: "play.rectangle.fill", badge: "已安装", action: .hongguo),
+        MarketEntry(id: "douyin", title: "抖音播放", subtitle: "自建接口 · mp4 点播 / HLS 直播",
+                    tint: UIColor(red: 0.98, green: 0.22, blue: 0.42, alpha: 1),
+                    symbolName: "play.tv.fill", badge: "REST", action: .douyin),
         MarketEntry(id: "workbuddy", title: "WorkBuddy", subtitle: "网页版 · 语音 / 键盘输入",
                     tint: UIColor(red: 0.45, green: 0.42, blue: 0.95, alpha: 1),
                     symbolName: "sparkles", badge: nil, action: .workbuddy),

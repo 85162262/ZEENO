@@ -13,6 +13,7 @@ struct AppScreenState {
         case workbuddy
         case games
         case weather
+        case douyin
     }
 
     /// 红果页的三个焦点区。
@@ -59,6 +60,13 @@ struct AppScreenState {
     }
 
     var page: Page = .market
+    var douyinItems: [DouyinQueueItem] = []
+    var douyinFocus: Int = 0
+    var douyinPlaying: Bool = false
+    var douyinTitle: String = ""
+    var douyinDetail: String = ""
+    var douyinStatus: String = ""
+    var douyinShowingVideo: Bool = false
     var focus: Int = 0
     var items: [HongguoDrama] = []
     var selected: HongguoDrama?
@@ -306,6 +314,7 @@ final class AppScreenRenderer {
         case .workbuddy: drawWorkBuddy(state)
         case .games: drawGames(state)
         case .weather: drawWeather(state)
+        case .douyin: drawDouyin(state, frame: playerFrame)
         }
 
         if state.keyGuideVisible {
@@ -1566,5 +1575,110 @@ final class AppScreenRenderer {
             return nil
         }
         return buffer
+    }
+
+    // MARK: 抖音（自建 REST 接口 + 原生 AVPlayer）
+
+    private func drawDouyin(_ state: AppScreenState, frame: CVPixelBuffer?) {
+        if state.douyinShowingVideo, let frame {
+            let ci = CIImage(cvPixelBuffer: frame)
+            let ui = UIImage(ciImage: ci)
+            let full = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
+            let iw = ui.size.width, ih = ui.size.height
+            if iw > 1, ih > 1 {
+                let scale = min(full.width / iw, full.height / ih)
+                let dw = iw * scale, dh = ih * scale
+                ui.draw(in: CGRect(x: full.midX - dw * 0.5, y: full.midY - dh * 0.5, width: dw, height: dh))
+            }
+            // 顶部细长半透明标题条
+            let bar = UIBezierPath(rect: CGRect(x: 0, y: 0, width: Self.width, height: 50))
+            UIColor.black.withAlphaComponent(0.56).setFill()
+            bar.fill()
+            let stateText = state.douyinPlaying ? "播放中" : "已暂停"
+            (state.douyinTitle as NSString).draw(
+                at: CGPoint(x: 24, y: 13),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 20, weight: .bold), .foregroundColor: UIColor.white]
+            )
+            let badge = "\(stateText)  ·  ↑↓切条  SET播/停  BACK返回列表"
+            let bSize = (badge as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold)])
+            (badge as NSString).draw(
+                at: CGPoint(x: CGFloat(Self.width) - bSize.width - 24, y: 17),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UIColor(white: 0.9, alpha: 0.9)]
+            )
+            return
+        }
+
+        // 列表视图
+        let header = "抖音播放（自建 REST 接口）"
+        (header as NSString).draw(
+            at: CGPoint(x: 34, y: 26),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 28, weight: .heavy), .foregroundColor: UIColor.white]
+        )
+        let tip = "SET 解析并播放 · ↑↓ 切换 · BACK 返回应用市场 · 手机点「应用市场 → 抖音接口设置」配置地址和链接"
+        (tip as NSString).draw(
+            at: CGPoint(x: 34, y: 66),
+            withAttributes: [.font: UIFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: UIColor(white: 0.72, alpha: 1)]
+        )
+
+        if state.douyinItems.isEmpty {
+            let card = UIBezierPath(roundedRect: CGRect(x: 34, y: 120, width: 956, height: 220), cornerRadius: 18)
+            UIColor(white: 1, alpha: 0.08).setFill()
+            card.fill()
+            let emptyMsg = "播放列表为空"
+            (emptyMsg as NSString).draw(
+                at: CGPoint(x: 68, y: 170),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 26, weight: .bold), .foregroundColor: UIColor.white]
+            )
+            let subMsg = "请在手机端「应用市场」弹窗中点击「抖音接口设置」：\n1) 填写服务器地址（注意真机勿填 127.0.0.1，请填局域网 IP 或公网域名）与 API Key\n2) 添加抖音分享链接、aweme_id 或直播间 URL"
+            (subMsg as NSString).draw(
+                in: CGRect(x: 68, y: 218, width: 888, height: 100),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 16, weight: .regular), .foregroundColor: UIColor(white: 0.80, alpha: 1)]
+            )
+        } else {
+            let visibleCount = min(6, state.douyinItems.count)
+            let startIdx = max(0, min(state.douyinFocus - 2, max(0, state.douyinItems.count - visibleCount)))
+            for row in 0..<visibleCount {
+                let idx = startIdx + row
+                let item = state.douyinItems[idx]
+                let selected = (idx == state.douyinFocus)
+                let rect = CGRect(x: 34, y: 112 + row * 68, width: 956, height: 58)
+                let path = UIBezierPath(roundedRect: rect, cornerRadius: 14)
+                (selected ? UIColor(red: 0.98, green: 0.22, blue: 0.42, alpha: 0.28) : UIColor(white: 1, alpha: 0.07)).setFill()
+                path.fill()
+                if selected {
+                    UIColor(red: 0.98, green: 0.22, blue: 0.42, alpha: 0.95).setStroke()
+                    path.lineWidth = 2
+                    path.stroke()
+                }
+                let kindLabel = item.kind == .live ? "直播" : "视频"
+                let badgeRect = CGRect(x: rect.minX + 16, y: rect.midY - 13, width: 52, height: 26)
+                let badgePath = UIBezierPath(roundedRect: badgeRect, cornerRadius: 7)
+                (item.kind == .live ? UIColor.systemRed : UIColor.systemPink).setFill()
+                badgePath.fill()
+                (kindLabel as NSString).draw(
+                    at: CGPoint(x: badgeRect.minX + 12, y: badgeRect.minY + 5),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 13, weight: .bold), .foregroundColor: UIColor.white]
+                )
+                (item.title as NSString).draw(
+                    in: CGRect(x: rect.minX + 82, y: rect.minY + 10, width: 620, height: 24),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 18, weight: selected ? .bold : .semibold), .foregroundColor: UIColor.white]
+                )
+                (item.input as NSString).draw(
+                    in: CGRect(x: rect.minX + 82, y: rect.minY + 34, width: 780, height: 18),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: UIColor(white: 0.65, alpha: 1)]
+                )
+            }
+        }
+
+        if !state.douyinStatus.isEmpty {
+            let stRect = CGRect(x: 34, y: 534, width: 956, height: 42)
+            let stPath = UIBezierPath(roundedRect: stRect, cornerRadius: 10)
+            UIColor(white: 1, alpha: 0.10).setFill()
+            stPath.fill()
+            (state.douyinStatus as NSString).draw(
+                at: CGPoint(x: 52, y: 545),
+                withAttributes: [.font: UIFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: UIColor(red: 1, green: 0.84, blue: 0.4, alpha: 1)]
+            )
+        }
     }
 }
