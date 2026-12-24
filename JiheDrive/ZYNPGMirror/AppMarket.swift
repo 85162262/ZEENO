@@ -137,7 +137,7 @@ enum AppMarketCatalog {
         MarketEntry(id: "hongguo", title: "红果短剧", subtitle: "推荐 · 排行榜 · 历史观看 · 把手控制",
                     tint: UIColor(red: 0.953, green: 0.365, blue: 0.482, alpha: 1),
                     symbolName: "play.rectangle.fill", badge: "已安装", action: .hongguo),
-        MarketEntry(id: "douyin", title: "抖音", subtitle: "全屏短视频 · 上下切换 · 自动连播",
+        MarketEntry(id: "douyin", title: "抖音", subtitle: "推荐流 · 打开即播 · 上下切换",
                     tint: UIColor(red: 0.98, green: 0.22, blue: 0.42, alpha: 1),
                     symbolName: "play.tv.fill", badge: "内置", action: .douyin),
         MarketEntry(id: "workbuddy", title: "WorkBuddy", subtitle: "网页版 · 语音 / 键盘输入",

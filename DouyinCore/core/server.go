@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -59,12 +60,16 @@ func Start(preferredPort int, dataDir string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	resolver := douyin.New(douyin.Options{
+	opts := douyin.Options{
 		HTTPTimeout:     10 * time.Second,
 		DownloadTimeout: 45 * time.Second,
 		CacheTTL:        15 * time.Minute,
 		CacheSize:       256,
-	})
+	}
+	if strings.TrimSpace(dataDir) != "" {
+		opts.SessionFile = filepath.Join(dataDir, "douyin_session.json")
+	}
+	resolver := douyin.New(opts)
 	srv := &http.Server{
 		Handler:           newHandler(resolver, newLiveResolver()),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -136,19 +141,26 @@ func listenLocal(preferred int) (net.Listener, error) {
 // newHandler builds the local API. Kept separate so tests can exercise it
 // without binding a port.
 func newHandler(resolver *douyin.Resolver, live *liveResolver) http.Handler {
-	s := &apiServer{resolver: resolver, live: live}
+	return newHandlerWith(resolver, live, true)
+}
+
+func newHandlerWith(resolver *douyin.Resolver, live *liveResolver, verifyProfile bool) http.Handler {
+	s := &apiServer{resolver: resolver, live: live, verifyProfile: verifyProfile}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/api/v1/health", s.handleHealth)
 	mux.HandleFunc("/api/v1/douyin/video", s.handleVideo)
 	mux.HandleFunc("/api/v1/douyin/live", s.handleLive)
+	mux.HandleFunc("/api/v1/douyin/session", s.handleSession)
+	mux.HandleFunc("/api/v1/douyin/feed", s.handleFeed)
 	mux.HandleFunc("/api/v1/tasks/", s.handleTask)
 	return mux
 }
 
 type apiServer struct {
-	resolver *douyin.Resolver
-	live     *liveResolver
+	resolver      *douyin.Resolver
+	live          *liveResolver
+	verifyProfile bool
 }
 
 type apiEnvelope struct {
@@ -332,6 +344,93 @@ func (s *apiServer) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, data)
+}
+
+type douyinSessionRequest struct {
+	Cookie    string `json:"cookie"`
+	UserAgent string `json:"user_agent"`
+	UID       string `json:"uid"`
+	Nickname  string `json:"nickname"`
+}
+
+func (s *apiServer) handleSession(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeOK(w, s.resolver.SessionSummary())
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		var req douyinSessionRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "请求体不是合法的 JSON")
+			return
+		}
+		summary, err := s.resolver.SetSession(req.Cookie, req.UserAgent, req.UID, req.Nickname)
+		if err != nil {
+			if errors.Is(err, douyin.ErrSessionInvalid) {
+				writeError(w, http.StatusBadRequest, "登录 Cookie 不完整：缺少 sessionid，请在网页里完成抖音登录")
+			} else {
+				writeError(w, http.StatusBadRequest, "保存抖音登录态失败："+err.Error())
+			}
+			return
+		}
+		// Best-effort profile lookup: a risk-controlled query/user must not
+		// block saving the cookie, the feed request is the real test.
+		if s.verifyProfile {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			if verified, verr := s.resolver.VerifySession(ctx); verr == nil {
+				summary = verified
+			}
+			cancel()
+		}
+		writeOK(w, summary)
+	case http.MethodDelete:
+		s.resolver.ClearSession()
+		writeOK(w, s.resolver.SessionSummary())
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *apiServer) handleFeed(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := r.URL.Query()
+	count := jsonInt(q.Get("count"))
+	if count <= 0 {
+		count = 10
+	}
+	refresh := jsonInt(q.Get("refresh_index"))
+	if refresh < 0 {
+		refresh = 0
+	}
+	if !s.resolver.SessionSummary().LoggedIn {
+		writeError(w, http.StatusUnauthorized, "抖音未登录：请先在手机端 ZEENO 登录抖音账号")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	page, err := s.resolver.FetchFeed(ctx, count, refresh)
+	if err != nil {
+		status := http.StatusBadGateway
+		message := "获取推荐流失败：" + err.Error()
+		switch {
+		case errors.Is(err, douyin.ErrLoginRequired):
+			status = http.StatusUnauthorized
+			message = "抖音登录态已失效，请重新在手机端登录抖音账号"
+		case errors.Is(err, douyin.ErrRateLimited):
+			status = http.StatusTooManyRequests
+			message = err.Error()
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+			status = http.StatusGatewayTimeout
+			message = "获取推荐流超时，请检查仪表网络后重试"
+		}
+		writeError(w, status, message)
+		return
+	}
+	writeOK(w, page)
 }
 
 func (s *apiServer) handleTask(w http.ResponseWriter, r *http.Request) {

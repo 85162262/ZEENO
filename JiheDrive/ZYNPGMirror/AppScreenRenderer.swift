@@ -71,6 +71,13 @@ struct AppScreenState {
     var douyinError: String = ""
     var douyinLiked: Bool = false
     var douyinProgress: Double = 0
+    /// 抖音推荐流登录状态与加载状态（手机端内嵌登录后由本机 Go 核心提供）。
+    var douyinLoggedIn: Bool = false
+    var douyinAccountName: String = ""
+    var douyinLoginRequired: Bool = false
+    var douyinFeedLoading: Bool = false
+    var douyinFeedExhausted: Bool = false
+    var douyinFeedNextIndex: Int = 0
     var focus: Int = 0
     var items: [HongguoDrama] = []
     var selected: HongguoDrama?
@@ -1602,12 +1609,26 @@ final class AppScreenRenderer {
             drawDouyinLoading(title: state.douyinTitle)
             return
         }
+        if state.douyinLoginRequired {
+            drawDouyinBackdrop()
+            drawDouyinTopBar(showControls: false)
+            drawDouyinBackPill()
+            drawDouyinLoginGuide()
+            return
+        }
         if let item, !state.douyinError.isEmpty {
             drawDouyinBackdrop()
             drawDouyinTopBar(showControls: false)
             drawDouyinBackPill()
             drawDouyinErrorCard(state.douyinError)
             drawDouyinMiniFooter(item: item)
+            return
+        }
+        if !state.douyinError.isEmpty {
+            drawDouyinBackdrop()
+            drawDouyinTopBar(showControls: false)
+            drawDouyinBackPill()
+            drawDouyinErrorCard(state.douyinError)
             return
         }
         if let item {
@@ -1617,7 +1638,7 @@ final class AppScreenRenderer {
             drawDouyinReady(item: item)
             return
         }
-        // 还没有添加作品：保持抖音风空 Feed，而不是调试列表。
+        // 已登录但推荐流暂时为空：保持抖音风空 Feed。
         drawDouyinBackdrop()
         drawDouyinTopBar(showControls: false)
         drawDouyinBackPill()
@@ -1757,26 +1778,52 @@ final class AppScreenRenderer {
         return "抖音用户"
     }
 
-    private func drawDouyinAvatar(initial: String, in rect: CGRect) {
+    private func drawDouyinAvatar(urlString: String?, initial: String, in rect: CGRect) {
         let path = UIBezierPath(ovalIn: rect)
-        if let ctx = UIGraphicsGetCurrentContext() {
+        if let image = DouyinImageCache.shared.cachedImage(urlString),
+           let ctx = UIGraphicsGetCurrentContext() {
             ctx.saveGState()
             path.addClip()
-            drawDouyinGradient(colors: [UIColor(red: 1, green: 0.2, blue: 0.42, alpha: 1),
-                                        UIColor(red: 0.56, green: 0.28, blue: 0.94, alpha: 1)],
-                               locations: [0, 1],
-                               start: CGPoint(x: rect.minX, y: rect.minY),
-                               end: CGPoint(x: rect.maxX, y: rect.maxY))
+            image.draw(in: Self.aspectFill(size: image.size, in: rect))
             ctx.restoreGState()
+        } else {
+            DouyinImageCache.shared.loadIfNeeded(urlString)
+            if let ctx = UIGraphicsGetCurrentContext() {
+                ctx.saveGState()
+                path.addClip()
+                drawDouyinGradient(colors: [UIColor(red: 1, green: 0.2, blue: 0.42, alpha: 1),
+                                            UIColor(red: 0.56, green: 0.28, blue: 0.94, alpha: 1)],
+                                   locations: [0, 1],
+                                   start: CGPoint(x: rect.minX, y: rect.minY),
+                                   end: CGPoint(x: rect.maxX, y: rect.maxY))
+                ctx.restoreGState()
+            }
+            UIColor.white.setStroke()
+            path.lineWidth = 2
+            path.stroke()
+            let font = UIFont.systemFont(ofSize: 24, weight: .bold)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.white]
+            let size = (initial as NSString).size(withAttributes: attrs)
+            (initial as NSString).draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
+                                       withAttributes: attrs)
+            return
         }
         UIColor.white.setStroke()
         path.lineWidth = 2
         path.stroke()
-        let font = UIFont.systemFont(ofSize: 24, weight: .bold)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.white]
-        let size = (initial as NSString).size(withAttributes: attrs)
-        (initial as NSString).draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
-                                   withAttributes: attrs)
+    }
+
+    private func douyinCountText(_ count: Int) -> String {
+        let value = max(0, count)
+        if value >= 100_000_000 {
+            let v = Double(value) / 100_000_000
+            return v >= 10 ? String(format: "%.0f亿", v) : String(format: "%.1f亿", v)
+        }
+        if value >= 10_000 {
+            let v = Double(value) / 10_000
+            return v >= 10 ? String(format: "%.0f万", v) : String(format: "%.1f万", v)
+        }
+        return "\(value)"
     }
 
     private func drawDouyinRightRail(state: AppScreenState, item: DouyinQueueItem) {
@@ -1785,7 +1832,8 @@ final class AppScreenRenderer {
 
         let author = douyinAuthor(item)
         let initial = String(author.prefix(1))
-        drawDouyinAvatar(initial: initial, in: CGRect(x: cx - 28, y: 146, width: 56, height: 56))
+        drawDouyinAvatar(urlString: item.authorAvatar, initial: initial,
+                         in: CGRect(x: cx - 28, y: 146, width: 56, height: 56))
 
         let badge = CGRect(x: cx - 10, y: 192, width: 20, height: 20)
         UIColor(red: 1, green: 0.2, blue: 0.36, alpha: 1).setFill()
@@ -1797,21 +1845,36 @@ final class AppScreenRenderer {
         drawSymbol("plus", in: CGRect(x: badge.midX - 5, y: badge.midY - 5, width: 10, height: 10), color: .white)
 
         let pink = UIColor(red: 1, green: 0.2, blue: 0.36, alpha: 1)
-        drawSymbol(state.douyinLiked ? "heart.fill" : "heart",
+        let liked = state.douyinLiked
+        drawSymbol(liked ? "heart.fill" : "heart",
                    in: CGRect(x: cx - 21, y: 250, width: 42, height: 38),
-                   color: state.douyinLiked ? pink : .white)
-        drawText(state.douyinLiked ? "已赞" : "赞",
+                   color: liked ? pink : .white)
+        let likeText: String
+        if let base = item.likeCount {
+            let delta: Int
+            if let initialLiked = item.isLiked {
+                delta = liked == initialLiked ? 0 : (liked ? 1 : -1)
+            } else {
+                delta = liked ? 1 : 0
+            }
+            likeText = douyinCountText(base + delta)
+        } else {
+            likeText = liked ? "已赞" : "赞"
+        }
+        drawText(likeText,
                  at: CGPoint(x: cx - 34, y: 292),
                  font: UIFont.systemFont(ofSize: 12, weight: .medium),
                  color: UIColor(white: 1, alpha: 0.88), width: 68, alignment: .center)
 
         drawSymbol("text.bubble.fill", in: CGRect(x: cx - 20, y: 338, width: 40, height: 36), color: .white)
-        drawText("评论", at: CGPoint(x: cx - 34, y: 378),
+        let commentText = item.commentCount.map { douyinCountText($0) } ?? "评论"
+        drawText(commentText, at: CGPoint(x: cx - 34, y: 378),
                  font: UIFont.systemFont(ofSize: 12, weight: .medium),
                  color: UIColor(white: 1, alpha: 0.88), width: 68, alignment: .center)
 
         drawSymbol("arrowshape.turn.up.right.fill", in: CGRect(x: cx - 21, y: 424, width: 42, height: 34), color: .white)
-        drawText("分享", at: CGPoint(x: cx - 34, y: 462),
+        let shareText = item.shareCount.map { douyinCountText($0) } ?? "分享"
+        drawText(shareText, at: CGPoint(x: cx - 34, y: 462),
                  font: UIFont.systemFont(ofSize: 12, weight: .medium),
                  color: UIColor(white: 1, alpha: 0.88), width: 68, alignment: .center)
 
@@ -1860,7 +1923,15 @@ final class AppScreenRenderer {
 
         drawSymbol("music.note", in: CGRect(x: leftX, y: 546, width: 16, height: 16),
                    color: UIColor(white: 1, alpha: 0.86))
-        let musicText = isLive ? "直播原声 - \(author)" : "原声 - \(author)"
+        let musicTitle = item.musicTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let musicText: String
+        if isLive {
+            musicText = "直播原声 - \(author)"
+        } else if !musicTitle.isEmpty {
+            musicText = "原声 - \(musicTitle)"
+        } else {
+            musicText = "原声 - \(author)"
+        }
         drawText(musicText, at: CGPoint(x: leftX + 22, y: 543),
                  font: UIFont.systemFont(ofSize: 15, weight: .medium),
                  color: UIColor(white: 1, alpha: 0.86), width: maxW - 22)
@@ -1908,9 +1979,65 @@ final class AppScreenRenderer {
 
     // MARK: 抖音空态 / 加载 / 失败 / 待播
 
+    private func drawDouyinLoginGuide() {
+        let W = CGFloat(Self.width)
+        let logoRect = CGRect(x: W / 2 - 48, y: 108, width: 96, height: 96)
+        let logoPath = UIBezierPath(roundedRect: logoRect, cornerRadius: 28)
+        if let ctx = UIGraphicsGetCurrentContext() {
+            ctx.saveGState()
+            logoPath.addClip()
+            drawDouyinGradient(colors: [UIColor(red: 1, green: 0.18, blue: 0.36, alpha: 1),
+                                        UIColor(red: 0.55, green: 0.28, blue: 0.95, alpha: 1),
+                                        UIColor(red: 0.15, green: 0.88, blue: 0.95, alpha: 1)],
+                               locations: [0, 0.52, 1],
+                               start: CGPoint(x: logoRect.minX, y: logoRect.minY),
+                               end: CGPoint(x: logoRect.maxX, y: logoRect.maxY))
+            ctx.restoreGState()
+        }
+        drawSymbol("music.note", in: CGRect(x: W / 2 - 22, y: 132, width: 44, height: 44), color: .white)
+
+        drawText("登录抖音，开启推荐流", at: CGPoint(x: W / 2 - 320, y: 220),
+                 font: UIFont.systemFont(ofSize: 32, weight: .heavy), color: .white,
+                 width: 640, alignment: .center)
+        drawText("打开手机端 ZEENO 登录一次，这里就会自动播放推荐视频，无需手动添加链接。",
+                 at: CGPoint(x: W / 2 - 380, y: 270),
+                 font: UIFont.systemFont(ofSize: 17, weight: .regular),
+                 color: UIColor(white: 1, alpha: 0.82), width: 760, alignment: .center)
+
+        let card = CGRect(x: W / 2 - 300, y: 320, width: 600, height: 126)
+        let cardPath = UIBezierPath(roundedRect: card, cornerRadius: 20)
+        UIColor.white.withAlphaComponent(0.08).setFill()
+        cardPath.fill()
+        UIColor.white.withAlphaComponent(0.14).setStroke()
+        cardPath.lineWidth = 1
+        cardPath.stroke()
+
+        drawText("① 手机打开 ZEENO → 应用市场 →「抖音账号与推荐流」",
+                 at: CGPoint(x: card.minX + 28, y: card.minY + 18),
+                 font: UIFont.systemFont(ofSize: 16, weight: .semibold),
+                 color: UIColor(white: 1, alpha: 0.95), width: card.width - 56)
+        drawText("② 点「登录抖音」，在内嵌网页完成抖音登录（短信/扫码均可）",
+                 at: CGPoint(x: card.minX + 28, y: card.minY + 54),
+                 font: UIFont.systemFont(ofSize: 15, weight: .regular),
+                 color: UIColor(white: 1, alpha: 0.80), width: card.width - 56)
+        drawText("③ 登录态自动同步到本机核心，回到仪表立即起播推荐流",
+                 at: CGPoint(x: card.minX + 28, y: card.minY + 86),
+                 font: UIFont.systemFont(ofSize: 15, weight: .regular),
+                 color: UIColor(white: 1, alpha: 0.80), width: card.width - 56)
+
+        drawText("Cookie 只保存在本机钥匙串，仅用于本机核心请求推荐流，不上传外部服务器；建议使用小号、低频观看。",
+                 at: CGPoint(x: W / 2 - 380, y: 462),
+                 font: UIFont.systemFont(ofSize: 13, weight: .regular),
+                 color: UIColor(white: 1, alpha: 0.52), width: 760, alignment: .center)
+        drawText("SET 重新检测登录   ·   BACK 返回应用市场",
+                 at: CGPoint(x: W / 2 - 240, y: 548),
+                 font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+                 color: UIColor(white: 1, alpha: 0.58), width: 480, alignment: .center)
+    }
+
     private func drawDouyinEmpty() {
         let W = CGFloat(Self.width)
-        let logoRect = CGRect(x: W / 2 - 46, y: 138, width: 92, height: 92)
+        let logoRect = CGRect(x: W / 2 - 46, y: 132, width: 92, height: 92)
         let logoPath = UIBezierPath(roundedRect: logoRect, cornerRadius: 26)
         if let ctx = UIGraphicsGetCurrentContext() {
             ctx.saveGState()
@@ -1923,33 +2050,33 @@ final class AppScreenRenderer {
                                end: CGPoint(x: logoRect.maxX, y: logoRect.maxY))
             ctx.restoreGState()
         }
-        drawSymbol("music.note", in: CGRect(x: W / 2 - 22, y: 162, width: 44, height: 44), color: .white)
+        drawSymbol("music.note", in: CGRect(x: W / 2 - 22, y: 156, width: 44, height: 44), color: .white)
 
-        drawText("抖音", at: CGPoint(x: W / 2 - 150, y: 250),
+        drawText("抖音", at: CGPoint(x: W / 2 - 150, y: 242),
                  font: UIFont.systemFont(ofSize: 34, weight: .heavy), color: .white,
                  width: 300, alignment: .center)
-        drawText("还没有作品，先在手机上添加分享链接",
-                 at: CGPoint(x: W / 2 - 320, y: 302),
+        drawText("推荐流暂时没有内容",
+                 at: CGPoint(x: W / 2 - 320, y: 294),
                  font: UIFont.systemFont(ofSize: 20, weight: .regular),
                  color: UIColor(white: 1, alpha: 0.88), width: 640, alignment: .center)
 
-        let card = CGRect(x: W / 2 - 265, y: 358, width: 530, height: 104)
+        let card = CGRect(x: W / 2 - 280, y: 350, width: 560, height: 104)
         let cardPath = UIBezierPath(roundedRect: card, cornerRadius: 20)
         UIColor(white: 1, alpha: 0.08).setFill()
         cardPath.fill()
         UIColor(white: 1, alpha: 0.14).setStroke()
         cardPath.lineWidth = 1
         cardPath.stroke()
-        drawText("1  手机打开 ZEENO → 应用市场 → 抖音",
+        drawText("1  SET 刷新推荐流，或稍后再试",
                  at: CGPoint(x: card.minX + 28, y: card.minY + 22),
                  font: UIFont.systemFont(ofSize: 16, weight: .semibold),
                  color: UIColor(white: 1, alpha: 0.94), width: card.width - 56)
-        drawText("2  粘贴抖音分享链接或直播间地址，点「保存并添加」",
+        drawText("2  若提示未登录，请在手机端 ZEENO 重新登录抖音账号",
                  at: CGPoint(x: card.minX + 28, y: card.minY + 58),
                  font: UIFont.systemFont(ofSize: 15, weight: .regular),
                  color: UIColor(white: 1, alpha: 0.66), width: card.width - 56)
 
-        drawText("BACK 返回应用市场", at: CGPoint(x: W / 2 - 200, y: 548),
+        drawText("SET 刷新   ·   BACK 返回应用市场", at: CGPoint(x: W / 2 - 200, y: 548),
                  font: UIFont.systemFont(ofSize: 13, weight: .medium),
                  color: UIColor(white: 1, alpha: 0.42), width: 400, alignment: .center)
     }
@@ -1965,7 +2092,8 @@ final class AppScreenRenderer {
         circlePath.stroke()
         drawSymbol("music.note", in: CGRect(x: W / 2 - 18, y: 232, width: 36, height: 38), color: .white)
 
-        drawText("正在加载作品…", at: CGPoint(x: W / 2 - 220, y: 320),
+        let heading = title.isEmpty ? "正在获取推荐视频…" : "正在加载作品…"
+        drawText(heading, at: CGPoint(x: W / 2 - 220, y: 320),
                  font: UIFont.systemFont(ofSize: 22, weight: .semibold), color: .white,
                  width: 440, alignment: .center)
         if !title.isEmpty {
@@ -1973,7 +2101,7 @@ final class AppScreenRenderer {
                      font: UIFont.systemFont(ofSize: 16, weight: .regular),
                      color: UIColor(white: 1, alpha: 0.62), width: 660, alignment: .center)
         }
-        drawText("↑↓ 切换作品 · BACK 返回", at: CGPoint(x: W / 2 - 220, y: 404),
+        drawText("请稍候   ·   BACK 返回", at: CGPoint(x: W / 2 - 220, y: 404),
                  font: UIFont.systemFont(ofSize: 13, weight: .medium),
                  color: UIColor(white: 1, alpha: 0.4), width: 440, alignment: .center)
     }
@@ -1997,7 +2125,7 @@ final class AppScreenRenderer {
                  color: UIColor(white: 1, alpha: 0.55), width: 520, alignment: .center)
     }
 
-    private func drawDouyinErrorCard(_ message: String) {
+    private func drawDouyinErrorCard(_ message: String, title: String = "加载失败") {
         let W = CGFloat(Self.width)
         let card = CGRect(x: W / 2 - 300, y: 154, width: 600, height: 292)
         let cardPath = UIBezierPath(roundedRect: card, cornerRadius: 24)
@@ -2010,16 +2138,16 @@ final class AppScreenRenderer {
         drawSymbol("exclamationmark.triangle.fill",
                    in: CGRect(x: W / 2 - 18, y: 184, width: 36, height: 34),
                    color: UIColor(red: 1, green: 0.78, blue: 0.25, alpha: 1))
-        drawText("解析失败", at: CGPoint(x: W / 2 - 150, y: 232),
+        drawText(title, at: CGPoint(x: W / 2 - 150, y: 232),
                  font: UIFont.systemFont(ofSize: 24, weight: .bold), color: .white,
                  width: 300, alignment: .center)
         drawDouyinMultiline(message,
-                            in: CGRect(x: card.minX + 44, y: 278, width: card.width - 88, height: 60),
+                            in: CGRect(x: card.minX + 44, y: 278, width: card.width - 88, height: 76),
                             font: UIFont.systemFont(ofSize: 16, weight: .regular),
                             color: UIColor(white: 1, alpha: 0.78),
                             alignment: .center, lineSpacing: 3)
-        drawText("SET 重试   ·   ↑↓ 切换作品   ·   BACK 返回",
-                 at: CGPoint(x: card.minX + 40, y: 374),
+        drawText("SET 重试   ·   ↑↓ 切换视频   ·   BACK 返回",
+                 at: CGPoint(x: card.minX + 40, y: 382),
                  font: UIFont.systemFont(ofSize: 14, weight: .semibold),
                  color: UIColor(white: 1, alpha: 0.55),
                  width: card.width - 80, alignment: .center)

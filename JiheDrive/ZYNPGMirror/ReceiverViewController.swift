@@ -1676,11 +1676,109 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
 
+    private func presentDouyinLogin() {
+        view.endEditing(true)
+        let vc = DouyinLoginViewController()
+        vc.onFinished = { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                guard let self, self.presentedViewController == nil else { return }
+                self.presentAppMarketNotice(
+                    title: "抖音登录态已同步",
+                    message: "\(DouyinAccountStore.shared.summary)\n仪表端打开「抖音」会自动拉取推荐流并起播，无需手动添加链接。"
+                )
+            }
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
+    }
+
+    private func syncDouyinSessionFromStore(showNotice: Bool) {
+        let store = DouyinAccountStore.shared
+        guard store.hasSession else {
+            if showNotice {
+                presentAppMarketNotice(title: "抖音尚未登录", message: "请先点「登录抖音」，在手机内嵌网页里完成抖音登录。")
+            }
+            return
+        }
+        let cookie = store.cookie
+        let userAgent = store.userAgent
+        DouyinCoreBridge.shared.start { [weak self] state in
+            guard state.isRunning else {
+                if showNotice {
+                    self?.presentAppMarketNotice(title: "同步失败", message: "抖音核心未启动：\(state.detail)")
+                }
+                return
+            }
+            DouyinRestClient.shared.syncSession(cookie: cookie, userAgent: userAgent) { [weak self] result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let info):
+                        store.updateProfile(nickname: info.nickname, uid: info.uid, notify: false)
+                        if showNotice {
+                            let who = info.nickname.isEmpty ? (store.summary) : info.nickname
+                            self?.presentAppMarketNotice(title: "登录态已同步", message: "当前账号：\(who)\n仪表端「抖音」打开后会自动起播推荐流。")
+                        }
+                    case .failure(let error):
+                        if showNotice {
+                            self?.presentAppMarketNotice(title: "同步失败", message: error.localizedDescription)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func logoutDouyin() {
+        DouyinAccountStore.shared.clear()
+        DouyinAccountStore.clearWebCookies {}
+        if DouyinCoreBridge.shared.baseURL != nil {
+            DouyinRestClient.shared.clearSession { _ in }
+        }
+        presentAppMarketNotice(title: "已退出抖音登录", message: "本机钥匙串里的抖音 Cookie 已清除；仪表端抖音页会回到登录引导。")
+    }
+
+    private func presentDouyinAccountPanel() {
+        view.endEditing(true)
+        let store = DouyinAccountStore.shared
+        let has = store.hasSession
+        let coreLine: String
+        switch DouyinCoreBridge.shared.state {
+        case .running(let port): coreLine = "本机核心运行中（端口 \(port)）"
+        default: coreLine = DouyinCoreBridge.shared.state.detail
+        }
+        let sheet = UIAlertController(
+            title: "抖音账号与推荐流",
+            message: "账号：\(store.summary)\n\(coreLine)\n\n推荐流需要登录态：在手机内嵌网页登录一次抖音，Cookie 只保存在本机钥匙串并注入本机核心，不上传外部服务器。建议使用小号、低频观看。",
+            preferredStyle: .actionSheet
+        )
+        sheet.addAction(UIAlertAction(title: has ? "重新登录抖音（内嵌网页）" : "登录抖音（内嵌网页）", style: .default) { [weak self] _ in
+            self?.presentDouyinLogin()
+        })
+        if has {
+            sheet.addAction(UIAlertAction(title: "同步登录态到核心", style: .default) { [weak self] _ in
+                self?.syncDouyinSessionFromStore(showNotice: true)
+            })
+            sheet.addAction(UIAlertAction(title: "退出抖音登录", style: .destructive) { [weak self] _ in
+                self?.logoutDouyin()
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "抖音播放设置（外部 REST / 手动列表）", style: .default) { [weak self] _ in
+            self?.presentDouyinConfigPanel()
+        })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
     private func presentDouyinConfigPanel() {
         let cfg = DouyinRestConfig.shared
         let alert = UIAlertController(
-            title: "抖音播放设置",
-            message: "内置核心会自动解析，无需服务器；仅当使用外部 REST 时才填写服务地址与 API Key。可粘贴视频分享链接、aweme_id 或直播间 URL。",
+            title: "抖音播放设置（手动列表 / 外部 REST）",
+            message: "推荐流由「抖音账号与推荐流」登录后自动提供，无需在这里填写。这里仅保留手动播放列表与外部 REST 回退；粘贴视频分享链接、aweme_id 或直播间 URL 可加入手动列表。",
             preferredStyle: .alert
         )
         alert.addTextField { tf in
@@ -1725,6 +1823,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         })
         alert.addAction(UIAlertAction(title: "WorkBuddy", style: .default) { [weak self] _ in
             self?.presentWorkBuddyPanel()
+        })
+        alert.addAction(UIAlertAction(title: "抖音账号与推荐流", style: .default) { [weak self] _ in
+            self?.presentDouyinAccountPanel()
         })
         alert.addAction(UIAlertAction(title: "抖音播放设置", style: .default) { [weak self] _ in
             self?.presentDouyinConfigPanel()
@@ -3916,6 +4017,16 @@ extension ReceiverViewController {
                     self.openMarketEntry(entry)
                 })
             }
+            rows.append(.action("抖音账号与推荐流", icon: ("music.note.tv.fill", .systemPink), detail: {
+                DouyinAccountStore.shared.summary
+            }) { [weak self] in
+            guard let self else { return }
+                self.presentDouyinAccountPanel()
+            })
+            rows.append(.action("抖音播放设置（手动列表 / 外部 REST）", icon: ("slider.horizontal.3", .systemGray)) { [weak self] in
+            guard let self else { return }
+                self.presentDouyinConfigPanel()
+            })
             rows.append(.action("打开应用市场首页", icon: ("square.grid.2x2.fill", .systemRed)) { [weak self] in
             guard let self else { return }
                 self.openAppMarket()

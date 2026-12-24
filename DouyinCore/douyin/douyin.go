@@ -99,6 +99,11 @@ type Options struct {
 	// Logf receives debug logs (short URL -> page URL, size fallbacks).
 	// Nil disables logging.
 	Logf func(format string, args ...any)
+
+	// SessionFile persists the Douyin web login session (cookies and UA) so the
+	// in-process core keeps the signed-in recommendation feed across restarts.
+	// Empty disables persistence.
+	SessionFile string
 }
 
 // Resolver resolves Douyin links and keeps cookies, caches and connection
@@ -112,6 +117,10 @@ type Resolver struct {
 
 	ttwidMu sync.Mutex
 	ttwidAt time.Time
+
+	sessionMu  sync.RWMutex
+	session    sessionState
+	sessionFile string
 
 	cacheMu sync.Mutex
 	cache   map[string]cacheItem
@@ -138,12 +147,14 @@ func New(opts Options) *Resolver {
 	}
 	jar, _ := cookiejar.New(nil)
 	r := &Resolver{
-		opts:     opts,
-		jar:      jar,
-		cache:    map[string]cacheItem{},
-		ipCache:  map[string]ipCacheEntry{},
-		lookupIP: net.LookupIP,
+		opts:        opts,
+		jar:         jar,
+		sessionFile: strings.TrimSpace(opts.SessionFile),
+		cache:       map[string]cacheItem{},
+		ipCache:     map[string]ipCacheEntry{},
+		lookupIP:    net.LookupIP,
 	}
+	r.loadSessionFile()
 	if strings.TrimSpace(opts.ProxyURL) != "" {
 		r.proxySet = true
 		if u, err := parseProxyURL(opts.ProxyURL); err == nil {

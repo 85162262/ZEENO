@@ -22,6 +22,16 @@ struct DouyinQueueItem: Codable, Equatable, Identifiable {
     var isLive: Bool?
     var authorName: String? = nil
     var authorAvatar: String? = nil
+    // 推荐流条目字段（手机端登录后由 Go 核心 /api/v1/douyin/feed 返回）。
+    var awemeID: String? = nil
+    var isFeedItem: Bool? = nil
+    var likeCount: Int? = nil
+    var commentCount: Int? = nil
+    var shareCount: Int? = nil
+    var collectCount: Int? = nil
+    var musicTitle: String? = nil
+    var durationMs: Int? = nil
+    var isLiked: Bool? = nil
 }
 
 final class DouyinRestConfig {
@@ -113,11 +123,27 @@ struct DouyinMediaResult {
     let authorAvatar: String?
 }
 
+struct DouyinSessionInfo {
+    let loggedIn: Bool
+    let verified: Bool
+    let uid: String
+    let nickname: String
+}
+
+struct DouyinFeedPage {
+    let items: [DouyinQueueItem]
+    let nextRefreshIndex: Int
+    let hasMore: Bool
+}
+
 enum DouyinRestError: LocalizedError {
     case invalidBaseURL
     case badResponse(Int, String)
     case missingStream(String)
     case taskTimeout
+    case loginRequired(String)
+    case rateLimited(String)
+    case coreUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -125,6 +151,9 @@ enum DouyinRestError: LocalizedError {
         case .badResponse(let code, let msg): return "接口错误(\(code))：\(msg)"
         case .missingStream(let msg): return msg
         case .taskTimeout: return "任务轮询超时，请稍后重试"
+        case .loginRequired(let msg): return msg
+        case .rateLimited(let msg): return msg
+        case .coreUnavailable: return "抖音核心未启动，请稍后重试"
         }
     }
 }
@@ -191,6 +220,141 @@ final class DouyinRestClient {
         }
     }
 
+    // MARK: - 抖音登录态与本机推荐流
+
+    func fetchSession(completion: @escaping (Result<DouyinSessionInfo, Error>) -> Void) {
+        guard DouyinCoreBridge.shared.baseURL != nil else {
+            completion(.failure(DouyinRestError.coreUnavailable))
+            return
+        }
+        request(path: "/api/v1/douyin/session", query: []) { result in
+            switch result {
+            case .failure(let err): completion(.failure(err))
+            case .success(let data): completion(.success(Self.parseSessionInfo(data)))
+            }
+        }
+    }
+
+    func syncSession(cookie: String, userAgent: String,
+                     completion: @escaping (Result<DouyinSessionInfo, Error>) -> Void) {
+        guard DouyinCoreBridge.shared.baseURL != nil else {
+            completion(.failure(DouyinRestError.coreUnavailable))
+            return
+        }
+        let payload: [String: Any] = ["cookie": cookie, "user_agent": userAgent]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+            completion(.failure(DouyinRestError.badResponse(0, "登录态数据无法编码")))
+            return
+        }
+        request(path: "/api/v1/douyin/session", method: "POST", body: body) { result in
+            switch result {
+            case .failure(let err): completion(.failure(err))
+            case .success(let data): completion(.success(Self.parseSessionInfo(data)))
+            }
+        }
+    }
+
+    func clearSession(completion: @escaping (Result<DouyinSessionInfo, Error>) -> Void) {
+        guard DouyinCoreBridge.shared.baseURL != nil else {
+            completion(.failure(DouyinRestError.coreUnavailable))
+            return
+        }
+        request(path: "/api/v1/douyin/session", method: "DELETE") { result in
+            switch result {
+            case .failure(let err): completion(.failure(err))
+            case .success(let data): completion(.success(Self.parseSessionInfo(data)))
+            }
+        }
+    }
+
+    func fetchFeed(count: Int = 10, refreshIndex: Int,
+                   completion: @escaping (Result<DouyinFeedPage, Error>) -> Void) {
+        let query = [
+            URLQueryItem(name: "count", value: String(max(1, min(20, count)))),
+            URLQueryItem(name: "refresh_index", value: String(max(0, refreshIndex))),
+        ]
+        request(path: "/api/v1/douyin/feed", query: query) { result in
+            switch result {
+            case .failure(let err):
+                completion(.failure(err))
+            case .success(let data):
+                let rawItems = (data["items"] as? [[String: Any]]) ?? []
+                let items = rawItems.compactMap(Self.parseFeedItem)
+                let next = Self.intValue(data["next_refresh_index"]) ?? (refreshIndex + 1)
+                let hasMore = Self.boolValue(data["has_more"]) ?? !items.isEmpty
+                completion(.success(DouyinFeedPage(items: items, nextRefreshIndex: max(refreshIndex + 1, next), hasMore: hasMore)))
+            }
+        }
+    }
+
+    private static func parseSessionInfo(_ data: [String: Any]) -> DouyinSessionInfo {
+        DouyinSessionInfo(
+            loggedIn: boolValue(data["logged_in"]) ?? false,
+            verified: boolValue(data["verified"]) ?? false,
+            uid: stringValue(data["uid"]),
+            nickname: stringValue(data["nickname"])
+        )
+    }
+
+    private static func parseFeedItem(_ data: [String: Any]) -> DouyinQueueItem? {
+        let awemeID = stringValue(data["id"])
+        let stream = stringValue(data["stream_url"])
+        guard !awemeID.isEmpty, !stream.isEmpty else { return nil }
+        let title = stringValue(data["title"]).isEmpty ? "抖音视频" : stringValue(data["title"])
+        let description = stringValue(data["description"]).isEmpty ? title : stringValue(data["description"])
+        let authorName = stringValue(data["author_name"])
+        let authorAvatar = stringValue(data["author_avatar"])
+        let coverURL = stringValue(data["cover_url"])
+        let referer = stringValue(data["referer"]).isEmpty ? "https://www.douyin.com/" : stringValue(data["referer"])
+        let musicTitle = stringValue(data["music_title"])
+        return DouyinQueueItem(
+            id: "feed-\(awemeID)",
+            title: title,
+            kind: .video,
+            input: "https://www.douyin.com/video/\(awemeID)",
+            lastStreamURL: stream,
+            lastReferer: referer,
+            lastCoverURL: coverURL.isEmpty ? nil : coverURL,
+            lastDescription: description,
+            isLive: false,
+            authorName: authorName.isEmpty ? nil : authorName,
+            authorAvatar: authorAvatar.isEmpty ? nil : authorAvatar,
+            awemeID: awemeID,
+            isFeedItem: true,
+            likeCount: intValue(data["like_count"]) ?? 0,
+            commentCount: intValue(data["comment_count"]) ?? 0,
+            shareCount: intValue(data["share_count"]) ?? 0,
+            collectCount: intValue(data["collect_count"]) ?? 0,
+            musicTitle: musicTitle.isEmpty ? nil : musicTitle,
+            durationMs: intValue(data["duration_ms"]),
+            isLiked: boolValue(data["is_liked"]) ?? false
+        )
+    }
+
+    private static func stringValue(_ raw: Any?) -> String {
+        if let s = raw as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return ""
+    }
+
+    private static func intValue(_ raw: Any?) -> Int? {
+        if let n = raw as? NSNumber { return n.intValue }
+        if let s = raw as? String { return Int(s.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return nil
+    }
+
+    private static func boolValue(_ raw: Any?) -> Bool? {
+        if let b = raw as? Bool { return b }
+        if let n = raw as? NSNumber { return n.boolValue }
+        if let s = raw as? String {
+            switch s.lowercased() {
+            case "true", "1", "yes": return true
+            case "false", "0", "no": return false
+            default: return nil
+            }
+        }
+        return nil
+    }
+
     private static func extractFirstURL(from text: String) -> String? {
         guard let range = text.range(of: #"https?://[^\s，。！？、；：""'<>]+"#, options: .regularExpression) else {
             return nil
@@ -206,26 +370,32 @@ final class DouyinRestClient {
         return comps.url
     }
 
-    private func request(path: String, query: [URLQueryItem], completion: @escaping (Result<[String: Any], Error>) -> Void) {
+    private func request(path: String, query: [URLQueryItem] = [], method: String = "GET",
+                         body: Data? = nil,
+                         completion: @escaping (Result<[String: Any], Error>) -> Void) {
         guard let url = buildURL(path: path, query: query) else {
             completion(.failure(DouyinRestError.invalidBaseURL))
             return
         }
         var req = URLRequest(url: url)
-        req.httpMethod = "GET"
+        req.httpMethod = method
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        }
         let key = DouyinRestConfig.shared.apiKey
         if !key.isEmpty {
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
 
-        session.dataTask(with: req) { [weak self] body, resp, err in
+        session.dataTask(with: req) { [weak self] responseBody, resp, err in
             if let err {
                 completion(.failure(err))
                 return
             }
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard let body,
-                  let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            guard let responseBody,
+                  let obj = try? JSONSerialization.jsonObject(with: responseBody) as? [String: Any] else {
                 completion(.failure(DouyinRestError.badResponse(status, "响应不是有效 JSON")))
                 return
             }
@@ -239,8 +409,16 @@ final class DouyinRestClient {
             }
             let success = obj["success"] as? Bool ?? (status >= 200 && status < 300)
             guard success, let data = obj["data"] as? [String: Any] else {
-                let errMsg = Self.extractErrorMessage(obj["error"]) ?? "请求失败"
-                completion(.failure(DouyinRestError.badResponse(status, errMsg)))
+                let errMsg = Self.extractErrorMessage(obj["error"])
+                    ?? Self.extractErrorMessage(obj["message"])
+                    ?? "请求失败"
+                if status == 401 || Self.intValue(obj["code"]) == 401 {
+                    completion(.failure(DouyinRestError.loginRequired(errMsg)))
+                } else if status == 429 || Self.intValue(obj["code"]) == 429 {
+                    completion(.failure(DouyinRestError.rateLimited(errMsg)))
+                } else {
+                    completion(.failure(DouyinRestError.badResponse(status, errMsg)))
+                }
                 return
             }
             completion(.success(data))

@@ -13,6 +13,11 @@ final class KeychainStore {
         /// 本地续航历史的重装备份。iOS 删除 App 不会删除钥匙串，
         /// 重新安装后 RangeEstimateStore 会自动从这里恢复。
         case rangeHistory = "range_history_json"
+        /// 抖音推荐流的网页登录态（只存本机钥匙串，不上传任何服务器）。
+        case douyinCookie = "douyin_web_cookie"
+        case douyinUserAgent = "douyin_web_ua"
+        case douyinAccountName = "douyin_account_name"
+        case douyinAccountUID = "douyin_account_uid"
     }
 
     private let service = "com.liruixin.jihedrive"
