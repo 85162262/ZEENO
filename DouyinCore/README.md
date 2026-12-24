@@ -41,10 +41,15 @@ go test ./...
 go build ./cmd/douyincore   # 非 cgo 环境只验证 core 包；iOS 静态库用 scripts/build_douyin_core.sh
 ```
 
+App 构建有两种链接方式：
+
+1. **与 Hongguo 核心合并（当前 CI 使用）**：`HongguoCorePatch/douyin_ios_export.go` 和本模块一起编进同一个 `HongguoCore.a`，共用单个 Go runtime，同时导出 `HongguoCoreStart/Stop` 与 `DouyinCoreStart/Stop`，避免两个 Go c-archive 的 `__cgo_topofstack` / `crosscall2` 等重复符号；`project.yml` 只 `-force_load` 合并后的 `HongguoCore.a`。
+2. **独立链接**：单独链接 `Frameworks/DouyinCore.a` 时，`OTHER_LDFLAGS` 需要 `-Wl,-force_load,$(SRCROOT)/Frameworks/DouyinCore.a -Wl,-u,_DouyinCoreStart -Wl,-u,_DouyinCoreStop`（不能再同时链接另一份 Go c-archive）。
+
 iOS 静态库（macOS + Xcode）：
 
 ```bash
 ./scripts/build_douyin_core.sh DouyinCore
 ```
 
-会生成 `Frameworks/DouyinCore.a`（c-archive），Xcode 工程通过 `-force_load` 链接。
+会生成独立的 `Frameworks/DouyinCore.a`、`DouyinCore.h` 和 `DouyinCore.xcframework`，供产物归档/独立集成；App 内实际符号由合并后的 `HongguoCore.a` 提供。

@@ -39,7 +39,7 @@ final class DouyinCoreBridge {
 
         var detail: String {
             switch self {
-            case .unavailable: return "抖音核心未安装：Frameworks/DouyinCore.a 未链接"
+            case .unavailable: return "抖音核心未安装：DouyinCoreStart/Stop 符号未链接"
             case .stopped: return "抖音核心未启动"
             case .starting: return "抖音核心正在启动…"
             case .running(let port): return "抖音核心运行中 · 端口 \(port)"

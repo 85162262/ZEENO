@@ -36,7 +36,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: JiheDrive/ZYNPGMirror/ZYNPG_JH-Bridging-Header.h
         HEADER_SEARCH_PATHS: "$(SRCROOT)/JiheDrive/ZYNPGMirrorCore/Crypto/include $(SRCROOT)/JiheDrive/Features/Diagnostics/lzo $(SRCROOT)/Frameworks"
-        OTHER_LDFLAGS: "$(inherited) -Wl,-force_load,$(SRCROOT)/Frameworks/HongguoCore.a -Wl,-u,_HongguoCoreStart -Wl,-u,_HongguoCoreStop -Wl,-force_load,$(SRCROOT)/Frameworks/DouyinCore.a -Wl,-u,_DouyinCoreStart -Wl,-u,_DouyinCoreStop -lresolv"
+        OTHER_LDFLAGS: "$(inherited) -Wl,-force_load,$(SRCROOT)/Frameworks/HongguoCore.a -Wl,-u,_HongguoCoreStart -Wl,-u,_HongguoCoreStop -Wl,-u,_DouyinCoreStart -Wl,-u,_DouyinCoreStop -lresolv"
         TDS_WIFI_NAME_DETECTION: "YES"
     dependencies:
       - target: JiheDriveWidget

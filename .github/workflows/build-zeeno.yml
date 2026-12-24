@@ -30,35 +30,43 @@ jobs:
         with:
           go-version: "1.25.x"
 
-      - name: Compile arm64 static library
+      - name: Compile arm64 static library (Hongguo + DouyinCore, single Go runtime)
         run: |
-          set -e
+          set -eo pipefail
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           CLANG=$(xcrun --sdk iphoneos -f clang)
           mkdir -p Frameworks
           cd "$RUNNER_TEMP/hongguo-tv"
+          cp "$GITHUB_WORKSPACE/HongguoCorePatch/douyin_ios_export.go" ./core/cmd/hongguotv/douyin_ios_export.go
+          go mod edit -require=zeeno/douyincore@v0.0.0
+          go mod edit -replace=zeeno/douyincore="$GITHUB_WORKSPACE/DouyinCore"
           CGO_ENABLED=1 GOOS=ios GOARCH=arm64 \
             CC="$CLANG -arch arm64 -isysroot $SDK -miphoneos-version-min=16.0" \
             go build -trimpath -buildmode=c-archive \
             -o "$GITHUB_WORKSPACE/Frameworks/HongguoCore.a" \
             ./core/cmd/hongguotv 2>&1 | tee "$GITHUB_WORKSPACE/Frameworks/build.log"
           ls -lh "$GITHUB_WORKSPACE/Frameworks"
+          for sym in HongguoCoreStart HongguoCoreStop DouyinCoreStart DouyinCoreStop; do
+            if ! nm -gU "$GITHUB_WORKSPACE/Frameworks/HongguoCore.a" | grep -q "_${sym}"; then
+              echo "合并静态库未导出符号: ${sym}" >&2
+              exit 1
+            fi
+          done
+          echo "HongguoCore.a includes HongguoCoreStart/Stop + DouyinCoreStart/Stop (single Go runtime)"
 
-      - name: Build DouyinCore iOS static library
+      - name: Build standalone DouyinCore iOS static library
         run: |
           set -e
           bash ./scripts/build_douyin_core.sh DouyinCore
           ls -lh Frameworks/DouyinCore.a Frameworks/DouyinCore.h
           lipo -info Frameworks/DouyinCore.a
-          if ! nm -gU Frameworks/DouyinCore.a | grep -q '_DouyinCoreStart'; then
-            echo "未导出 DouyinCoreStart 符号" >&2
-            exit 1
-          fi
-          if ! nm -gU Frameworks/DouyinCore.a | grep -q '_DouyinCoreStop'; then
-            echo "未导出 DouyinCoreStop 符号" >&2
-            exit 1
-          fi
-          echo "DouyinCoreStart / DouyinCoreStop symbols OK"
+          for sym in DouyinCoreStart DouyinCoreStop; do
+            if ! nm -gU Frameworks/DouyinCore.a | grep -q "_${sym}"; then
+              echo "独立 DouyinCore.a 未导出符号: ${sym}" >&2
+              exit 1
+            fi
+          done
+          echo "standalone DouyinCoreStart / DouyinCoreStop symbols OK"
 
       - name: Install XcodeGen
         run: |
