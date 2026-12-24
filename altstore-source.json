@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.31",
+          "buildVersion": "39",
+          "date": "2026-12-24T13:29:43Z",
+          "localizedDescription": "- 地图不再缩在中间 500×460 小窗里：融合地图仪表改为整屏 1024×600 地图铺底，去掉中间小窗圆角边框与四周黑边。 - 副屏 111 整帧地图 / CarPlay 全屏地图：直接等比铺满 1024×600 整屏。 - 主屏 110 分屏回退：裁出 CarPlay 分屏里的实时地图卡片后，按左右仪表卡片之间 520 宽可视区 × 整屏高度等比铺满中间，左右卡片下方用同一张地图放大压暗补…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.31/ZEENO-1.0.31-unsigned.ipa",
+          "size": 28024855,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.29",
           "buildVersion": "37",
           "date": "2026-12-24T12:34:00Z",
