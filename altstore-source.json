@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.24",
+          "buildVersion": "32",
+          "date": "2026-12-24T04:28:29Z",
+          "localizedDescription": "- 根因：日志显示 11:41–11:46 连续 4 次蓝牙触发都走了 ReceiverViewController 的界面等待——每次只等 45 秒就 stop()，同时关闭静音保活；等到 11:48 热点出现时只能靠 120 秒续投窗口/回到前台才恢复。1.0.20 的 3×60 秒重试只在无界面 CarPlayBackgroundEngine 内生效，App 打开过后锁屏并不会走引擎。 - …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.24/ZEENO-1.0.24-unsigned.ipa",
+          "size": 27082396,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.23",
           "buildVersion": "31",
           "date": "2026-12-21T08:51:21Z",
