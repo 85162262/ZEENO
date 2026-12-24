@@ -44,6 +44,22 @@ jobs:
             ./core/cmd/hongguotv 2>&1 | tee "$GITHUB_WORKSPACE/Frameworks/build.log"
           ls -lh "$GITHUB_WORKSPACE/Frameworks"
 
+      - name: Build DouyinCore iOS static library
+        run: |
+          set -e
+          bash ./scripts/build_douyin_core.sh DouyinCore
+          ls -lh Frameworks/DouyinCore.a Frameworks/DouyinCore.h
+          lipo -info Frameworks/DouyinCore.a
+          if ! nm -gU Frameworks/DouyinCore.a | grep -q '_DouyinCoreStart'; then
+            echo "未导出 DouyinCoreStart 符号" >&2
+            exit 1
+          fi
+          if ! nm -gU Frameworks/DouyinCore.a | grep -q '_DouyinCoreStop'; then
+            echo "未导出 DouyinCoreStop 符号" >&2
+            exit 1
+          fi
+          echo "DouyinCoreStart / DouyinCoreStop symbols OK"
+
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -181,4 +197,31 @@ jobs:
         with:
           name: ZEENO-v2-unsigned-ipa
           path: out/ZEENO-v2-unsigned.ipa
+          retention-days: 30
+
+      - name: Package DouyinCore xcframework
+        if: success()
+        run: |
+          set -e
+          cd Frameworks
+          zip -qry ../out/DouyinCore-xcframework.zip DouyinCore.xcframework
+          cd ..
+          ls -lh out/DouyinCore-xcframework.zip Frameworks/DouyinCore.a Frameworks/DouyinCore.h Frameworks/build-douyincore.log 2>/dev/null || true
+
+      - name: Upload DouyinCore static library
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouyinCore-ios-arm64
+          path: |
+            Frameworks/DouyinCore.a
+            Frameworks/DouyinCore.h
+          retention-days: 30
+
+      - name: Upload DouyinCore xcframework
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouyinCore-xcframework
+          path: out/DouyinCore-xcframework.zip
           retention-days: 30

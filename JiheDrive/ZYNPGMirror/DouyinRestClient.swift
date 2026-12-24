@@ -45,6 +45,14 @@ final class DouyinRestConfig {
         }
     }
 
+    /// 进程内 DouyinCore.a 已启动时优先走本机回环端口；未链接/未启动则回退到外部 REST 地址。
+    var effectiveBaseURL: String {
+        if let local = DouyinCoreBridge.shared.baseURL?.absoluteString {
+            return local
+        }
+        return baseURL
+    }
+
     var apiKey: String {
         get { UserDefaults.standard.string(forKey: Keys.apiKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.apiKey) }
@@ -188,7 +196,7 @@ final class DouyinRestClient {
     }
 
     private func buildURL(path: String, query: [URLQueryItem] = []) -> URL? {
-        let root = DouyinRestConfig.shared.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let root = DouyinRestConfig.shared.effectiveBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard var comps = URLComponents(string: root + path) else { return nil }
         if !query.isEmpty { comps.queryItems = query }
         return comps.url

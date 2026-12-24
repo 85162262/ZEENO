@@ -6,6 +6,8 @@ final class JiheDriveAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         BackgroundRuntimeBootstrap.start()
+        // 启动进程内抖音解析核心（DouyinCore.a），监听 127.0.0.1；未链接时自动回退外部 REST。
+        DouyinCoreBridge.shared.start()
         return true
     }
 }

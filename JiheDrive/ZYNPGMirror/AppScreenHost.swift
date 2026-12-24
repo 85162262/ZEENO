@@ -309,7 +309,7 @@ final class AppScreenHost {
         case .market: return touchMarket(point)
         case .hongguo: return touchHongguo(point)
         case .detail: return touchDetail(point)
-        case .player, .games, .weather:
+        case .player, .games, .weather, .douyin:
             return handle(.select)
         case .workbuddy:
             return false

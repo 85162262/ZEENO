@@ -1,10 +1,11 @@
-# ZEENO 1.0.27（Build 35）融合地图优化版
+# ZEENO 1.0.27（Build 35）融合地图 + 抖音进程内解析版
 
 ## 更新内容
 - **融合地图流来源识别**：`ZeehoUltraRenderer` 渲染入口增加 `isAltMapStream` 参数，`ZeehoOutput` 在收到副屏 111 的纯苹果地图流时传入 `altImage != nil`。
 - **副屏地图直接整帧铺满**：来自副屏 111 的纯地图流不再裁剪，直接等比铺满中间 500×460 圆角视窗。
 - **主屏回退自动裁出地图卡片**：回退到主屏 110（CarPlay 首页分屏：左侧 Dock + 左半实时地图 + 右半音乐/推荐卡）时，按 10%/3% 起始、47%/94% 宽高裁剪左半实时地图区域后等比放大铺满，只保留实时地图，并将插值质量提升到高。
-- **新增抖音播放（自建 REST 接口）**：应用市场新增「抖音播放」入口，支持视频/直播列表；手机端「应用市场 → 抖音接口设置」可配置自建解析服务地址、API Key，并添加抖音分享链接、aweme_id 或直播间 URL；支持原生 AVPlayer 播放 mp4 与 HLS（m3u8）直播，并由仪表按键 ↑↓/SET/BACK 控制。
-- **修复抖音异步解析与画面刷新**：正确处理 `/api/v1/tasks/{task_id}` 完成响应中任务对象内嵌的 `data` 结果，修复 202 异步任务解析成功后取不到视频/直播直链的问题；播放页接入 30fps 取帧重绘循环，并支持从分享文案中提取链接与直播 Referer。
+- **新增抖音播放（纯 Go 进程内解析核心）**：应用市场新增「抖音播放」入口；抖音解析服务以 Go 编写并编译为 `Frameworks/DouyinCore.a`（同时生成 `.xcframework`）直接链接进 App，启动时在 `127.0.0.1` 拉起本机 HTTP 服务，完全不依赖外部服务器或 API Key；`DouyinCoreBridge` 通过 `dlopen/dlsym` 解析 `DouyinCoreStart/Stop`，带 TCP 探测、失败重启与 15 秒看门狗自愈，未链接静态库时仍可回退外部 REST 地址。支持视频（mp4）与直播（HLS m3u8）同步解析，原生 AVPlayer 投屏并由仪表按键 ↑↓/SET/BACK 控制。
+- **内置抖音解析能力**：`DouyinRestClient` 优先请求进程内核心，支持分享文案链接/aweme_id/直播间 URL 与 room_id，自动补全视频 Referer 与直播 Referer；兼容 `/api/v1/douyin/video`、`/api/v1/douyin/live`、`/api/v1/tasks/{task_id}` 路由。
+- **修复抖音播放与解析细节**：修复异步任务完成响应中嵌套 `data` 解包问题；播放页接入 30fps 取帧重绘循环，补齐 `AppScreenHost` 触控分支。
 - 包含 1.0.26 的 31 套主题原生直绘、主题预览缩略图路径修复，以及 1.0.25 的预览帧源路由与锁屏断网回连修复。
 - 版本号 **1.0.27（Build 35）**；Widget 扩展同步为 **1.0.27（Build 35）**。

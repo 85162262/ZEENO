@@ -2,7 +2,7 @@
 
 ## 更新内容（2026-12-24）
 - **融合地图优化**：新增 `isAltMapStream` 区分副屏 111 纯地图流与主屏 110 分屏流；副屏流整帧等比铺满中间 500×460 地图视窗，主屏回退时自动裁剪左半实时地图卡片区域并高质插值放大铺满，只保留实时地图。
-- **新增抖音播放（自建 REST 接口）**：应用市场新增「抖音播放」入口，手机端「抖音接口设置」支持自建解析服务地址、API Key、分享链接/aweme_id/直播间 URL；原生 AVPlayer 播放 mp4 与 HLS 直播，并修复 202 异步任务轮询完成后的嵌套 `data` 解析。
+- **新增抖音播放（纯 Go 进程内解析核心）**：应用市场新增「抖音播放」入口；`DouyinCore` 用纯 Go 实现抖音视频/直播解析并编译为 `Frameworks/DouyinCore.a` / `.xcframework` 链接进 App，启动时监听 `127.0.0.1`，无需外部服务器或 API Key；`DouyinCoreBridge` 通过 `dlopen/dlsym` 调用 `DouyinCoreStart/Stop`，带看门狗自愈，未链接时回退外部 REST。视频支持分享文案/aweme_id，直播支持 web_rid/room_id 并提取 HLS m3u8，原生 AVPlayer 投屏；补齐播放页 30fps 取帧重绘与异步任务嵌套 `data` 解包。
 - 版本号 **1.0.27（Build 35）**；Widget 扩展同步为 **1.0.27（Build 35）**。
 
 # ZEENO 1.0.26
