@@ -716,7 +716,8 @@ final class ZeehoOutput {
                                         connected: snap.connected,
                                         boundName: snap.boundName,
                                         now: nowWall,
-                                        overlayState: overlayState
+                                        overlayState: overlayState,
+                                        isAltMapStream: altImage != nil
                                     ) ?? fallback
                                 case .fullCluster:
                                     let snap = provider?() ?? (.empty, false, nil)

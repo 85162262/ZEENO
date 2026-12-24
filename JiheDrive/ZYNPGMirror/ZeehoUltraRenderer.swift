@@ -348,7 +348,8 @@ final class ZeehoUltraRenderer {
                                connected: Bool,
                                boundName: String?,
                                now: TimeInterval,
-                               overlayState: FusionOverlayState = .empty) -> CVPixelBuffer? {
+                               overlayState: FusionOverlayState = .empty,
+                               isAltMapStream: Bool = false) -> CVPixelBuffer? {
         guard let dest = dequeueBuffer() else { return nil }
         CVPixelBufferLockBaseAddress(dest, [])
         defer { CVPixelBufferUnlockBaseAddress(dest, []) }
@@ -399,18 +400,33 @@ final class ZeehoUltraRenderer {
                     ctx.clip()
                     ctx.setFillColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1)
                     ctx.fill(centerSlotCG)
-                    // 等比铺满中间 500×460 圆角视窗（Aspect Fill），消除上下黑边并保持地图不变形
-                    let aspectW = centerSlotCG.height * CGFloat(Self.width) / CGFloat(Self.height)
-                    let drawW = max(centerSlotCG.width, aspectW)
-                    let drawH = drawW * CGFloat(Self.height) / CGFloat(Self.width)
+                    // 若来自副屏 111（纯苹果地图流），直接使用整帧等比铺满；
+                    // 若回退到主屏 110（CarPlay 首页分屏：左侧 Dock + 左半实时地图 + 右半音乐/推荐卡），
+                    // 自动裁剪左半实时地图卡片区域并等比放大铺满中间 500×460 视窗，只保留实时地图。
+                    let sourceImage: CGImage
+                    if isAltMapStream {
+                        sourceImage = mapCG
+                    } else {
+                        let cropX = (CGFloat(Self.width) * 0.10).rounded()
+                        let cropY = (CGFloat(Self.height) * 0.03).rounded()
+                        let cropW = (CGFloat(Self.width) * 0.47).rounded()
+                        let cropH = (CGFloat(Self.height) * 0.94).rounded()
+                        let mapCardRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
+                        sourceImage = mapCG.cropping(to: mapCardRect) ?? mapCG
+                    }
+                    let srcW = CGFloat(sourceImage.width)
+                    let srcH = CGFloat(sourceImage.height)
+                    let scale = max(centerSlotCG.width / max(1, srcW), centerSlotCG.height / max(1, srcH))
+                    let drawW = srcW * scale
+                    let drawH = srcH * scale
                     let drawRect = CGRect(
                         x: centerSlotCG.midX - drawW * 0.5,
                         y: centerSlotCG.midY - drawH * 0.5,
                         width: drawW,
                         height: drawH
                     )
-                    ctx.interpolationQuality = .medium
-                    ctx.draw(mapCG, in: drawRect)
+                    ctx.interpolationQuality = .high
+                    ctx.draw(sourceImage, in: drawRect)
                     ctx.restoreGState()
                     hasMapBackground = true
                 }
