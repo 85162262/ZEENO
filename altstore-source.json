@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.26",
+          "buildVersion": "34",
+          "date": "2026-12-24T07:24:51Z",
+          "localizedDescription": "1. 31 套 NinebotDash 主题全部完成 1:1 原生 CoreGraphics 直绘还原： - 运动 / 科技 / 赛博系（ZeehoThemeNativeSport.swift）：cyber、track、daylight、motosport、hyper、blade、kinetik、navhud、apex、gearshift - 风格 / 复古 / 超跑 / 极简系（ZeehoThe…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.26/ZEENO-1.0.26-unsigned.ipa",
+          "size": 27830526,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.25",
           "buildVersion": "33",
           "date": "2026-12-24T05:35:45Z",
