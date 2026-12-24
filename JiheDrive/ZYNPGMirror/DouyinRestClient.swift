@@ -576,6 +576,10 @@ final class DouyinNativePlayer {
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
     ])
     private var item: AVPlayerItem?
+    private var currentURL: URL?
+    /// 预热接下来的 1～2 条推荐视频，切下一条时直接复用 AVPlayerItem。
+    private var preloadedItems: [String: AVPlayerItem] = [:]
+    private var preloadOrder: [String] = []
     private var lastFrame: CVPixelBuffer?
     private var endObserver: NSObjectProtocol?
     private var statusObserver: NSKeyValueObservation?
@@ -586,20 +590,53 @@ final class DouyinNativePlayer {
 
     init() {
         player.actionAtItemEnd = .pause
-        player.automaticallyWaitsToMinimizeStalling = true
+        // 关闭起播前长时间等待，有首帧即可秒开。
+        player.automaticallyWaitsToMinimizeStalling = false
     }
 
-    func load(url: URL, referer: String?, autoplay: Bool = true) {
-        stop()
+    func preload(url: URL, referer: String?) {
+        let key = url.absoluteString
+        if currentURL?.absoluteString == key || preloadedItems[key] != nil { return }
+        let asset = Self.makeAsset(url: url, referer: referer)
+        let candidate = AVPlayerItem(asset: asset)
+        candidate.preferredForwardBufferDuration = 2.0
+        preloadedItems[key] = candidate
+        preloadOrder.append(key)
+        while preloadOrder.count > 2 {
+            let dropped = preloadOrder.removeFirst()
+            preloadedItems.removeValue(forKey: dropped)
+        }
+        asset.loadValuesAsynchronously(forKeys: ["playable", "tracks", "duration"], completionHandler: nil)
+    }
+
+    func clearPreload() {
+        preloadedItems.removeAll()
+        preloadOrder.removeAll()
+    }
+
+    private static func makeAsset(url: URL, referer: String?) -> AVURLAsset {
         var headers: [String: String] = [:]
         if let referer, !referer.isEmpty {
             headers["Referer"] = referer
         }
-        let asset = headers.isEmpty
+        return headers.isEmpty
             ? AVURLAsset(url: url)
             : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-        let newItem = AVPlayerItem(asset: asset)
-        newItem.preferredForwardBufferDuration = 6
+    }
+
+    func load(url: URL, referer: String?, autoplay: Bool = true) {
+        let key = url.absoluteString
+        let reused = preloadedItems.removeValue(forKey: key)
+        preloadOrder.removeAll { $0 == key }
+        stop(keepPreload: true)
+        currentURL = url
+        let newItem: AVPlayerItem
+        if let reused {
+            newItem = reused
+        } else {
+            newItem = AVPlayerItem(asset: Self.makeAsset(url: url, referer: referer))
+        }
+        newItem.preferredForwardBufferDuration = 2.0
         newItem.add(output)
         item = newItem
         player.replaceCurrentItem(with: newItem)
@@ -663,7 +700,7 @@ final class DouyinNativePlayer {
         return lastFrame
     }
 
-    func stop() {
+    func stop(keepPreload: Bool = false) {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
@@ -673,7 +710,11 @@ final class DouyinNativePlayer {
         player.pause()
         player.replaceCurrentItem(with: nil)
         item = nil
+        currentURL = nil
         lastFrame = nil
         isPlaying = false
+        if !keepPreload {
+            clearPreload()
+        }
     }
 }

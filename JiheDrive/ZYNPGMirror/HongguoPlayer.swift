@@ -18,6 +18,9 @@ final class HongguoPlayer {
     ])
     private var item: AVPlayerItem?
     private var currentURL: URL?
+    /// 下一集预热缓存：切集时直接复用已加载 metadata/缓冲的 AVPlayerItem。
+    private var preloadedURL: URL?
+    private var preloadedItem: AVPlayerItem?
     private var endObserver: NSObjectProtocol?
     private var progressObserver: Any?
     private var statusObservation: NSKeyValueObservation?
@@ -65,7 +68,8 @@ final class HongguoPlayer {
 
     init() {
         player.actionAtItemEnd = .pause
-        player.automaticallyWaitsToMinimizeStalling = true
+        // 关闭起播前长时间等待，有首帧即可秒开；后续依赖轻量前向缓冲保持流畅。
+        player.automaticallyWaitsToMinimizeStalling = false
         statusObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             // 只记录真实状态；`isPlaying` 是用户的意图（暂停 / 继续），不能被缓冲卡住改写，
             // 否则卡顿恢复后 SET 就再也暂停不了。
@@ -76,13 +80,37 @@ final class HongguoPlayer {
         }
     }
 
+    /// 预热下一集播放项（仅加载 asset 元数据并开启轻量前向缓冲，不抢占当前播放）。
+    func preload(url: URL) {
+        if currentURL == url || preloadedURL == url { return }
+        let asset = AVURLAsset(url: url)
+        let candidate = AVPlayerItem(asset: asset)
+        candidate.preferredForwardBufferDuration = 2.0
+        preloadedURL = url
+        preloadedItem = candidate
+        asset.loadValuesAsynchronously(forKeys: ["playable", "tracks", "duration"], completionHandler: nil)
+    }
+
+    func clearPreload() {
+        preloadedURL = nil
+        preloadedItem = nil
+    }
+
     /// - Parameter startAt: 续播位置（秒）。大于 0 时先定位到该处再起播。
     func load(url: URL, autoplay: Bool, startAt seconds: Double = 0) {
-        stop()
+        let reusedItem: AVPlayerItem?
+        if preloadedURL == url, let cached = preloadedItem {
+            reusedItem = cached
+            preloadedURL = nil
+            preloadedItem = nil
+        } else {
+            reusedItem = nil
+        }
+        stop(keepPreload: true)
         hasDeliveredFrames = false
         currentURL = url
-        let newItem = AVPlayerItem(url: url)
-        newItem.preferredForwardBufferDuration = 8
+        let newItem = reusedItem ?? AVPlayerItem(url: url)
+        newItem.preferredForwardBufferDuration = 2.0
         newItem.add(output)
         item = newItem
         player.replaceCurrentItem(with: newItem)
@@ -104,12 +132,17 @@ final class HongguoPlayer {
         guard autoplay else { return }
         isPlaying = true
         let resume = seconds.isFinite && seconds > 0.5
-        let target = CMTime(seconds: resume ? seconds : 0, preferredTimescale: 600)
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            // 定位期间用户可能已经按了暂停，那就不要再自己响起来。
-            guard let self, self.isPlaying else { return }
-            self.player.play()
-            self.startBackgroundReaderIfNeeded()
+        if resume {
+            let target = CMTime(seconds: seconds, preferredTimescale: 600)
+            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                guard let self, self.isPlaying else { return }
+                self.player.play()
+                self.startBackgroundReaderIfNeeded()
+            }
+        } else {
+            // 从头起播不再多做一次 exact seek(.zero)，减少首帧等待。
+            player.play()
+            startBackgroundReaderIfNeeded()
         }
     }
 
@@ -141,7 +174,7 @@ final class HongguoPlayer {
                     toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
-    func stop() {
+    func stop(keepPreload: Bool = false) {
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
@@ -161,6 +194,9 @@ final class HongguoPlayer {
         player.replaceCurrentItem(with: nil)
         item = nil
         currentURL = nil
+        if !keepPreload {
+            clearPreload()
+        }
     }
 
     // MARK: - 后台取帧

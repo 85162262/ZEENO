@@ -79,6 +79,10 @@ final class AppScreenHost {
 
     /// 当前正在播的那一集的 vid，写历史时要用。
     private var playingVideoID: String?
+    /// 下一集播放地址预取缓存（seriesID|vid -> 本地地址），5 分钟内切集免等接口。
+    private var prefetchedHongguoURLs: [String: (url: URL, at: Date)] = [:]
+    private var prefetchingHongguoKeys: Set<String> = []
+    private var douyinSessionSyncedToken: Int = -1
     /// 本次起播已经解出画面并写过一次历史。真正的“看过”以它为准。
     private var historyRecorded = false
     /// 本次进市场已经读过一次本地记录库。
@@ -2059,6 +2063,25 @@ final class AppScreenHost {
             showStatus("红果核心地址无效，请退出市场后重进")
             return
         }
+        let cacheKey = "\(drama.seriesID)|\(vid)"
+        if let cached = prefetchedHongguoURLs.removeValue(forKey: cacheKey),
+           Date().timeIntervalSince(cached.at) < 300 {
+            state.loading = false
+            state.page = .player
+            state.playing = true
+            state.progress = 0
+            state.status = ""
+            playingVideoID = vid
+            historyRecorded = false
+            let resume = state.resumePosition
+            state.resumePosition = 0
+            player.load(url: cached.url, autoplay: true, startAt: resume)
+            render()
+            onLog?("红果：命中预取秒播 \(drama.title) 第 \(state.episode) 集")
+            prefetchNextHongguoEpisode(for: drama, currentEpisode: state.episode, baseURL: baseURL)
+            return
+        }
+
         state.loading = true
         state.status = "正在准备第 \(state.episode) 集…"
         render()
@@ -2086,6 +2109,7 @@ final class AppScreenHost {
                     self.player.load(url: url, autoplay: true, startAt: resume)
                     self.render()
                     self.onLog?("红果：开始播放 \(drama.title) 第 \(self.state.episode) 集\(resume > 0 ? "（从 \(Int(resume)) 秒续播）" : "")")
+                    self.prefetchNextHongguoEpisode(for: drama, currentEpisode: self.state.episode, baseURL: baseURL)
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -2123,8 +2147,34 @@ final class AppScreenHost {
         if player.isPlaying { saveProgress() }
         state.episode = next
         state.resumePosition = 0
-        player.stop()
+        player.stop(keepPreload: true)
         startPlayback()
+    }
+
+    private func prefetchNextHongguoEpisode(for drama: HongguoDrama, currentEpisode: Int, baseURL: URL) {
+        let nextEpisode = currentEpisode + 1
+        guard nextEpisode <= max(1, drama.episodeTotal),
+              let nextVid = drama.videoID(forEpisode: nextEpisode) else { return }
+        let key = "\(drama.seriesID)|\(nextVid)"
+        if let cached = prefetchedHongguoURLs[key], Date().timeIntervalSince(cached.at) < 300 {
+            player.preload(url: cached.url)
+            return
+        }
+        guard !prefetchingHongguoKeys.contains(key) else { return }
+        prefetchingHongguoKeys.insert(key)
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                DispatchQueue.main.async { self.prefetchingHongguoKeys.remove(key) }
+            }
+            guard let info = try? await self.api.playInfo(seriesID: drama.seriesID, vid: nextVid, range: true),
+                  let url = Self.mediaURL(path: info.path, base: baseURL) else { return }
+            DispatchQueue.main.async {
+                guard self.isActive, self.state.selected?.seriesID == drama.seriesID else { return }
+                self.prefetchedHongguoURLs[key] = (url: url, at: Date())
+                self.player.preload(url: url)
+            }
+        }
     }
 
     private func playNextEpisode() {
@@ -2546,6 +2596,14 @@ final class AppScreenHost {
         }
         state.douyinLoginRequired = false
         state.douyinError = ""
+        // 本机已保存登录态时直接拉推荐流，省掉进入抖音前多一次串行 fetchSession 等待；
+        // 若核心侧会话已失效，loadDouyinFeed 会收到 .loginRequired 自动回退到重新注入流程。
+        if DouyinAccountStore.shared.hasSession {
+            state.douyinLoggedIn = true
+            state.douyinFeedLoading = false
+            loadDouyinFeed(reset: true, token: token)
+            return
+        }
         state.douyinFeedLoading = true
         if state.douyinItems.isEmpty { state.douyinLoading = true }
         render()
@@ -2570,6 +2628,7 @@ final class AppScreenHost {
     }
 
     private func syncStoredDouyinSessionAndLoadFeed(token: Int) {
+        douyinSessionSyncedToken = token
         let store = DouyinAccountStore.shared
         guard store.hasSession else {
             state.douyinLoggedIn = false
@@ -2644,6 +2703,10 @@ final class AppScreenHost {
                 case .failure(let error):
                     self.state.douyinLoading = false
                     if let restError = error as? DouyinRestError, case .loginRequired = restError {
+                        if DouyinAccountStore.shared.hasSession, self.douyinSessionSyncedToken != currentToken {
+                            self.syncStoredDouyinSessionAndLoadFeed(token: currentToken)
+                            return
+                        }
                         self.douyinPlayer.stop()
                         self.state.douyinLoggedIn = false
                         self.state.douyinLoginRequired = true
@@ -2807,7 +2870,7 @@ final class AppScreenHost {
         state.douyinError = ""
         state.douyinLiked = item.isLiked ?? false
         state.douyinProgress = 0
-        douyinPlayer.stop()
+        douyinPlayer.stop(keepPreload: true)
 
         // 推荐流条目自带新鲜 mp4 直链：直接起播，不再等一次详情解析。
         if item.isFeedItem == true, let stream = item.lastStreamURL, let url = URL(string: stream) {
@@ -2919,7 +2982,20 @@ final class AppScreenHost {
         }
         douyinPlayer.load(url: media.streamURL, referer: media.referer, autoplay: true)
         render()
+        preloadNextDouyinItems(from: index)
         prefetchDouyinIfNeeded()
+    }
+
+    private func preloadNextDouyinItems(from currentIndex: Int) {
+        for offset in 1...2 {
+            let nextIdx = currentIndex + offset
+            guard state.douyinItems.indices.contains(nextIdx) else { break }
+            let nextItem = state.douyinItems[nextIdx]
+            guard nextItem.isFeedItem == true,
+                  let stream = nextItem.lastStreamURL,
+                  let url = URL(string: stream) else { continue }
+            douyinPlayer.preload(url: url, referer: nextItem.lastReferer)
+        }
     }
 
     private func retryDouyinItemWithDetail(item: DouyinQueueItem, index: Int, reason: String) {
