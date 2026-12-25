@@ -131,22 +131,18 @@ func (r *Resolver) Search(ctx context.Context, keyword, cursor, searchID string,
 		maxBytes = r.opts.MaxPlaySize
 	}
 
+	// 通道冷却只用来决定优先顺序，不再把搜索整个锁死 5 分钟：
+	// 每次用户主动搜索都会实际尝试两条通道，避免“点了搜索只能等倒计时”的体验。
 	channels := []string{"aweme_general", "aweme_video_web"}
 	generalBlocked := searchEndpointBlocked("aweme_general")
 	videoBlocked := searchEndpointBlocked("aweme_video_web")
-	if generalBlocked && videoBlocked {
-		return nil, fmt.Errorf("%w：两个搜索通道都在冷却，请约 5 分钟后再试", ErrSearchVerify)
-	}
-	if generalBlocked {
+	if generalBlocked || (videoBlocked && !generalBlocked) {
 		channels = []string{"aweme_video_web", "aweme_general"}
 	}
 
 	var candidate *SearchPage
 	var verifyErr error
 	for _, channel := range channels {
-		if searchEndpointBlocked(channel) {
-			continue
-		}
 		page, err := r.searchChannel(ctx, channel, keyword, cursor, searchID, count, maxBytes)
 		if err == nil {
 			clearSearchEndpointCooldown(channel)
@@ -176,7 +172,7 @@ func (r *Resolver) Search(ctx context.Context, keyword, cursor, searchID string,
 		return candidate, nil
 	}
 	if verifyErr != nil {
-		return nil, fmt.Errorf("%w（verify_check）：短时间连续搜索容易触发，已自动冷却 5 分钟，请稍后再试", ErrSearchVerify)
+		return nil, fmt.Errorf("%w（verify_check）：短时间连续翻页或高频搜索容易触发，请稍后再试", ErrSearchVerify)
 	}
 	return &SearchPage{Items: []FeedItem{}, NextCursor: cursor}, nil
 }

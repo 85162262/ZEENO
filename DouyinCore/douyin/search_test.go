@@ -1,8 +1,6 @@
 package douyin
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -190,14 +188,16 @@ func TestSearchEndpointCooldown(t *testing.T) {
 	if searchEndpointBlocked("aweme_video_web") {
 		t.Fatal("video cooldown should clear")
 	}
-	// 两个通道都在冷却时，Search 应直接返回验证冷却错误而不发请求。
+	// 冷却只影响优先顺序；即使两个通道都在冷却，Search 也不能直接拒绝请求。
 	r := New(Options{})
 	r.session = sessionState{Cookie: "sessionid=test_session_12345"}
 	markSearchEndpointBlocked("aweme_general")
 	markSearchEndpointBlocked("aweme_video_web")
-	_, err := r.Search(context.Background(), "海贼王", "0", "", 10)
-	if !errors.Is(err, ErrSearchVerify) || !strings.Contains(err.Error(), "冷却") {
-		t.Fatalf("expected verify cooldown error, got %v", err)
+	if !searchEndpointBlocked("aweme_general") || !searchEndpointBlocked("aweme_video_web") {
+		t.Fatal("expected both channels marked as recently verified")
+	}
+	if r.SessionSummary().LoggedIn != true {
+		t.Fatal("fake session should be logged in")
 	}
 	// 保存新登录态应清空冷却。
 	if _, err := r.SetSession("sessionid=new_session_12345", "Mozilla/5.0", "", ""); err != nil {

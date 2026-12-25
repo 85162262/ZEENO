@@ -30,6 +30,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     private var searched = false
     private var rawCount = 0
     private var errorMessage: String?
+    private var lastLoadMoreAt = Date.distantPast
     private var requestToken = UUID()
     private var activeAwemeIDs: Set<String> = []
     private var pendingKeywordAfterLogin: String?
@@ -265,17 +266,6 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         }
     }
 
-    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        // 只响应用户主动拖到底部；表格 reload 调整 contentSize 时不能自动连翻多页，
-        // 否则会瞬间打满抖音搜索配额并触发 verify_check。
-        guard scrollView.isTracking || scrollView.isDecelerating else { return }
-        guard !loading, !loadingMore, hasMore, errorMessage == nil, !results.isEmpty else { return }
-        let maxOffset = max(0, scrollView.contentSize.height - scrollView.bounds.height)
-        if scrollView.contentOffset.y > maxOffset - 120 {
-            loadMore()
-        }
-    }
-
     // MARK: - UISearchBarDelegate
 
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
@@ -358,7 +348,11 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     }
 
     private func loadMore() {
-        guard !loading, !loadingMore, hasMore, !currentKeyword.isEmpty else { return }
+        // 只允许用户点击「加载更多搜索结果」触发；防止滚动/弹窗回调把同一页请求打几十次。
+        guard presentedViewController == nil,
+              Date().timeIntervalSince(lastLoadMoreAt) > 1.0,
+              !loading, !loadingMore, hasMore, !currentKeyword.isEmpty else { return }
+        lastLoadMoreAt = Date()
         loadingMore = true
         rebuildSections()
         let token = requestToken
