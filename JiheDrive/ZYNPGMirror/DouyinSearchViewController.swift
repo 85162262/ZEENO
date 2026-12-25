@@ -9,6 +9,12 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         case info(String)
         case result(Int)
         case loadMore
+        case verify
+    }
+
+    private enum VerifyRetry {
+        case search(keyword: String, token: UUID)
+        case loadMore(token: UUID)
     }
 
     private struct Section {
@@ -34,6 +40,8 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     private var requestToken = UUID()
     private var activeAwemeIDs: Set<String> = []
     private var pendingKeywordAfterLogin: String?
+    private var needsVerification = false
+    private var pendingVerifyRetry: VerifyRetry?
 
     init() {
         super.init(style: .insetGrouped)
@@ -54,7 +62,16 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             target: self,
             action: #selector(handleBackTapped)
         )
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "去验证",
+            style: .plain,
+            target: self,
+            action: #selector(handleVerifyTapped)
+        )
         view.backgroundColor = .systemGroupedBackground
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
+        tableView.refreshControl = refresh
         tableView.keyboardDismissMode = .onDrag
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 76
@@ -77,6 +94,26 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         } else {
             dismiss(animated: true)
         }
+    }
+
+    @objc private func handleVerifyTapped() {
+        let keyword = currentKeyword.isEmpty
+            ? (searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            : currentKeyword
+        openVerification(keyword: keyword, retry: pendingVerifyRetry)
+    }
+
+    @objc private func handleRefresh() {
+        let keyword = (currentKeyword.isEmpty
+            ? (searchBar.text ?? "")
+            : currentKeyword).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else {
+            tableView.refreshControl?.endRefreshing()
+            return
+        }
+        searchBar.text = keyword
+        runSearch(keyword, force: true)
+        tableView.refreshControl?.endRefreshing()
     }
 
     override func viewDidLayoutSubviews() {
@@ -125,6 +162,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                 rows = [.info("正在搜索「\(currentKeyword)」…")]
             } else if let errorMessage, results.isEmpty {
                 rows = [.info("搜索失败：\(errorMessage)")]
+                if needsVerification { rows.append(.verify) }
             } else if results.isEmpty {
                 if rawCount > 0 {
                     rows = [.info("抖音返回了 \(rawCount) 条结果，但没有解析到可播放的视频流，换一个关键词或稍后重试。")]
@@ -133,8 +171,11 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                 }
             } else {
                 header = "搜索结果 · \(results.count) 条"
-                footer = "点一条结果：从这条开始依次播放搜索结果，全部播完自动回推荐流。"
+                footer = "点一条结果：从这条开始依次播放搜索结果，全部播完自动回推荐流。\n已加载结果会缓存在本机；下拉可强制重新搜索。"
                 rows = results.indices.map { Row.result($0) }
+                if needsVerification {
+                    rows.append(.verify)
+                }
                 if hasMore {
                     rows.append(.loadMore)
                 }
@@ -157,6 +198,8 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         searched = false
         rawCount = 0
         errorMessage = nil
+        needsVerification = false
+        pendingVerifyRetry = nil
         rebuildSections()
     }
 
@@ -239,6 +282,16 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             cell.accessoryType = .none
             cell.selectionStyle = loadingMore ? .none : .default
             return cell
+        case .verify:
+            let cell = plainCell(tableView, id: "verify")
+            cell.textLabel?.text = "去抖音网页完成搜索验证"
+            cell.textLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+            cell.textLabel?.textColor = .systemOrange
+            cell.textLabel?.textAlignment = .center
+            cell.imageView?.image = nil
+            cell.accessoryType = .none
+            cell.selectionStyle = .default
+            return cell
         }
     }
 
@@ -263,6 +316,8 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             castResult(at: index)
         case .loadMore:
             loadMore()
+        case .verify:
+            openVerification(keyword: currentKeyword, retry: pendingVerifyRetry)
         }
     }
 
@@ -281,7 +336,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
 
     // MARK: - 搜索
 
-    private func runSearch(_ rawKeyword: String) {
+    private func runSearch(_ rawKeyword: String, force: Bool = false) {
         let keyword = rawKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
         guard ensureLoggedIn() else {
@@ -290,12 +345,34 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         }
 
         DouyinSearchQueueStore.shared.addHistory(keyword)
-        AppDebugLog.shared.log(.douyin, "搜索开始：keyword=「\(keyword)」")
+
+        if !force, let cached = DouyinSearchCacheStore.shared.load(keyword: keyword) {
+            currentKeyword = keyword
+            searched = true
+            loading = false
+            loadingMore = false
+            errorMessage = nil
+            needsVerification = false
+            pendingVerifyRetry = nil
+            results = cached.items
+            nextCursor = cached.nextCursor
+            searchID = cached.searchID
+            hasMore = cached.hasMore
+            rawCount = cached.rawCount
+            requestToken = UUID()
+            rebuildSections()
+            AppDebugLog.shared.log(.douyin, "搜索缓存命中：keyword=「\(keyword)」items=\(cached.items.count) cursor=\(cached.nextCursor) has_more=\(cached.hasMore)")
+            return
+        }
+
+        AppDebugLog.shared.log(.douyin, "搜索开始：keyword=「\(keyword)」\(force ? "（强制刷新）" : "")")
         currentKeyword = keyword
         searched = true
         loading = true
         loadingMore = false
         errorMessage = nil
+        needsVerification = false
+        pendingVerifyRetry = nil
         results = []
         nextCursor = "0"
         searchID = ""
@@ -320,7 +397,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     }
 
     private func performSearch(keyword: String, cursor: String, searchID: String, token: UUID) {
-        DouyinRestClient.shared.search(keyword: keyword, cursor: cursor, searchID: searchID, count: 10) { [weak self] result in
+        DouyinRestClient.shared.search(keyword: keyword, cursor: cursor, searchID: searchID, count: 20) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.requestToken == token else { return }
                 self.loading = false
@@ -333,14 +410,31 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                     self.hasMore = page.hasMore && !page.items.isEmpty
                     self.rawCount = page.rawCount
                     self.errorMessage = nil
+                    self.needsVerification = false
+                    self.pendingVerifyRetry = nil
                     AppDebugLog.shared.log(.douyin, "搜索完成：keyword=「\(keyword)」source=\(page.source) raw=\(page.rawCount) items=\(page.items.count) nil=\(page.nilType.isEmpty ? "-" : page.nilType)/\(page.nilItem.isEmpty ? "-" : page.nilItem) has_more=\(page.hasMore)")
+                    self.saveCurrentSearchCache()
                     self.rebuildSections()
                 case .failure(let error):
                     AppDebugLog.shared.log(.douyin, "搜索失败：keyword=「\(keyword)」错误=\(error.localizedDescription)")
                     self.errorMessage = error.localizedDescription
-                    self.rebuildSections()
-                    if let restError = error as? DouyinRestError, case .loginRequired = restError {
-                        self.offerLogin(message: error.localizedDescription)
+                    if self.isSearchVerifyError(error) {
+                        self.needsVerification = true
+                        self.pendingVerifyRetry = .search(keyword: keyword, token: token)
+                        self.rebuildSections()
+                        self.presentVerifyAlert(
+                            title: "搜索被抖音验证拦截",
+                            message: error.localizedDescription,
+                            keyword: keyword,
+                            retry: self.pendingVerifyRetry
+                        )
+                    } else {
+                        self.needsVerification = false
+                        self.pendingVerifyRetry = nil
+                        self.rebuildSections()
+                        if let restError = error as? DouyinRestError, case .loginRequired = restError {
+                            self.offerLogin(message: error.localizedDescription)
+                        }
                     }
                 }
             }
@@ -358,7 +452,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         let token = requestToken
         let cursor = nextCursor
         let sid = searchID
-        DouyinRestClient.shared.search(keyword: currentKeyword, cursor: cursor, searchID: sid, count: 10) { [weak self] result in
+        DouyinRestClient.shared.search(keyword: currentKeyword, cursor: cursor, searchID: sid, count: 20) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, self.requestToken == token else { return }
                 self.loadingMore = false
@@ -369,14 +463,105 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                     self.nextCursor = page.nextCursor
                     self.searchID = page.searchID
                     self.hasMore = page.hasMore && !page.items.isEmpty
+                    self.needsVerification = false
+                    self.pendingVerifyRetry = nil
                     AppDebugLog.shared.log(.douyin, "加载更多：keyword=「\(self.currentKeyword)」source=\(page.source) raw=\(page.rawCount) items=\(page.items.count) 总=\(self.results.count)")
+                    self.saveCurrentSearchCache()
                     self.rebuildSections()
                 case .failure(let error):
                     AppDebugLog.shared.log(.douyin, "加载更多失败：keyword=「\(self.currentKeyword)」错误=\(error.localizedDescription)")
-                    self.rebuildSections()
-                    self.presentAlert(title: "加载更多失败", message: error.localizedDescription)
+                    if self.isSearchVerifyError(error) {
+                        self.needsVerification = true
+                        self.pendingVerifyRetry = .loadMore(token: token)
+                        self.rebuildSections()
+                        self.presentVerifyAlert(
+                            title: "加载更多被抖音验证拦截",
+                            message: error.localizedDescription,
+                            keyword: self.currentKeyword,
+                            retry: self.pendingVerifyRetry
+                        )
+                    } else {
+                        self.rebuildSections()
+                        self.presentAlert(title: "加载更多失败", message: error.localizedDescription)
+                    }
                 }
             }
+        }
+    }
+
+    private func isSearchVerifyError(_ error: Error) -> Bool {
+        let message = error.localizedDescription
+        if message.contains("verify_check") || message.contains("需要验证") || message.contains("搜索验证") {
+            return true
+        }
+        if let restError = error as? DouyinRestError, case .rateLimited(let msg) = restError {
+            return msg.contains("verify") || msg.contains("验证")
+        }
+        return false
+    }
+
+    private func saveCurrentSearchCache() {
+        guard !currentKeyword.isEmpty, !results.isEmpty else { return }
+        DouyinSearchCacheStore.shared.save(
+            keyword: currentKeyword,
+            items: results,
+            nextCursor: nextCursor,
+            searchID: searchID,
+            hasMore: hasMore,
+            rawCount: rawCount
+        )
+    }
+
+    // MARK: - 抖音搜索验证入口
+
+    private func openVerification(keyword: String, retry: VerifyRetry?) {
+        guard presentedViewController == nil else { return }
+        let vc = DouyinLoginViewController(mode: .verify(keyword: keyword))
+        vc.onFinished = { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                self?.handleVerificationFinished()
+            }
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
+    }
+
+    private func presentVerifyAlert(title: String, message: String, keyword: String, retry: VerifyRetry?) {
+        let alert = UIAlertController(
+            title: title,
+            message: message + "\n\n可以打开抖音网页完成滑块/验证码，完成后会自动同步并重试当前操作。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "去验证", style: .default) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.openVerification(keyword: keyword, retry: retry)
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func handleVerificationFinished() {
+        let retry = pendingVerifyRetry
+        pendingVerifyRetry = nil
+        needsVerification = false
+        guard presentedViewController == nil else { return }
+        rebuildSections()
+        if let retry = retry {
+            switch retry {
+            case .search(let keyword, let token):
+                guard token == requestToken, keyword == currentKeyword, !keyword.isEmpty else { return }
+                searchBar.text = keyword
+                runSearch(keyword, force: true)
+            case .loadMore(let token):
+                guard token == requestToken else { return }
+                lastLoadMoreAt = .distantPast
+                loadMore()
+            }
+        } else if searched && results.isEmpty && !currentKeyword.isEmpty {
+            searchBar.text = currentKeyword
+            runSearch(currentKeyword, force: true)
         }
     }
 

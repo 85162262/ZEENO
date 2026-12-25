@@ -100,6 +100,81 @@ final class DouyinSearchQueueStore {
     }
 }
 
+/// 搜索结果本地缓存：同一个关键词再次搜索时直接显示上次已加载的结果，
+/// 不重复请求抖音；下拉刷新可强制重新拉取并覆盖缓存。
+struct DouyinSearchCacheEntry: Codable {
+    let keyword: String
+    let items: [DouyinQueueItem]
+    let nextCursor: String
+    let searchID: String
+    let hasMore: Bool
+    let rawCount: Int
+    let updatedAt: Date
+}
+
+final class DouyinSearchCacheStore {
+    static let shared = DouyinSearchCacheStore()
+
+    private let storageKey = "douyinSearchResultCacheV1"
+    private let maxEntries = 20
+    private let maxItems = 200
+
+    private init() {}
+
+    private func storageKey(for keyword: String) -> String {
+        keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private func loadAll() -> [String: DouyinSearchCacheEntry] {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let map = try? JSONDecoder().decode([String: DouyinSearchCacheEntry].self, from: data) else {
+            return [:]
+        }
+        return map
+    }
+
+    private func saveAll(_ map: [String: DouyinSearchCacheEntry]) {
+        guard let data = try? JSONEncoder().encode(map) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    func load(keyword: String) -> DouyinSearchCacheEntry? {
+        let key = storageKey(for: keyword)
+        guard !key.isEmpty else { return nil }
+        return loadAll()[key]
+    }
+
+    func save(keyword: String, items: [DouyinQueueItem], nextCursor: String,
+              searchID: String, hasMore: Bool, rawCount: Int) {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = storageKey(for: trimmed)
+        guard !key.isEmpty, !items.isEmpty else { return }
+        var all = loadAll()
+        all[key] = DouyinSearchCacheEntry(
+            keyword: trimmed,
+            items: Array(items.prefix(maxItems)),
+            nextCursor: nextCursor,
+            searchID: searchID,
+            hasMore: hasMore,
+            rawCount: rawCount,
+            updatedAt: Date()
+        )
+        if all.count > maxEntries {
+            let kept = all.sorted { $0.value.updatedAt > $1.value.updatedAt }.prefix(maxEntries)
+            all = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        }
+        saveAll(all)
+    }
+
+    func remove(keyword: String) {
+        let key = storageKey(for: keyword)
+        guard !key.isEmpty else { return }
+        var all = loadAll()
+        all.removeValue(forKey: key)
+        saveAll(all)
+    }
+}
+
 struct DouyinSearchPage {
     let items: [DouyinQueueItem]
     let nextCursor: String
@@ -365,7 +440,7 @@ final class DouyinRestClient {
     }
 
     /// 关键词搜索抖音视频。第一页 cursor 传 "0"、search_id 传空；续页带回上一页的 cursor/search_id。
-    func search(keyword: String, cursor: String = "0", searchID: String = "", count: Int = 10,
+    func search(keyword: String, cursor: String = "0", searchID: String = "", count: Int = 20,
                 completion: @escaping (Result<DouyinSearchPage, Error>) -> Void) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {

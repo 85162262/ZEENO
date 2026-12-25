@@ -9,8 +9,14 @@ import WebKit
 /// - 登录成功后定时轮询自动检测 `sessionid`，无需手动复制 Cookie；
 /// - Cookie 只保存在本机钥匙串 + 本机 127.0.0.1 核心，不上传外部服务器。
 final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    enum Mode {
+        case login
+        case verify(keyword: String)
+    }
+
     var onFinished: (() -> Void)?
 
+    private let mode: Mode
     private let webView: WKWebView
     private let hintLabel = UILabel()
     private let loadingView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
@@ -20,10 +26,30 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
     private var pollTimer: Timer?
     private var syncing = false
     private var didAutoAttempt = false
-    private let startURL = URL(string: "https://www.douyin.com/?recommend=1")!
     private let pageLoadStartedAt = Date()
 
-    init() {
+    private var isVerifyMode: Bool {
+        if case .verify = mode { return true }
+        return false
+    }
+
+    private var startURL: URL {
+        switch mode {
+        case .login:
+            return URL(string: "https://www.douyin.com/?recommend=1")!
+        case .verify(let keyword):
+            let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return URL(string: "https://www.douyin.com/")! }
+            var allowed = CharacterSet.urlPathAllowed
+            allowed.remove(charactersIn: "/?#")
+            let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? trimmed
+            return URL(string: "https://www.douyin.com/search/\(encoded)?type=video")
+                ?? URL(string: "https://www.douyin.com/")!
+        }
+    }
+
+    init(mode: Mode = .login) {
+        self.mode = mode
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -41,11 +67,12 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "登录抖音"
+        title = isVerifyMode ? "抖音搜索验证" : "登录抖音"
         view.backgroundColor = .systemBackground
 
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: "关闭", style: .plain, target: self, action: #selector(closeTapped))
-        let right = UIBarButtonItem(title: "已登录 · 同步", style: .done, target: self, action: #selector(syncTapped))
+        let rightTitle = isVerifyMode ? "验证完成 · 继续" : "已登录 · 同步"
+        let right = UIBarButtonItem(title: rightTitle, style: .done, target: self, action: #selector(syncTapped))
         navigationItem.rightBarButtonItem = right
         rightButton = right
 
@@ -59,7 +86,9 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         hintLabel.font = .systemFont(ofSize: 12, weight: .regular)
         hintLabel.textColor = .secondaryLabel
         hintLabel.textAlignment = .center
-        hintLabel.text = "在下方网页登录抖音（短信验证码或扫码均可）。\n检测到登录后会自动把登录态同步到本机核心；Cookie 只存钥匙串，不上传服务器。"
+        hintLabel.text = isVerifyMode
+            ? "在上方抖音网页完成滑块/验证码验证。\n完成后点右上角「验证完成 · 继续」，App 会同步最新 Cookie 并自动重试刚才的搜索；Cookie 只存钥匙串，不上传服务器。"
+            : "在下方网页登录抖音（短信验证码或扫码均可）。\n检测到登录后会自动把登录态同步到本机核心；Cookie 只存钥匙串，不上传服务器。"
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let hintContainer = UIView()
@@ -75,7 +104,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
 
         spinner.startAnimating()
         spinner.translatesAutoresizingMaskIntoConstraints = false
-        loadingLabel.text = "正在加载抖音登录页…"
+        loadingLabel.text = isVerifyMode ? "正在加载抖音搜索验证页…" : "正在加载抖音登录页…"
         loadingLabel.font = .systemFont(ofSize: 14, weight: .medium)
         loadingLabel.textColor = .secondaryLabel
         loadingLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -113,12 +142,16 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         ])
 
         webView.load(URLRequest(url: startURL))
-        startPolling()
+        if !isVerifyMode {
+            startPolling()
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        pollCookies(manual: false)
+        if !isVerifyMode {
+            pollCookies(manual: false)
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -139,6 +172,10 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
     }
 
     @objc private func syncTapped() {
+        if isVerifyMode {
+            syncVerification()
+            return
+        }
         pollCookies(manual: true)
     }
 
@@ -157,6 +194,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
     }
 
     private func handle(cookies: [HTTPCookie], manual: Bool) {
+        guard !isVerifyMode else { return }
         guard !syncing else { return }
         let now = Date()
         let douyinCookies = cookies.filter { cookie in
@@ -197,6 +235,49 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         syncToCore(cookie: header, userAgent: userAgent)
     }
 
+    private func syncVerification() {
+        guard !syncing, isViewLoaded, view.window != nil else { return }
+        syncing = true
+        setSyncingUI(true)
+        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] cookies in
+            DispatchQueue.main.async {
+                self?.handleVerificationCookies(cookies)
+            }
+        }
+    }
+
+    private func handleVerificationCookies(_ cookies: [HTTPCookie]) {
+        let now = Date()
+        let douyinCookies = cookies.filter { cookie in
+            let domain = cookie.domain.lowercased()
+            guard domain.contains("douyin.com") else { return false }
+            guard !cookie.value.isEmpty else { return false }
+            if let expires = cookie.expiresDate, expires <= now { return false }
+            return true
+        }
+        guard !douyinCookies.isEmpty else {
+            finishVerifyFailure("还没有读取到抖音网页 Cookie。请等待验证页加载完成、完成滑块/验证码后，再点「验证完成 · 继续」。")
+            return
+        }
+        let header = Self.buildCookieHeader(douyinCookies)
+        guard DouyinAccountStore.hasLoginCredential(header) else {
+            finishVerifyFailure("当前网页没有抖音登录凭证（sessionid）。请先关闭本页重新登录抖音账号，再做搜索验证。")
+            return
+        }
+        // 验证页沿用账号原来的 UA/核心会话，避免推荐流与搜索的 UA 指纹错配。
+        let userAgent = DouyinAccountStore.shared.userAgent
+        AppDebugLog.shared.log(.douyin, "搜索验证抓取：\(Self.cookieSummary(header))")
+        DouyinAccountStore.shared.saveCredential(cookie: header, userAgent: userAgent)
+        syncToCore(cookie: header, userAgent: userAgent)
+    }
+
+    private func finishVerifyFailure(_ message: String) {
+        syncing = false
+        setSyncingUI(false)
+        AppDebugLog.shared.log(.douyin, "搜索验证未完成：\(message)")
+        presentAlert(title: "还没完成抖音搜索验证", message: message)
+    }
+
     private func syncToCore(cookie: String, userAgent: String) {
         DouyinCoreBridge.shared.start { [weak self] state in
             guard let self else { return }
@@ -209,7 +290,8 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
                     guard let self else { return }
                     switch result {
                     case .success(let info):
-                        AppDebugLog.shared.log(.douyin, "登录态同步成功：uid=\(info.uid) nickname=\(info.nickname) cookies=\(cookie.split(separator: ";").count)")
+                        let logPrefix = self.isVerifyMode ? "搜索验证同步成功" : "登录态同步成功"
+                        AppDebugLog.shared.log(.douyin, "\(logPrefix)：uid=\(info.uid) nickname=\(info.nickname) cookies=\(cookie.split(separator: ";").count)")
                         DouyinAccountStore.shared.updateProfile(nickname: info.nickname, uid: info.uid, notify: false)
                         self.setSyncingUI(false)
                         self.syncing = false
@@ -245,9 +327,10 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
 
     private func setSyncingUI(_ syncing: Bool) {
         rightButton?.isEnabled = !syncing
-        rightButton?.title = syncing ? "同步中…" : "已登录 · 同步"
+        let idleTitle = isVerifyMode ? "验证完成 · 继续" : "已登录 · 同步"
+        rightButton?.title = syncing ? "同步中…" : idleTitle
         if syncing {
-            loadingLabel.text = "正在同步登录态…"
+            loadingLabel.text = isVerifyMode ? "正在同步验证结果…" : "正在同步登录态…"
             spinner.startAnimating()
             loadingView.isHidden = false
         } else {
@@ -309,7 +392,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if !syncing {
-            loadingLabel.text = "正在加载抖音登录页…"
+            loadingLabel.text = isVerifyMode ? "正在加载抖音搜索验证页…" : "正在加载抖音登录页…"
             loadingView.isHidden = false
             spinner.startAnimating()
         }
@@ -320,7 +403,11 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
             loadingView.isHidden = true
             spinner.stopAnimating()
         }
-        pollCookies(manual: false)
+        if isVerifyMode {
+            AppDebugLog.shared.log(.douyin, "搜索验证页加载完成：url=\(webView.url?.absoluteString ?? "-")")
+        } else {
+            pollCookies(manual: false)
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -339,7 +426,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
             return
         }
         spinner.stopAnimating()
-        loadingLabel.text = "登录页加载失败，请检查手机网络后重新打开"
+        loadingLabel.text = isVerifyMode ? "验证页加载失败，请检查手机网络后重新打开" : "登录页加载失败，请检查手机网络后重新打开"
         loadingView.isHidden = false
     }
 
