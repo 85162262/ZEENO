@@ -2776,12 +2776,14 @@ final class ZeehoUltraRenderer {
                                 valueFont: UIFont, unitFont: UIFont, valueColor: UIColor, unitColor: UIColor,
                                 anchor: Anchor, spacing: CGFloat = 4) {
         guard !value.isEmpty else { return }
-        if unit.isEmpty {
+        // 无传感器/无数据时显示纯 “--”，不要拼成 “--℃”。
+        let displayUnit = value == "--" ? "" : unit
+        if displayUnit.isEmpty {
             drawText(value, x: x, yCenter: yCenter, font: valueFont, color: valueColor, anchor: anchor)
             return
         }
         let vSz = (value as NSString).size(withAttributes: [.font: valueFont])
-        let uSz = (unit as NSString).size(withAttributes: [.font: unitFont])
+        let uSz = (displayUnit as NSString).size(withAttributes: [.font: unitFont])
         let totalW = vSz.width + spacing + uSz.width
         let startX: CGFloat
         switch anchor {
@@ -2791,7 +2793,7 @@ final class ZeehoUltraRenderer {
         }
         drawText(value, x: startX, yCenter: yCenter, font: valueFont, color: valueColor, anchor: .left)
         let unitY = yCenter + (vSz.height - uSz.height) * 0.24
-        drawText(unit, x: startX + vSz.width + spacing, yCenter: unitY, font: unitFont, color: unitColor, anchor: .left)
+        drawText(displayUnit, x: startX + vSz.width + spacing, yCenter: unitY, font: unitFont, color: unitColor, anchor: .left)
     }
 
     // MARK: - Helpers

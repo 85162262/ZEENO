@@ -221,7 +221,8 @@ public struct ZeehoMotorState: Equatable, Sendable {
     public var speedRealKmh: Double?
     /// `0x59[2]` 控制器温度（℃），此前误标为电机温度。
     public var controllerTempC: Double?
-    /// `0x59[27]` 电机绕组温度（℃），`0x0A` 等越界原始值按 `[-35, 180]` 过滤为 `nil`。
+    /// `0x59[27]` 电机绕组温度（℃）；AE5i 控制器无电机温度传感器时该字节恒为 `0x42`，
+    /// 按 `raw*0.75-50` 会误算成 `-0.5℃`，解码时已置为 `nil`。
     public var motorTempC: Double?
     public var runState: UInt8
     public var assistGear: UInt8
@@ -815,8 +816,9 @@ public struct ZeehoVehicleState: Equatable, Sendable {
         let current: Double?
         let power: Double?
         let bmsLiveI: Double? = bmsFresh ? bms?.current : nil
-        if motorFresh, let busI = motor?.busCurrent, let busP = motor?.busPowerW,
-           (abs(busP) >= 5.0 || abs(bmsLiveI ?? 0) <= 0.2) {
+        // 控制器在线时，电流/功率以 0x59 控制器上报为准（包括真实 0 W），
+        // 不再因为 <5 W 回落 BMS，否则停车时会把 BMS 静置电流误显示成回充功率。
+        if motorFresh, let busI = motor?.busCurrent, let busP = motor?.busPowerW {
             current = busI
             power = busP
         } else if let bmsI = bmsLiveI {
@@ -962,7 +964,7 @@ public struct ZeehoVehicleTelemetry: Equatable, Sendable {
     public var tripKm: Double?
     /// `0x59[2]` 控制器温度（℃）
     public var controllerTempC: Double?
-    /// `0x59[27]` 电机绕组温度（℃）
+    /// `0x59[27]` 电机绕组温度（℃）；`0x42` 为无传感器占位值，解码后为 `nil`
     public var motorTempC: Double?
     public var batteryTempC: Double?
     /// `0x51[42]` / `[43]` 电芯最高/最低温度（℃）
@@ -1286,9 +1288,10 @@ public final class ZeehoCfDecoder {
             return (0.0...250.0).contains(v) ? v : nil
         }()
 
-        // [2] 控制器温度（℃），[27] 电机绕组温度（℃）
+        // [2] 控制器温度（℃），[27] 电机绕组温度（℃）。
+        // AE5i 无电机温度传感器时 [27] 恒为 0x42，decodeTemp 会得到 -0.5℃，属占位值，不能当真实温度。
         let controllerTemp = Self.decodeTemp(p[2])
-        let motorTemp = Self.decodeTemp(p[27])
+        let motorTemp: Double? = p[27] == 0x42 ? nil : Self.decodeTemp(p[27])
 
         let b3 = p[3]
         let runState = b3 & 0x07

@@ -201,7 +201,9 @@ final class BMSUIManager {
     private func refresh() {
         statusLabel.text = client.status
         liveSummary.update(client.displayReading)
-        BMSLiveStore.shared.update(client.displayReading, enabled: enabledSwitch.isOn)
+        // 只把实时读数写入仪表共享状态；`displayReading` 可能是 5 分钟内的旧值，
+        // 不能刷新 `updatedAt`，否则 BMS 断开后仪表还会拿旧数据覆盖总线电量/电压。
+        BMSLiveStore.shared.update(client.freshReading, enabled: enabledSwitch.isOn)
         // 设备扫描结果变化时，让当前打开的设备列表立即重建行。
         visibleDevicesPage?.reload()
         // 让当前打开的 BMS 设置页重新取行数据。

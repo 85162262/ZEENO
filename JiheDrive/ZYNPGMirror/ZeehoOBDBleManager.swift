@@ -727,7 +727,14 @@ final class ZeehoOBDBleManager: NSObject, CBCentralManagerDelegate, CBPeripheral
         for frame in frames {
             decoder.decode(frame, now: now)
         }
-        let telemetry = decoder.currentState.toTelemetry(at: now)
+        var telemetry = decoder.currentState.toTelemetry(at: now)
+        // 连接蓝牙 BMS 时，仪表电量/电压以 BMS 实时读数为准；断开或超时后自动回退 0x49/0x59。
+        if let liveBMS = BMSLiveStore.shared.liveTelemetrySample(at: Date(timeIntervalSince1970: now)) {
+            telemetry.soc = liveBMS.soc
+            telemetry.availableSoc = liveBMS.soc
+            telemetry.voltageV = liveBMS.voltage
+            telemetry.batteryTimestamp = now
+        }
         let framesCount = parser.totalFrames
         let failuresCount = parser.sumFailures
         let lastAddr = parser.lastAddr

@@ -16,12 +16,22 @@ final class BMSLiveStore: ObservableObject {
     /// 用于按时间回溯剩余电量的小历史，仅保留最近 6 小时。
     private(set) var history: [BMSLivePoint] = []
     private var lastHistoryAt = Date.distantPast
+    /// BLE 回调在后台队列写入，仪表 OBD 队列也会读取，状态统一加锁。
+    private let stateLock = NSRecursiveLock()
 
     private init() {}
 
+    private func withStateLock<T>(_ body: () -> T) -> T {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return body()
+    }
+
     var isFresh: Bool {
-        guard let updatedAt else { return false }
-        return Date().timeIntervalSince(updatedAt) <= 15
+        withStateLock {
+            guard let updatedAt else { return false }
+            return Date().timeIntervalSince(updatedAt) <= 15
+        }
     }
 
     func update(_ reading: ANTBMSReading?, enabled: Bool) {
@@ -30,45 +40,69 @@ final class BMSLiveStore: ObservableObject {
             return
         }
         guard let reading else {
-            fresh = false
+            withStateLock { fresh = false }
             return
         }
-        latest = reading
-        updatedAt = Date()
-        fresh = true
+        withStateLock {
+            latest = reading
+            updatedAt = Date()
+            fresh = true
 
-        let now = Date()
-        if now.timeIntervalSince(lastHistoryAt) >= 10 {
-            lastHistoryAt = now
-            history.append(BMSLivePoint(date: now,
-                                        remainingAh: reading.remainingAh,
-                                        voltage: reading.voltage,
-                                        stateOfCharge: reading.stateOfCharge))
-            if history.count > 720 {
-                history.removeFirst(history.count - 720)
-            }
-            let cutoff = now.addingTimeInterval(-6 * 60 * 60)
-            if let firstRecent = history.firstIndex(where: { $0.date >= cutoff }), firstRecent > 0 {
-                history.removeFirst(firstRecent)
+            let now = Date()
+            if now.timeIntervalSince(lastHistoryAt) >= 10 {
+                lastHistoryAt = now
+                history.append(BMSLivePoint(date: now,
+                                            remainingAh: reading.remainingAh,
+                                            voltage: reading.voltage,
+                                            stateOfCharge: reading.stateOfCharge))
+                if history.count > 720 {
+                    history.removeFirst(history.count - 720)
+                }
+                let cutoff = now.addingTimeInterval(-6 * 60 * 60)
+                if let firstRecent = history.firstIndex(where: { $0.date >= cutoff }), firstRecent > 0 {
+                    history.removeFirst(firstRecent)
+                }
             }
         }
     }
 
     func clear() {
-        latest = nil
-        updatedAt = nil
-        fresh = false
-        history.removeAll()
-        lastHistoryAt = .distantPast
+        withStateLock {
+            latest = nil
+            updatedAt = nil
+            fresh = false
+            history.removeAll()
+            lastHistoryAt = .distantPast
+        }
+    }
+
+    /// 仪表遥测专用的实时 BMS 快照；仅在连接有效且 15 秒内收到读数时返回。
+    func liveTelemetrySample(at now: Date = Date()) -> BMSLiveTelemetrySample? {
+        withStateLock {
+            guard fresh, let latest, let updatedAt else { return nil }
+            let age = now.timeIntervalSince(updatedAt)
+            guard age >= -1, age <= 15 else { return nil }
+            guard latest.voltage.isFinite, latest.voltage > 0,
+                  (0...100).contains(latest.stateOfCharge) else { return nil }
+            return BMSLiveTelemetrySample(voltage: latest.voltage,
+                                          soc: Double(latest.stateOfCharge))
+        }
     }
 
     /// 返回最接近指定时刻的历史点，超出容差返回 nil。
     func point(nearest date: Date, tolerance: TimeInterval = 600) -> BMSLivePoint? {
-        guard let point = history.min(by: {
-            abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
-        }) else { return nil }
-        return abs(point.date.timeIntervalSince(date)) <= tolerance ? point : nil
+        withStateLock {
+            guard let point = history.min(by: {
+                abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+            }) else { return nil }
+            return abs(point.date.timeIntervalSince(date)) <= tolerance ? point : nil
+        }
     }
+}
+
+struct BMSLiveTelemetrySample {
+    let voltage: Double
+    let soc: Double
 }
 
 struct BMSLivePoint {
