@@ -359,6 +359,11 @@ func (r *Resolver) fetchWebJSON(ctx context.Context, endpoint string) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	return decodeWebJSON(body, status)
+}
+
+// decodeWebJSON maps Douyin's risk-control and API replies to Go errors.
+func decodeWebJSON(body []byte, status int) (map[string]any, error) {
 	trimmed := strings.TrimSpace(string(body))
 	if status == http.StatusUnauthorized {
 		return nil, ErrLoginRequired

@@ -3,13 +3,32 @@ package douyin
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrEmptyKeyword is returned when a search is requested without a keyword.
 var ErrEmptyKeyword = errors.New("douyin: empty search keyword")
+
+// ErrSearchVerify means Douyin answered status 0 with search_nil_type=verify_check.
+var ErrSearchVerify = errors.New("douyin: search verification required")
+
+const (
+	// 2026-11 实测可用的搜索请求身份：UA 与 query 里的 browser_version 必须一致，
+	// 新版 a_bogus 会把 UA 编进签名。
+	searchUA        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+	searchBaseQuery = "device_platform=webapp&aid=6383&channel=channel_pc_web&pc_client_type=1&version_code=190500&version_name=19.5.0&cookie_enabled=true&screen_width=1920&screen_height=1080&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=130.0.0.0&browser_online=true&engine_name=Blink&engine_version=130.0.0.0&os_name=Windows&os_version=10&cpu_core_num=8&device_memory=8&platform=PC"
+
+	searchVideoEndpoint   = "https://www.douyin.com/aweme/v1/web/search/item/"
+	searchGeneralEndpoint = "https://www.douyin.com/aweme/v1/web/general/search/single/"
+)
+
+var searchRequestSigner = newSearchSigner(searchUA)
 
 // SearchPage is one page of Douyin video search results.
 type SearchPage struct {
@@ -17,18 +36,23 @@ type SearchPage struct {
 	NextCursor string     `json:"cursor"`
 	SearchID   string     `json:"search_id,omitempty"`
 	HasMore    bool       `json:"has_more"`
-	/// RawCount 是接口 data 数组的原始条数，便于区分"接口空结果"与"解析后无可播视频"。
+	// RawCount 是接口 data 数组的原始条数，便于区分"接口空结果"与"解析后无可播视频"。
 	RawCount int    `json:"raw_count,omitempty"`
 	Source   string `json:"source,omitempty"`
+	// NilType / NilItem 是抖音在 status_code=0 且空结果时给出的 search_nil_info。
+	// 常见值：need_login（登录态不被搜索接口接受）、verify_check（搜索风控验证）。
+	NilType string `json:"nil_type,omitempty"`
+	NilItem string `json:"nil_item,omitempty"`
 }
 
 // Search fetches Douyin video search results for keyword using the stored web
 // login session. cursor is the offset returned by the previous page as
-// next_cursor; search_id is the log_pb.impr_id from the previous page. Both are
+// next_cursor; search_id is the logid from the previous page. Both are
 // empty/0 for the first page.
 //
 // The web search endpoint requires a signed-in session; guests receive a
-// login-required error from Douyin.
+// login-required error from Douyin. An empty status-0 reply may instead carry
+// search_nil_info (need_login / verify_check), which is mapped to a clear error.
 func (r *Resolver) Search(ctx context.Context, keyword, cursor, searchID string, count int) (*SearchPage, error) {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
@@ -58,59 +82,187 @@ func (r *Resolver) Search(ctx context.Context, keyword, cursor, searchID string,
 		maxBytes = r.opts.MaxPlaySize
 	}
 
-	// 注意：webBaseQuery 已带 version_code/version_name，搜索 extra 不能重复拼接，
-	// 否则 a_bogus 按重复参数签名，服务端按单值还原后容易校验失败并静默返回空 data。
-	videoExtra := buildSearchExtra(keyword, cursor, searchID, count, "aweme_video_web")
-	videoEndpoint := "https://www.douyin.com/aweme/v1/web/search/item/?" + r.signedWebQuery(videoExtra)
-	root, err := r.fetchWebJSON(ctx, videoEndpoint)
+	// 视频垂搜（与抖音搜索页“视频”tab 相同的参数）。
+	videoPage, videoErr := r.searchAttempt(ctx, searchVideoEndpoint, keyword, cursor, searchID, count, "aweme_video_web", maxBytes, false)
+	if videoErr != nil {
+		if errors.Is(videoErr, ErrLoginRequired) {
+			return nil, fmt.Errorf("%w: 抖音搜索要求重新登录（need_login），请在手机端重新登录抖音并同步登录态", ErrLoginRequired)
+		}
+		if errors.Is(videoErr, ErrSearchVerify) {
+			return nil, videoErr
+		}
+		return nil, videoErr
+	}
+	if len(videoPage.Items) > 0 {
+		return videoPage, nil
+	}
+	// 接口返回了 0 条且没有任何 nil 信息时，再用综合搜索兜底；
+	// 综合结果里只保留可播放的视频卡片。
+	generalPage, generalErr := r.searchAttempt(ctx, searchGeneralEndpoint, keyword, cursor, searchID, count, "aweme_general", maxBytes, false)
+	if generalErr != nil {
+		if errors.Is(generalErr, ErrLoginRequired) {
+			return nil, fmt.Errorf("%w: 抖音搜索要求重新登录（need_login），请在手机端重新登录抖音并同步登录态", ErrLoginRequired)
+		}
+		if errors.Is(generalErr, ErrSearchVerify) {
+			return nil, generalErr
+		}
+		if videoPage != nil && (videoPage.RawCount > 0 || videoPage.NilType != "" || videoPage.NilItem != "") {
+			return videoPage, nil
+		}
+		return nil, generalErr
+	}
+	if len(generalPage.Items) > 0 {
+		return generalPage, nil
+	}
+	if generalPage.RawCount > 0 || generalPage.NilType != "" || generalPage.NilItem != "" {
+		return generalPage, nil
+	}
+	return videoPage, nil
+}
+
+func (r *Resolver) searchAttempt(ctx context.Context, endpoint, keyword, cursor, searchID string, count int, channel string, maxBytes int64, freshFP bool) (*SearchPage, error) {
+	extra := buildSearchExtra(keyword, cursor, searchID, count, channel)
+	fullURL := endpoint + "?" + r.signedSearchQuery(extra, freshFP)
+	root, err := r.fetchSearchJSON(ctx, fullURL)
 	if err != nil {
 		return nil, err
 	}
 	page := r.parseSearchPage(root, cursor, maxBytes)
-	page.Source = "video"
-	if len(page.Items) > 0 {
-		return page, nil
+	if channel == "aweme_general" {
+		page.Source = "general"
+	} else {
+		page.Source = "video"
 	}
+	page.NilType, page.NilItem = searchNilInfo(root)
 
-	// 视频垂搜返回空 data 时，用综合搜索接口兜底（解析时只保留可播放的视频卡片）。
-	generalExtra := buildSearchExtra(keyword, cursor, searchID, count, "aweme_general")
-	generalEndpoint := "https://www.douyin.com/aweme/v1/web/general/search/single/?" + r.signedWebQuery(generalExtra)
-	generalRoot, generalErr := r.fetchWebJSON(ctx, generalEndpoint)
-	if generalErr != nil {
-		return nil, generalErr
-	}
-	generalPage := r.parseSearchPage(generalRoot, cursor, maxBytes)
-	generalPage.Source = "general"
-	if len(generalPage.Items) > 0 {
-		return generalPage, nil
-	}
-	// 两个接口都返回空：优先返回综合搜索分页信息；raw_count 供客户端提示诊断。
-	if generalPage.RawCount > 0 {
-		return generalPage, nil
+	if len(page.Items) == 0 && page.RawCount == 0 {
+		switch {
+		case page.NilType == "need_login":
+			return nil, fmt.Errorf("%w: 抖音返回需要登录（need_login）", ErrLoginRequired)
+		case page.NilType == "verify_check" || page.NilItem == "verify_check":
+			if !freshFP {
+				// 本地保存的 s_v_web_id 可能已过期：用全新 verifyFp + msToken 重试一次。
+				if retry, retryErr := r.searchAttempt(ctx, endpoint, keyword, cursor, searchID, count, channel, maxBytes, true); retryErr == nil {
+					return retry, nil
+				}
+			}
+			return nil, fmt.Errorf("%w: 抖音要求搜索验证（verify_check），请稍后重试，或在手机端重新登录抖音同步新的 Cookie", ErrSearchVerify)
+		}
 	}
 	return page, nil
 }
 
 func buildSearchExtra(keyword, cursor, searchID string, count int, channel string) string {
-	params := []string{
-		"pc_search_top_1_params=" + url.QueryEscape(`{"enable_ai_search_top_1":1}`),
-		"search_channel=" + channel,
-		"enable_history=1",
-		"keyword=" + url.QueryEscape(keyword),
-		"search_source=switch_tab",
-		"query_correct_type=1",
-		"is_filter_search=0",
-		"from_group_id=",
-		"disable_rs=0",
-		"offset=" + url.QueryEscape(cursor),
-		"count=" + strconv.Itoa(count),
-		"need_filter_settings=0",
-		"list_type=single",
+	var params []string
+	if channel == "aweme_general" {
+		first := 0
+		if cursor == "" || cursor == "0" {
+			first = 1
+		}
+		params = []string{
+			"search_channel=aweme_general",
+			"enable_history=" + strconv.Itoa(first),
+			"keyword=" + url.QueryEscape(keyword),
+			"search_source=normal_search",
+			"query_correct_type=1",
+			"is_filter_search=0",
+			"from_group_id=",
+			"offset=" + url.QueryEscape(cursor),
+			"count=" + strconv.Itoa(count),
+			"need_filter_settings=" + strconv.Itoa(first),
+			"list_type=single",
+		}
+	} else {
+		params = []string{
+			"search_channel=aweme_video_web",
+			"keyword=" + url.QueryEscape(keyword),
+			"search_source=normal_search",
+			"query_correct_type=1",
+			"is_filter_search=0",
+			"offset=" + url.QueryEscape(cursor),
+			"count=" + strconv.Itoa(count),
+		}
 	}
 	if searchID != "" {
 		params = append(params, "search_id="+url.QueryEscape(searchID))
 	}
 	return strings.Join(params, "&")
+}
+
+// signedSearchQuery signs a search query with the modern a_bogus signer and
+// the search UA. freshFP ignores the stored s_v_web_id to retry after verify_check.
+func (r *Resolver) signedSearchQuery(extra string, freshFP bool) string {
+	cookies := parseCookieMap(r.mergedCookieHeader())
+	q := searchBaseQuery
+
+	fp := ""
+	if !freshFP {
+		fp = strings.TrimSpace(cookies["s_v_web_id"])
+	}
+	if fp == "" {
+		fp = genVerifyFp()
+	}
+	q += "&verifyFp=" + url.QueryEscape(fp) + "&fp=" + url.QueryEscape(fp)
+
+	if extra != "" {
+		q += "&" + extra
+	}
+
+	ms := ""
+	if !freshFP {
+		ms = strings.TrimSpace(cookies["msToken"])
+	}
+	if ms == "" {
+		ms = randomAlphaNum(107)
+	}
+	q += "&msToken=" + url.QueryEscape(ms)
+	return q + "&a_bogus=" + url.QueryEscape(searchRequestSigner.Sign(q, ""))
+}
+
+func (r *Resolver) doSearchGET(ctx context.Context, rawURL string) ([]byte, int, error) {
+	if !r.isPublicHTTPURL(rawURL) {
+		return nil, 0, ErrUnsafeURL
+	}
+	cookie := r.mergedCookieHeader()
+	if !hasLoginCookie(cookie) {
+		return nil, 0, ErrLoginRequired
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", searchUA)
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	req.Header.Set("Referer", "https://www.douyin.com/")
+	req.Header.Set("Cookie", cookie)
+	if m := parseCookieMap(cookie); m["UIFID"] != "" {
+		req.Header.Set("uifid", m["UIFID"])
+		req.Header.Set("x-tt-argus", "1")
+	}
+	client := r.newHTTPClient(15*time.Second, false)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	// 抖音风控验证有时 HTTP 200 但带验证响应头，body 仍是 status 0 空数据。
+	if resp.Header.Get("X-Vc-Bdturing-Parameters") != "" {
+		return nil, resp.StatusCode, ErrSearchVerify
+	}
+	return body, resp.StatusCode, nil
+}
+
+func (r *Resolver) fetchSearchJSON(ctx context.Context, endpoint string) (map[string]any, error) {
+	body, status, err := r.doSearchGET(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	return decodeWebJSON(body, status)
 }
 
 func (r *Resolver) parseSearchPage(root map[string]any, startCursor string, maxBytes int64) *SearchPage {
@@ -171,6 +323,29 @@ func (r *Resolver) parseSearchPage(root map[string]any, startCursor string, maxB
 				}
 			}
 		}
+		// 综合搜索结果里的分组卡片（sub_card_list）也可能包含视频。
+		if sub, ok := obj["sub_card_list"].([]any); ok {
+			for _, entry := range sub {
+				card, ok := entry.(map[string]any)
+				if !ok {
+					continue
+				}
+				cardInfo, ok := card["card_info"].(map[string]any)
+				if !ok {
+					continue
+				}
+				if info, ok := cardInfo["aweme_info"].(map[string]any); ok {
+					add(info)
+				}
+			}
+		}
+		if list, ok := obj["aweme_list"].([]any); ok {
+			for _, entry := range list {
+				if item, ok := entry.(map[string]any); ok {
+					add(item)
+				}
+			}
+		}
 		// Some responses return video items directly instead of wrapping them
 		// in aweme_info.
 		if _, ok := obj["aweme_id"]; ok {
@@ -210,14 +385,38 @@ func searchRawList(root map[string]any) []any {
 	return nil
 }
 
+func searchNilInfo(root map[string]any) (string, string) {
+	check := func(m map[string]any) (string, string, bool) {
+		info, ok := m["search_nil_info"].(map[string]any)
+		if !ok {
+			return "", "", false
+		}
+		typ := stringValue(info["search_nil_type"])
+		item := stringValue(info["search_nil_item"])
+		if typ != "" || item != "" {
+			return typ, item, true
+		}
+		return "", "", false
+	}
+	if typ, item, ok := check(root); ok {
+		return typ, item
+	}
+	if data, ok := root["data"].(map[string]any); ok {
+		if typ, item, ok := check(data); ok {
+			return typ, item
+		}
+	}
+	return "", ""
+}
+
 func searchLogID(root map[string]any) string {
-	if logPB, ok := root["log_pb"].(map[string]any); ok {
-		if id := stringValue(logPB["impr_id"]); id != "" {
+	if extra, ok := root["extra"].(map[string]any); ok {
+		if id := stringValue(extra["logid"]); id != "" {
 			return id
 		}
 	}
-	if extra, ok := root["extra"].(map[string]any); ok {
-		if id := stringValue(extra["logid"]); id != "" {
+	if logPB, ok := root["log_pb"].(map[string]any); ok {
+		if id := stringValue(logPB["impr_id"]); id != "" {
 			return id
 		}
 	}

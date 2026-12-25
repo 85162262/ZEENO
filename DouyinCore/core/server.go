@@ -475,7 +475,7 @@ func (s *apiServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, douyin.ErrLoginRequired):
 			status = http.StatusUnauthorized
 			message = "抖音登录态已失效，请重新在手机端登录抖音账号"
-		case errors.Is(err, douyin.ErrRateLimited):
+		case errors.Is(err, douyin.ErrRateLimited), errors.Is(err, douyin.ErrSearchVerify):
 			status = http.StatusTooManyRequests
 			message = err.Error()
 		case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):

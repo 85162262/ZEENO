@@ -90,6 +90,9 @@ func TestBuildSearchExtra(t *testing.T) {
 	for _, want := range []string{
 		"keyword=%E8%84%91%E6%B4%9E+%E4%B9%8C%E6%89%98%E9%82%A6",
 		"search_channel=aweme_video_web",
+		"search_source=normal_search",
+		"query_correct_type=1",
+		"is_filter_search=0",
 		"offset=20",
 		"count=10",
 		"search_id=IMPR123",
@@ -98,12 +101,75 @@ func TestBuildSearchExtra(t *testing.T) {
 			t.Fatalf("extra %q missing %q", extra, want)
 		}
 	}
-	// 搜索 extra 不允许重复拼 version_code/version_name（webBaseQuery 已带）。
-	if strings.Contains(extra, "version_code=") || strings.Contains(extra, "version_name=") {
-		t.Fatalf("extra must not duplicate base version params: %q", extra)
+	// 搜索 extra 不允许重复拼 version_code/version_name（base query 已带），
+	// 也不再带会干扰搜索接口的旧参数。
+	for _, banned := range []string{"version_code=", "version_name=", "pc_search_top_1_params=", "disable_rs=", "search_source=switch_tab"} {
+		if strings.Contains(extra, banned) {
+			t.Fatalf("extra must not contain %q: %q", banned, extra)
+		}
 	}
 	general := buildSearchExtra("脑洞 乌托邦", "0", "", 10, "aweme_general")
-	if !strings.Contains(general, "search_channel=aweme_general") {
-		t.Fatalf("general extra missing channel: %q", general)
+	for _, want := range []string{
+		"search_channel=aweme_general",
+		"search_source=normal_search",
+		"enable_history=1",
+		"need_filter_settings=1",
+		"list_type=single",
+	} {
+		if !strings.Contains(general, want) {
+			t.Fatalf("general extra %q missing %q", general, want)
+		}
+	}
+	next := buildSearchExtra("脑洞 乌托邦", "10", "LOGID", 10, "aweme_general")
+	if !strings.Contains(next, "enable_history=0") || !strings.Contains(next, "need_filter_settings=0") || !strings.Contains(next, "search_id=LOGID") {
+		t.Fatalf("general next page extra unexpected: %q", next)
+	}
+}
+
+func TestSearchNilInfoAndLogID(t *testing.T) {
+	root := map[string]any{
+		"status_code": float64(0),
+		"data":        []any{},
+		"extra":       map[string]any{"logid": "20261225230000LOGID"},
+		"search_nil_info": map[string]any{
+			"search_nil_type": "verify_check",
+			"search_nil_item": "verify_check",
+		},
+	}
+	page := New(Options{}).parseSearchPage(root, "0", feedPreferredMaxSize)
+	if page.SearchID != "20261225230000LOGID" || page.RawCount != 0 {
+		t.Fatalf("unexpected page meta: %+v", page)
+	}
+	typ, item := searchNilInfo(root)
+	if typ != "verify_check" || item != "verify_check" {
+		t.Fatalf("nil info = %q/%q", typ, item)
+	}
+	loginRoot := map[string]any{"search_nil_info": map[string]any{"search_nil_type": "need_login"}}
+	if typ, _ := searchNilInfo(loginRoot); typ != "need_login" {
+		t.Fatalf("need_login not detected: %q", typ)
+	}
+}
+
+func TestSignedSearchQueryUsesModernParams(t *testing.T) {
+	r := New(Options{})
+	r.session = sessionState{Cookie: "sessionid=test; ttwid=tt; s_v_web_id=verify_saved"}
+	q := r.signedSearchQuery(buildSearchExtra("猫", "0", "", 10, "aweme_video_web"), false)
+	for _, want := range []string{
+		"browser_version=130.0.0.0",
+		"verifyFp=verify_saved",
+		"search_source=normal_search",
+		"msToken=",
+		"a_bogus=",
+	} {
+		if !strings.Contains(q, want) {
+			t.Fatalf("signed query missing %q: %s", want, q)
+		}
+	}
+	if strings.Contains(q, "verify_saved&fp=verify_saved&verify_saved") {
+		t.Fatalf("unexpected duplicated fp: %s", q)
+	}
+	fresh := r.signedSearchQuery("keyword=x", true)
+	if strings.Contains(fresh, "verifyFp=verify_saved") {
+		t.Fatalf("fresh fp should not reuse stored s_v_web_id: %s", fresh)
 	}
 }

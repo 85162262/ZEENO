@@ -413,7 +413,8 @@ final class DouyinRestClient {
                                       isSearchItem: Bool? = nil) -> DouyinQueueItem? {
         let awemeID = stringValue(data["id"])
         let stream = stringValue(data["stream_url"])
-        guard !awemeID.isEmpty, !stream.isEmpty else { return nil }
+        // 搜索结果卡片有时不直接带 mp4 直链，只要 awemeID 存在就保留，播放时走详情解析取流。
+        guard !awemeID.isEmpty, !stream.isEmpty || isSearchItem == true else { return nil }
         let title = stringValue(data["title"]).isEmpty ? "抖音视频" : stringValue(data["title"])
         let description = stringValue(data["description"]).isEmpty ? title : stringValue(data["description"])
         let authorName = stringValue(data["author_name"])
@@ -426,7 +427,7 @@ final class DouyinRestClient {
             title: title,
             kind: .video,
             input: "https://www.douyin.com/video/\(awemeID)",
-            lastStreamURL: stream,
+            lastStreamURL: stream.isEmpty ? nil : stream,
             lastReferer: referer,
             lastCoverURL: coverURL.isEmpty ? nil : coverURL,
             lastDescription: description,

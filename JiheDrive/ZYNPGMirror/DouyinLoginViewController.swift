@@ -21,6 +21,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
     private var syncing = false
     private var didAutoAttempt = false
     private let startURL = URL(string: "https://www.douyin.com/?recommend=1")!
+    private let pageLoadStartedAt = Date()
 
     init() {
         let config = WKWebViewConfiguration()
@@ -180,6 +181,11 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
             return
         }
         if !manual && didAutoAttempt {
+            return
+        }
+        // 等首页加载完成并留一点时间让抖音网页刷新 s_v_web_id / msToken 等 Cookie，
+        // 否则搜索接口可能拿旧指纹返回 status 0 空结果（verify_check / need_login）。
+        if !manual && (webView.isLoading || Date().timeIntervalSince(pageLoadStartedAt) < 2.5) {
             return
         }
         syncing = true

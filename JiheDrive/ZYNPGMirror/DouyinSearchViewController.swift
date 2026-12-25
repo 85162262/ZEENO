@@ -45,6 +45,14 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         super.viewDidLoad()
         title = "搜索抖音内容"
         navigationItem.largeTitleDisplayMode = .never
+        // 这个页面既可能被 push 进设置导航栈，也可能作为 modal 根页面弹出；
+        // 统一放一个左上角返回按钮，两种情况都能退出。
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "返回",
+            style: .plain,
+            target: self,
+            action: #selector(handleBackTapped)
+        )
         view.backgroundColor = .systemGroupedBackground
         tableView.keyboardDismissMode = .onDrag
         tableView.rowHeight = UITableView.automaticDimension
@@ -57,6 +65,17 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         searchBar.searchTextField.clearButtonMode = .whileEditing
         tableView.tableHeaderView = searchBar
         rebuildSections()
+    }
+
+    @objc private func handleBackTapped() {
+        view.endEditing(true)
+        if let nav = navigationController, nav.viewControllers.count > 1 {
+            nav.popViewController(animated: true)
+        } else if let nav = navigationController, nav.presentingViewController != nil {
+            nav.dismiss(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
     }
 
     override func viewDidLayoutSubviews() {
@@ -383,7 +402,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     }
 
     private func offerLogin(message: String) {
-        let alert = UIAlertController(title: "抖音尚未登录", message: message, preferredStyle: .alert)
+        let alert = UIAlertController(title: "需要刷新抖音登录态", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "去登录", style: .default) { [weak self] _ in
             self?.presentLoginController()
