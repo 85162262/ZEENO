@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.34",
+          "buildVersion": "42",
+          "date": "2026-12-25T07:23:27Z",
+          "localizedDescription": "- 根因：1.0.24 将锁屏/后台自动唤醒全部转交 CarPlayBackgroundEngine 后，后台启动多了一道硬门槛：必须读到匹配 SSID 或 192.168.0.1:10930 探测成功才启动。锁屏下 iOS 不返回 SSID，10930 探测也失败，导致手机已经连上极核 Wi-Fi 仍一直等待，必须切到 App 前台读到 SSID 后才开始投屏。 - 修复：后台引擎改为与前台一致…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.34/ZEENO-1.0.34-unsigned.ipa",
+          "size": 28047601,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.33",
           "buildVersion": "41",
           "date": "2026-12-25T01:16:36Z",
