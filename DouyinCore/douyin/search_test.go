@@ -1,6 +1,8 @@
 package douyin
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -171,5 +173,37 @@ func TestSignedSearchQueryUsesModernParams(t *testing.T) {
 	fresh := r.signedSearchQuery("keyword=x", true)
 	if strings.Contains(fresh, "verifyFp=verify_saved") {
 		t.Fatalf("fresh fp should not reuse stored s_v_web_id: %s", fresh)
+	}
+}
+
+func TestSearchEndpointCooldown(t *testing.T) {
+	resetSearchEndpointCooldown()
+	defer resetSearchEndpointCooldown()
+	if searchEndpointBlocked("aweme_general") || searchEndpointBlocked("aweme_video_web") {
+		t.Fatal("cooldown should start clear")
+	}
+	markSearchEndpointBlocked("aweme_video_web")
+	if !searchEndpointBlocked("aweme_video_web") || searchEndpointBlocked("aweme_general") {
+		t.Fatal("video cooldown should not block general")
+	}
+	clearSearchEndpointCooldown("aweme_video_web")
+	if searchEndpointBlocked("aweme_video_web") {
+		t.Fatal("video cooldown should clear")
+	}
+	// 两个通道都在冷却时，Search 应直接返回验证冷却错误而不发请求。
+	r := New(Options{})
+	r.session = sessionState{Cookie: "sessionid=test_session_12345"}
+	markSearchEndpointBlocked("aweme_general")
+	markSearchEndpointBlocked("aweme_video_web")
+	_, err := r.Search(context.Background(), "海贼王", "0", "", 10)
+	if !errors.Is(err, ErrSearchVerify) || !strings.Contains(err.Error(), "冷却") {
+		t.Fatalf("expected verify cooldown error, got %v", err)
+	}
+	// 保存新登录态应清空冷却。
+	if _, err := r.SetSession("sessionid=new_session_12345", "Mozilla/5.0", "", ""); err != nil {
+		t.Fatalf("SetSession: %v", err)
+	}
+	if searchEndpointBlocked("aweme_general") || searchEndpointBlocked("aweme_video_web") {
+		t.Fatal("SetSession should clear cooldown")
 	}
 }

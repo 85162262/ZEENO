@@ -190,6 +190,7 @@ func (r *Resolver) SetSession(cookie, userAgent, uid, nickname string) (SessionS
 	r.sessionMu.Lock()
 	r.session = s
 	r.sessionMu.Unlock()
+	resetSearchEndpointCooldown()
 	r.persistSession(s)
 	return r.SessionSummary(), nil
 }

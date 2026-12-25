@@ -192,6 +192,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         didAutoAttempt = true
         setSyncingUI(true)
         let userAgent = DouyinAccountStore.webUserAgent
+        AppDebugLog.shared.log(.douyin, "登录态抓取：\(Self.cookieSummary(header))")
         DouyinAccountStore.shared.saveCredential(cookie: header, userAgent: userAgent)
         syncToCore(cookie: header, userAgent: userAgent)
     }
@@ -208,6 +209,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
                     guard let self else { return }
                     switch result {
                     case .success(let info):
+                        AppDebugLog.shared.log(.douyin, "登录态同步成功：uid=\(info.uid) nickname=\(info.nickname) cookies=\(cookie.split(separator: ";").count)")
                         DouyinAccountStore.shared.updateProfile(nickname: info.nickname, uid: info.uid, notify: false)
                         self.setSyncingUI(false)
                         self.syncing = false
@@ -222,6 +224,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
     }
 
     private func finishSyncFailure(_ message: String) {
+        AppDebugLog.shared.log(.douyin, "登录态同步失败：\(message)")
         setSyncingUI(false)
         syncing = false
         didAutoAttempt = true
@@ -250,6 +253,19 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         } else {
             loadingView.isHidden = true
         }
+    }
+
+    /// 只记录 Cookie 名称是否齐全，不记录任何 Cookie 值。
+    private static func cookieSummary(_ header: String) -> String {
+        var names = Set<String>()
+        for part in header.split(separator: ";") {
+            let name = part.split(separator: "=", maxSplits: 1).first.map(String.init)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !name.isEmpty { names.insert(name) }
+        }
+        let check = ["sessionid", "s_v_web_id", "ttwid", "msToken", "UIFID", "passport_csrf_token"]
+        let flags = check.map { "\($0)=\(names.contains($0) ? "有" : "无")" }.joined(separator: " ")
+        return "cookies=\(names.count) \(flags)"
     }
 
     private static func buildCookieHeader(_ cookies: [HTTPCookie]) -> String {

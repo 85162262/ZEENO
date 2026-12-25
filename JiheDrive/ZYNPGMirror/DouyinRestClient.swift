@@ -107,6 +107,8 @@ struct DouyinSearchPage {
     let hasMore: Bool
     let rawCount: Int
     let source: String
+    let nilType: String
+    let nilItem: String
 }
 
 final class DouyinRestConfig {
@@ -378,9 +380,11 @@ final class DouyinRestClient {
         if !searchID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             query.append(URLQueryItem(name: "search_id", value: searchID))
         }
+        AppDebugLog.shared.log(.douyin, "搜索请求：keyword=「\(trimmed)」cursor=\(cursor) search_id=\(searchID.isEmpty ? "-" : searchID) count=\(max(1, min(20, count)))")
         request(path: "/api/v1/douyin/search", query: query) { result in
             switch result {
             case .failure(let err):
+                AppDebugLog.shared.log(.douyin, "搜索接口失败：keyword=「\(trimmed)」错误=\(err.localizedDescription)")
                 completion(.failure(err))
             case .success(let data):
                 let rawItems = (data["items"] as? [[String: Any]]) ?? []
@@ -388,13 +392,16 @@ final class DouyinRestClient {
                 let nextCursor = Self.stringValue(data["cursor"])
                 let nextSearchID = Self.stringValue(data["search_id"])
                 let hasMore = Self.boolValue(data["has_more"]) ?? false
+                AppDebugLog.shared.log(.douyin, "搜索接口返回：raw=\(Self.intValue(data["raw_count"]) ?? 0) 解析可播=\(items.count) source=\(Self.stringValue(data["source"])) has_more=\(hasMore) cursor=\(nextCursor)")
                 completion(.success(DouyinSearchPage(
                     items: items,
                     nextCursor: nextCursor.isEmpty ? "0" : nextCursor,
                     searchID: nextSearchID,
                     hasMore: hasMore,
                     rawCount: Self.intValue(data["raw_count"]) ?? 0,
-                    source: Self.stringValue(data["source"])
+                    source: Self.stringValue(data["source"]),
+                    nilType: Self.stringValue(data["nil_type"]),
+                    nilItem: Self.stringValue(data["nil_item"])
                 )))
             }
         }

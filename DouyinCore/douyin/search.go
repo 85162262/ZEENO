@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,7 +17,7 @@ import (
 var ErrEmptyKeyword = errors.New("douyin: empty search keyword")
 
 // ErrSearchVerify means Douyin answered status 0 with search_nil_type=verify_check.
-var ErrSearchVerify = errors.New("douyin: search verification required")
+var ErrSearchVerify = errors.New("抖音搜索需要验证")
 
 const (
 	// 2026-11 实测可用的搜索请求身份：UA 与 query 里的 browser_version 必须一致，
@@ -29,6 +30,54 @@ const (
 )
 
 var searchRequestSigner = newSearchSigner(searchUA)
+
+// 抖音搜索的「综合」和「视频」是两个独立接口，一个通道被 verify_check 限额后，
+// 另一个通道通常还能用（2026-11 实测的 MyDouyin 项目同样采用 5 分钟冷却 + 切换通道）。
+const searchVerifyCooldown = 5 * time.Minute
+
+var (
+	searchCooldownMu          sync.Mutex
+	searchGeneralBlockedUntil time.Time
+	searchVideoBlockedUntil   time.Time
+)
+
+func searchEndpointBlocked(channel string) bool {
+	searchCooldownMu.Lock()
+	defer searchCooldownMu.Unlock()
+	now := time.Now()
+	if channel == "aweme_general" {
+		return now.Before(searchGeneralBlockedUntil)
+	}
+	return now.Before(searchVideoBlockedUntil)
+}
+
+func markSearchEndpointBlocked(channel string) {
+	searchCooldownMu.Lock()
+	defer searchCooldownMu.Unlock()
+	until := time.Now().Add(searchVerifyCooldown)
+	if channel == "aweme_general" {
+		searchGeneralBlockedUntil = until
+	} else {
+		searchVideoBlockedUntil = until
+	}
+}
+
+func clearSearchEndpointCooldown(channel string) {
+	searchCooldownMu.Lock()
+	defer searchCooldownMu.Unlock()
+	if channel == "aweme_general" {
+		searchGeneralBlockedUntil = time.Time{}
+	} else {
+		searchVideoBlockedUntil = time.Time{}
+	}
+}
+
+func resetSearchEndpointCooldown() {
+	searchCooldownMu.Lock()
+	defer searchCooldownMu.Unlock()
+	searchGeneralBlockedUntil = time.Time{}
+	searchVideoBlockedUntil = time.Time{}
+}
 
 // SearchPage is one page of Douyin video search results.
 type SearchPage struct {
@@ -82,42 +131,68 @@ func (r *Resolver) Search(ctx context.Context, keyword, cursor, searchID string,
 		maxBytes = r.opts.MaxPlaySize
 	}
 
-	// 视频垂搜（与抖音搜索页“视频”tab 相同的参数）。
-	videoPage, videoErr := r.searchAttempt(ctx, searchVideoEndpoint, keyword, cursor, searchID, count, "aweme_video_web", maxBytes, false)
-	if videoErr != nil {
-		if errors.Is(videoErr, ErrLoginRequired) {
+	channels := []string{"aweme_general", "aweme_video_web"}
+	generalBlocked := searchEndpointBlocked("aweme_general")
+	videoBlocked := searchEndpointBlocked("aweme_video_web")
+	if generalBlocked && videoBlocked {
+		return nil, fmt.Errorf("%w：两个搜索通道都在冷却，请约 5 分钟后再试", ErrSearchVerify)
+	}
+	if generalBlocked {
+		channels = []string{"aweme_video_web", "aweme_general"}
+	}
+
+	var candidate *SearchPage
+	var verifyErr error
+	for _, channel := range channels {
+		if searchEndpointBlocked(channel) {
+			continue
+		}
+		page, err := r.searchChannel(ctx, channel, keyword, cursor, searchID, count, maxBytes)
+		if err == nil {
+			clearSearchEndpointCooldown(channel)
+			if len(page.Items) > 0 {
+				return page, nil
+			}
+			if candidate == nil || page.RawCount > 0 || page.NilType != "" || page.NilItem != "" {
+				candidate = page
+			}
+			continue
+		}
+		if errors.Is(err, ErrLoginRequired) {
 			return nil, fmt.Errorf("%w: 抖音搜索要求重新登录（need_login），请在手机端重新登录抖音并同步登录态", ErrLoginRequired)
 		}
-		if errors.Is(videoErr, ErrSearchVerify) {
-			return nil, videoErr
+		if errors.Is(err, ErrSearchVerify) {
+			// 这个通道要验证：冷却 5 分钟并立即切换另一个通道。
+			markSearchEndpointBlocked(channel)
+			verifyErr = err
+			continue
 		}
-		return nil, videoErr
-	}
-	if len(videoPage.Items) > 0 {
-		return videoPage, nil
-	}
-	// 接口返回了 0 条且没有任何 nil 信息时，再用综合搜索兜底；
-	// 综合结果里只保留可播放的视频卡片。
-	generalPage, generalErr := r.searchAttempt(ctx, searchGeneralEndpoint, keyword, cursor, searchID, count, "aweme_general", maxBytes, false)
-	if generalErr != nil {
-		if errors.Is(generalErr, ErrLoginRequired) {
-			return nil, fmt.Errorf("%w: 抖音搜索要求重新登录（need_login），请在手机端重新登录抖音并同步登录态", ErrLoginRequired)
+		if candidate != nil {
+			return candidate, nil
 		}
-		if errors.Is(generalErr, ErrSearchVerify) {
-			return nil, generalErr
-		}
-		if videoPage != nil && (videoPage.RawCount > 0 || videoPage.NilType != "" || videoPage.NilItem != "") {
-			return videoPage, nil
-		}
-		return nil, generalErr
+		return nil, err
 	}
-	if len(generalPage.Items) > 0 {
-		return generalPage, nil
+	if candidate != nil {
+		return candidate, nil
 	}
-	if generalPage.RawCount > 0 || generalPage.NilType != "" || generalPage.NilItem != "" {
-		return generalPage, nil
+	if verifyErr != nil {
+		return nil, fmt.Errorf("%w（verify_check）：短时间连续搜索容易触发，已自动冷却 5 分钟，请稍后再试", ErrSearchVerify)
 	}
-	return videoPage, nil
+	return &SearchPage{Items: []FeedItem{}, NextCursor: cursor}, nil
+}
+
+func (r *Resolver) searchChannel(ctx context.Context, channel, keyword, cursor, searchID string, count int, maxBytes int64) (*SearchPage, error) {
+	endpoint := searchGeneralEndpoint
+	source := "general"
+	if channel == "aweme_video_web" {
+		endpoint = searchVideoEndpoint
+		source = "video"
+	}
+	page, err := r.searchAttempt(ctx, endpoint, keyword, cursor, searchID, count, channel, maxBytes, false)
+	if page != nil {
+		page.Source = source
+	}
+	return page, err
 }
 
 func (r *Resolver) searchAttempt(ctx context.Context, endpoint, keyword, cursor, searchID string, count int, channel string, maxBytes int64, freshFP bool) (*SearchPage, error) {
@@ -140,13 +215,7 @@ func (r *Resolver) searchAttempt(ctx context.Context, endpoint, keyword, cursor,
 		case page.NilType == "need_login":
 			return nil, fmt.Errorf("%w: 抖音返回需要登录（need_login）", ErrLoginRequired)
 		case page.NilType == "verify_check" || page.NilItem == "verify_check":
-			if !freshFP {
-				// 本地保存的 s_v_web_id 可能已过期：用全新 verifyFp + msToken 重试一次。
-				if retry, retryErr := r.searchAttempt(ctx, endpoint, keyword, cursor, searchID, count, channel, maxBytes, true); retryErr == nil {
-					return retry, nil
-				}
-			}
-			return nil, fmt.Errorf("%w: 抖音要求搜索验证（verify_check），请稍后重试，或在手机端重新登录抖音同步新的 Cookie", ErrSearchVerify)
+			return nil, ErrSearchVerify
 		}
 	}
 	return page, nil

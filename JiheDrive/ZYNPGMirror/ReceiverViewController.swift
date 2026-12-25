@@ -4739,9 +4739,9 @@ extension ReceiverViewController {
         return controller
     }
 
-    /// 应用市场专用日志页：按 市场 / 红果 / WorkBuddy / 按键 分类过滤。
+    /// 应用市场专用日志页：按 AppLogCategory 全部分类过滤（抖音 / 市场 / 红果 / WorkBuddy / 按键等）。
     private func appLogPage() -> SettingsPageController {
-        let filter = UISegmentedControl(items: ["全部", "市场", "红果", "WorkBuddy", "按键"])
+        let filter = UISegmentedControl(items: ["全部"] + AppLogCategory.allCases.map { $0.rawValue })
         filter.selectedSegmentIndex = appLogFilterIndex
         filter.addTarget(self, action: #selector(appLogFilterChanged(_:)), for: .valueChanged)
 

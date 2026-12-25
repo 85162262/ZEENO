@@ -617,7 +617,7 @@ final class AppScreenHost {
             AppDebugLog.shared.log(.weather, "打开应用：天气空气")
             openWeather()
         case .douyin:
-            AppDebugLog.shared.log(.market, "打开应用：抖音")
+            AppDebugLog.shared.log(.douyin, "打开应用：抖音")
             openDouyin()
         case .keyGuide:
             AppDebugLog.shared.log(.keys, "打开应用：按键操作说明")
@@ -2590,7 +2590,7 @@ final class AppScreenHost {
             state.douyinLoginRequired = false
             state.douyinFeedLoading = false
             state.douyinLoading = true
-            AppDebugLog.shared.log(.market, "抖音搜索：优先播放搜索队列「\(queue.keyword)」第 \(start + 1)/\(queue.items.count) 条")
+            AppDebugLog.shared.log(.douyin, "抖音搜索：优先播放搜索队列「\(queue.keyword)」第 \(start + 1)/\(queue.items.count) 条")
             // 搜索结果的直链可立即起播；同时预热核心，直链过期时详情接口可马上兜底。
             DouyinCoreBridge.shared.start { _ in }
             playDouyinItem(at: start)
@@ -2908,7 +2908,7 @@ final class AppScreenHost {
         state.douyinProgress = 0
         render()
         showDouyinToast("搜索播完，回到推荐流")
-        AppDebugLog.shared.log(.market, "抖音搜索：搜索队列播放结束，切回推荐流")
+        AppDebugLog.shared.log(.douyin, "抖音搜索：搜索队列播放结束，切回推荐流")
         prepareDouyinSessionAndFeed(token: token)
     }
 
@@ -2966,6 +2966,7 @@ final class AppScreenHost {
                       self.state.douyinFocus == index else { return }
                 switch result {
                 case .failure(let error):
+                    AppDebugLog.shared.log(.douyin, "详情解析失败：第\(index + 1)条 id=\(item.awemeID ?? "-") 错误=\(error.localizedDescription)")
                     self.state.douyinLoading = false
                     self.state.douyinError = error.localizedDescription
                     self.state.douyinShowingVideo = false
@@ -3042,6 +3043,7 @@ final class AppScreenHost {
                       self.state.page == .douyin, self.state.douyinShowingVideo else { return }
                 self.state.douyinShowingVideo = false
                 self.state.douyinPlaying = false
+                AppDebugLog.shared.log(.douyin, "播放失败：第\(index + 1)/\(self.state.douyinItems.count)条 id=\(item.awemeID ?? "-") 原因=\(message)")
                 if allowResolveFallback, item.awemeID != nil {
                     // 推荐流直链过期：用作品详情接口刷新一次直链再试。
                     self.retryDouyinItemWithDetail(item: item, index: index, reason: message)

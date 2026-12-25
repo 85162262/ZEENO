@@ -39,6 +39,7 @@ struct MarketEntry: Identifiable {
 /// 应用市场里每个应用一个日志分类。仪表投屏本身看不到 iPhone 日志，
 /// 所以除了写进系统 os_log（可用 syslog 抓），也在设置页留一份可复制的文本。
 enum AppLogCategory: String, CaseIterable {
+    case douyin = "抖音"
     case market = "市场"
     case hongguo = "红果"
     case workbuddy = "WorkBuddy"
@@ -87,6 +88,9 @@ final class AppDebugLog {
         let category: AppLogCategory
         if message.localizedCaseInsensitiveContains("workbuddy") {
             category = .workbuddy
+        } else if message.contains("抖音") || message.localizedCaseInsensitiveContains("douyin") {
+            // 必须在「核心」之前判断，否则“抖音核心”会被红果分类抢走。
+            category = .douyin
         } else if message.contains("红果") || message.contains("核心") ||
                     message.localizedCaseInsensitiveContains("hongguo") {
             category = .hongguo

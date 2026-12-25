@@ -266,6 +266,9 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     }
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // 只响应用户主动拖到底部；表格 reload 调整 contentSize 时不能自动连翻多页，
+        // 否则会瞬间打满抖音搜索配额并触发 verify_check。
+        guard scrollView.isTracking || scrollView.isDecelerating else { return }
         guard !loading, !loadingMore, hasMore, errorMessage == nil, !results.isEmpty else { return }
         let maxOffset = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         if scrollView.contentOffset.y > maxOffset - 120 {
@@ -297,6 +300,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         }
 
         DouyinSearchQueueStore.shared.addHistory(keyword)
+        AppDebugLog.shared.log(.douyin, "搜索开始：keyword=「\(keyword)」")
         currentKeyword = keyword
         searched = true
         loading = true
@@ -339,9 +343,10 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                     self.hasMore = page.hasMore && !page.items.isEmpty
                     self.rawCount = page.rawCount
                     self.errorMessage = nil
-                    AppDebugLog.shared.log(.market, "抖音搜索「\(keyword)」source=\(page.source) raw=\(page.rawCount) items=\(page.items.count)")
+                    AppDebugLog.shared.log(.douyin, "搜索完成：keyword=「\(keyword)」source=\(page.source) raw=\(page.rawCount) items=\(page.items.count) nil=\(page.nilType.isEmpty ? "-" : page.nilType)/\(page.nilItem.isEmpty ? "-" : page.nilItem) has_more=\(page.hasMore)")
                     self.rebuildSections()
                 case .failure(let error):
+                    AppDebugLog.shared.log(.douyin, "搜索失败：keyword=「\(keyword)」错误=\(error.localizedDescription)")
                     self.errorMessage = error.localizedDescription
                     self.rebuildSections()
                     if let restError = error as? DouyinRestError, case .loginRequired = restError {
@@ -370,8 +375,10 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                     self.nextCursor = page.nextCursor
                     self.searchID = page.searchID
                     self.hasMore = page.hasMore && !page.items.isEmpty
+                    AppDebugLog.shared.log(.douyin, "加载更多：keyword=「\(self.currentKeyword)」source=\(page.source) raw=\(page.rawCount) items=\(page.items.count) 总=\(self.results.count)")
                     self.rebuildSections()
                 case .failure(let error):
+                    AppDebugLog.shared.log(.douyin, "加载更多失败：keyword=「\(self.currentKeyword)」错误=\(error.localizedDescription)")
                     self.rebuildSections()
                     self.presentAlert(title: "加载更多失败", message: error.localizedDescription)
                 }
@@ -387,7 +394,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             items: results,
             startIndex: index
         ) else { return }
-        AppDebugLog.shared.log(.market, "抖音搜索：手机选择「\(item.title)」投到仪表（\(index + 1)/\(queue.items.count)）")
+        AppDebugLog.shared.log(.douyin, "抖音搜索：手机选择「\(item.title)」投到仪表（\(index + 1)/\(queue.items.count)）")
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         AppScreenHost.shared.openEntry(.douyin)
         navigationController?.dismiss(animated: true)
