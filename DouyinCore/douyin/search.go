@@ -17,6 +17,9 @@ type SearchPage struct {
 	NextCursor string     `json:"cursor"`
 	SearchID   string     `json:"search_id,omitempty"`
 	HasMore    bool       `json:"has_more"`
+	/// RawCount 是接口 data 数组的原始条数，便于区分"接口空结果"与"解析后无可播视频"。
+	RawCount int    `json:"raw_count,omitempty"`
+	Source   string `json:"source,omitempty"`
 }
 
 // Search fetches Douyin video search results for keyword using the stored web
@@ -55,19 +58,43 @@ func (r *Resolver) Search(ctx context.Context, keyword, cursor, searchID string,
 		maxBytes = r.opts.MaxPlaySize
 	}
 
-	extra := buildSearchExtra(keyword, cursor, searchID, count)
-	endpoint := "https://www.douyin.com/aweme/v1/web/search/item/?" + r.signedWebQuery(extra)
-	root, err := r.fetchWebJSON(ctx, endpoint)
+	// 注意：webBaseQuery 已带 version_code/version_name，搜索 extra 不能重复拼接，
+	// 否则 a_bogus 按重复参数签名，服务端按单值还原后容易校验失败并静默返回空 data。
+	videoExtra := buildSearchExtra(keyword, cursor, searchID, count, "aweme_video_web")
+	videoEndpoint := "https://www.douyin.com/aweme/v1/web/search/item/?" + r.signedWebQuery(videoExtra)
+	root, err := r.fetchWebJSON(ctx, videoEndpoint)
 	if err != nil {
 		return nil, err
 	}
-	return r.parseSearchPage(root, cursor, maxBytes), nil
+	page := r.parseSearchPage(root, cursor, maxBytes)
+	page.Source = "video"
+	if len(page.Items) > 0 {
+		return page, nil
+	}
+
+	// 视频垂搜返回空 data 时，用综合搜索接口兜底（解析时只保留可播放的视频卡片）。
+	generalExtra := buildSearchExtra(keyword, cursor, searchID, count, "aweme_general")
+	generalEndpoint := "https://www.douyin.com/aweme/v1/web/general/search/single/?" + r.signedWebQuery(generalExtra)
+	generalRoot, generalErr := r.fetchWebJSON(ctx, generalEndpoint)
+	if generalErr != nil {
+		return nil, generalErr
+	}
+	generalPage := r.parseSearchPage(generalRoot, cursor, maxBytes)
+	generalPage.Source = "general"
+	if len(generalPage.Items) > 0 {
+		return generalPage, nil
+	}
+	// 两个接口都返回空：优先返回综合搜索分页信息；raw_count 供客户端提示诊断。
+	if generalPage.RawCount > 0 {
+		return generalPage, nil
+	}
+	return page, nil
 }
 
-func buildSearchExtra(keyword, cursor, searchID string, count int) string {
+func buildSearchExtra(keyword, cursor, searchID string, count int, channel string) string {
 	params := []string{
 		"pc_search_top_1_params=" + url.QueryEscape(`{"enable_ai_search_top_1":1}`),
-		"search_channel=aweme_video_web",
+		"search_channel=" + channel,
 		"enable_history=1",
 		"keyword=" + url.QueryEscape(keyword),
 		"search_source=switch_tab",
@@ -79,8 +106,6 @@ func buildSearchExtra(keyword, cursor, searchID string, count int) string {
 		"count=" + strconv.Itoa(count),
 		"need_filter_settings=0",
 		"list_type=single",
-		"version_code=170400",
-		"version_name=17.4.0",
 	}
 	if searchID != "" {
 		params = append(params, "search_id="+url.QueryEscape(searchID))
@@ -101,12 +126,8 @@ func (r *Resolver) parseSearchPage(root map[string]any, startCursor string, maxB
 		}
 	}
 
-	var rawList []any
-	if list, ok := root["data"].([]any); ok {
-		rawList = list
-	} else if list, ok := root["aweme_list"].([]any); ok {
-		rawList = list
-	}
+	rawList := searchRawList(root)
+	page.RawCount = len(rawList)
 
 	seen := make(map[string]bool)
 	add := func(candidate map[string]any) {
@@ -169,6 +190,24 @@ func (r *Resolver) parseSearchPage(root map[string]any, startCursor string, maxB
 		}
 	}
 	return page
+}
+
+func searchRawList(root map[string]any) []any {
+	if list, ok := root["data"].([]any); ok {
+		return list
+	}
+	if data, ok := root["data"].(map[string]any); ok {
+		if list, ok := data["data"].([]any); ok {
+			return list
+		}
+		if list, ok := data["aweme_list"].([]any); ok {
+			return list
+		}
+	}
+	if list, ok := root["aweme_list"].([]any); ok {
+		return list
+	}
+	return nil
 }
 
 func searchLogID(root map[string]any) string {

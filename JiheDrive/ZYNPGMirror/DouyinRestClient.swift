@@ -105,6 +105,8 @@ struct DouyinSearchPage {
     let nextCursor: String
     let searchID: String
     let hasMore: Bool
+    let rawCount: Int
+    let source: String
 }
 
 final class DouyinRestConfig {
@@ -390,7 +392,9 @@ final class DouyinRestClient {
                     items: items,
                     nextCursor: nextCursor.isEmpty ? "0" : nextCursor,
                     searchID: nextSearchID,
-                    hasMore: hasMore
+                    hasMore: hasMore,
+                    rawCount: Self.intValue(data["raw_count"]) ?? 0,
+                    source: Self.stringValue(data["source"])
                 )))
             }
         }

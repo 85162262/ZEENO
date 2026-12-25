@@ -61,8 +61,8 @@ func TestSearchParsing(t *testing.T) {
 		page.Items[0].AuthorName != "作者乙" || page.Items[0].StreamURL == "" {
 		t.Fatalf("unexpected first item: %+v", page.Items[0])
 	}
-	if page.NextCursor != "20" || !page.HasMore || page.SearchID != "20261225190000ABCDEF" {
-		t.Fatalf("unexpected paging: %+v", page)
+	if page.NextCursor != "20" || !page.HasMore || page.SearchID != "20261225190000ABCDEF" || page.RawCount != 4 {
+		t.Fatalf("unexpected paging/meta: %+v", page)
 	}
 }
 
@@ -86,7 +86,7 @@ func TestSearchParsingFallbackCursor(t *testing.T) {
 }
 
 func TestBuildSearchExtra(t *testing.T) {
-	extra := buildSearchExtra("脑洞 乌托邦", "20", "IMPR123", 10)
+	extra := buildSearchExtra("脑洞 乌托邦", "20", "IMPR123", 10, "aweme_video_web")
 	for _, want := range []string{
 		"keyword=%E8%84%91%E6%B4%9E+%E4%B9%8C%E6%89%98%E9%82%A6",
 		"search_channel=aweme_video_web",
@@ -97,5 +97,13 @@ func TestBuildSearchExtra(t *testing.T) {
 		if !strings.Contains(extra, want) {
 			t.Fatalf("extra %q missing %q", extra, want)
 		}
+	}
+	// 搜索 extra 不允许重复拼 version_code/version_name（webBaseQuery 已带）。
+	if strings.Contains(extra, "version_code=") || strings.Contains(extra, "version_name=") {
+		t.Fatalf("extra must not duplicate base version params: %q", extra)
+	}
+	general := buildSearchExtra("脑洞 乌托邦", "0", "", 10, "aweme_general")
+	if !strings.Contains(general, "search_channel=aweme_general") {
+		t.Fatalf("general extra missing channel: %q", general)
 	}
 }

@@ -28,6 +28,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     private var loading = false
     private var loadingMore = false
     private var searched = false
+    private var rawCount = 0
     private var errorMessage: String?
     private var requestToken = UUID()
     private var activeAwemeIDs: Set<String> = []
@@ -105,7 +106,11 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             } else if let errorMessage, results.isEmpty {
                 rows = [.info("搜索失败：\(errorMessage)")]
             } else if results.isEmpty {
-                rows = [.info("没有搜到可播放的视频，换个关键词试试。")]
+                if rawCount > 0 {
+                    rows = [.info("抖音返回了 \(rawCount) 条结果，但没有解析到可播放的视频流，换一个关键词或稍后重试。")]
+                } else {
+                    rows = [.info("抖音搜索接口返回 0 条结果，可能是搜索风控或接口没有返回内容。稍后重试一次，或重新登录抖音再试。")]
+                }
             } else {
                 header = "搜索结果 · \(results.count) 条"
                 footer = "点一条结果：从这条开始依次播放搜索结果，全部播完自动回推荐流。"
@@ -130,6 +135,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         loading = false
         loadingMore = false
         searched = false
+        rawCount = 0
         errorMessage = nil
         rebuildSections()
     }
@@ -281,6 +287,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         nextCursor = "0"
         searchID = ""
         hasMore = false
+        rawCount = 0
         requestToken = UUID()
         let token = requestToken
         rebuildSections()
@@ -311,7 +318,9 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                     self.nextCursor = page.nextCursor
                     self.searchID = page.searchID
                     self.hasMore = page.hasMore && !page.items.isEmpty
+                    self.rawCount = page.rawCount
                     self.errorMessage = nil
+                    AppDebugLog.shared.log(.market, "抖音搜索「\(keyword)」source=\(page.source) raw=\(page.rawCount) items=\(page.items.count)")
                     self.rebuildSections()
                 case .failure(let error):
                     self.errorMessage = error.localizedDescription

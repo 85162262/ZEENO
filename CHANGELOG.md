@@ -1,3 +1,11 @@
+# ZEENO 1.0.36
+
+## 更新内容（2026-12-25）
+- **修复手机抖音搜索返回空结果**：`/api/v1/douyin/search` 的搜索 extra 参数里重复拼了 `version_code` / `version_name`（基础 query 已带一份），会导致 `a_bogus` 签名与参数不一致、抖音静默返回空 `data`。已移除重复版本参数。
+- **增加综合搜索兜底**：视频搜索接口返回 0 条可播放结果时，自动改请求 `/aweme/v1/web/general/search/single/`（`search_channel=aweme_general`），再从综合结果里解析视频卡片。
+- **搜索空结果诊断**：接口返回 `raw_count` 与 `source`，手机端区分「接口返回 0 条（可能风控）」和「返回了 N 条但无可播视频流」，并在日志里记录 `source / raw / items`。
+- 版本号 **1.0.36（Build 44）**；Widget 扩展同步为 **1.0.36（Build 44）**，打包阶段执行嵌套 plist 补键与断言校验。
+
 # ZEENO 1.0.35
 
 ## 更新内容（2026-12-25）
