@@ -17,6 +17,9 @@ final class AppScreenHost {
     private var state = AppScreenState()
     private var frame: CVPixelBuffer?
     private let frameLock = NSLock()
+    /// 抖音当前是否处于手机搜索队列：播完最后一条要自动回到推荐流。
+    private var douyinInSearchQueue = false
+    private var douyinSearchKeyword = ""
 
     private(set) var isActive = false
     private var ticker: Timer?
@@ -2571,8 +2574,29 @@ final class AppScreenHost {
         douyinToastWork = nil
         douyinPrefetchWork?.cancel()
         douyinPrefetchWork = nil
+        douyinInSearchQueue = false
+        douyinSearchKeyword = ""
         douyinPlayer.stop()
         render()
+
+        // 手机端「搜索抖音内容」选中的结果优先于推荐流：打开抖音先播搜索队列。
+        if let queue = DouyinSearchQueueStore.shared.loadActiveQueue(), !queue.items.isEmpty {
+            douyinInSearchQueue = true
+            douyinSearchKeyword = queue.keyword
+            let start = min(max(0, queue.startIndex), queue.items.count - 1)
+            state.douyinItems = queue.items
+            state.douyinFocus = start
+            state.douyinLoggedIn = true
+            state.douyinLoginRequired = false
+            state.douyinFeedLoading = false
+            state.douyinLoading = true
+            AppDebugLog.shared.log(.market, "抖音搜索：优先播放搜索队列「\(queue.keyword)」第 \(start + 1)/\(queue.items.count) 条")
+            // 搜索结果的直链可立即起播；同时预热核心，直链过期时详情接口可马上兜底。
+            DouyinCoreBridge.shared.start { _ in }
+            playDouyinItem(at: start)
+            showDouyinToast("搜索：\(queue.keyword)")
+            return
+        }
 
         // 抖音核心随合并静态库启动；若尚未运行先启动，就绪后拉登录态与推荐流。
         DouyinCoreBridge.shared.start { [weak self] coreState in
@@ -2685,6 +2709,8 @@ final class AppScreenHost {
         let currentToken = token ?? douyinRequestToken
         state.douyinFeedLoading = true
         if reset {
+            douyinInSearchQueue = false
+            douyinSearchKeyword = ""
             state.douyinFeedExhausted = false
             state.douyinFeedNextIndex = 0
             douyinEmptyFeedRetries = 0
@@ -2770,6 +2796,8 @@ final class AppScreenHost {
         douyinPrefetchWork?.cancel()
         douyinPrefetchWork = nil
         guard state.page == .douyin, state.douyinLoggedIn, !state.douyinFeedExhausted else { return }
+        // 搜索队列有自己的顺序，播完直接切回推荐流，不在队列末尾预取推荐。
+        guard !douyinInSearchQueue else { return }
         let token = douyinRequestToken
         let remaining = state.douyinItems.count - state.douyinFocus - 1
         guard remaining <= 2, !state.douyinFeedLoading else { return }
@@ -2795,7 +2823,9 @@ final class AppScreenHost {
         case .knobNext, .next:
             guard !items.isEmpty else { return }
             if state.douyinFocus >= items.count - 1 {
-                if state.douyinFeedExhausted {
+                if douyinInSearchQueue {
+                    finishDouyinSearchQueueAndLoadFeed()
+                } else if state.douyinFeedExhausted {
                     state.douyinFocus = 0
                     playDouyinItem(at: 0)
                 } else {
@@ -2846,12 +2876,40 @@ final class AppScreenHost {
             state.douyinLoginRequired = false
             state.douyinError = ""
             state.douyinStatus = ""
+            douyinInSearchQueue = false
+            douyinSearchKeyword = ""
             state.page = .market
             state.focus = AppMarketCatalog.entries.firstIndex { $0.action == .douyin } ?? 0
             render()
         default:
             break
         }
+    }
+
+    /// 搜索队列最后一条播完（或用户在末条按 ↓）：清除队列并自动切回推荐流。
+    private func finishDouyinSearchQueueAndLoadFeed() {
+        DouyinSearchQueueStore.shared.clearActiveQueue()
+        douyinInSearchQueue = false
+        douyinSearchKeyword = ""
+        douyinRequestToken += 1
+        let token = douyinRequestToken
+        douyinToastWork?.cancel()
+        douyinToastWork = nil
+        douyinPrefetchWork?.cancel()
+        douyinPrefetchWork = nil
+        douyinPlayer.stop()
+        state.douyinItems = []
+        state.douyinFocus = 0
+        state.douyinShowingVideo = false
+        state.douyinPlaying = false
+        state.douyinLoading = true
+        state.douyinError = ""
+        state.douyinStatus = ""
+        state.douyinProgress = 0
+        render()
+        showDouyinToast("搜索播完，回到推荐流")
+        AppDebugLog.shared.log(.market, "抖音搜索：搜索队列播放结束，切回推荐流")
+        prepareDouyinSessionAndFeed(token: token)
     }
 
     private func playDouyinItem(at index: Int) {
@@ -2864,6 +2922,9 @@ final class AppScreenHost {
         douyinPrefetchWork = nil
         let item = state.douyinItems[index]
         state.douyinFocus = index
+        if item.isSearchItem == true, douyinInSearchQueue {
+            DouyinSearchQueueStore.shared.updateActiveStartIndex(index)
+        }
         state.douyinTitle = item.title
         state.douyinDetail = item.lastDescription ?? ""
         state.douyinStatus = ""
@@ -2958,7 +3019,18 @@ final class AppScreenHost {
             guard let self, self.isActive, self.douyinRequestToken == requestToken,
                   self.state.page == .douyin, self.state.douyinShowingVideo else { return }
             guard !media.isLive else { return }
-            // 和正常抖音一致：单条播完自动从头循环，↑↓ 才切换。
+            if item.isSearchItem == true || self.douyinInSearchQueue {
+                // 搜索队列：继续播下一条；最后一条播完回推荐流。
+                let next = index + 1
+                if self.state.douyinItems.indices.contains(next),
+                   self.state.douyinItems[next].isSearchItem == true {
+                    self.playDouyinItem(at: next)
+                } else {
+                    self.finishDouyinSearchQueueAndLoadFeed()
+                }
+                return
+            }
+            // 推荐流和正常抖音一致：单条播完自动从头循环，↑↓ 才切换。
             self.douyinPlayer.replay()
             self.state.douyinPlaying = true
             self.state.douyinStatus = ""

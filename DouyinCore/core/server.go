@@ -153,6 +153,7 @@ func newHandlerWith(resolver *douyin.Resolver, live *liveResolver, verifyProfile
 	mux.HandleFunc("/api/v1/douyin/live", s.handleLive)
 	mux.HandleFunc("/api/v1/douyin/session", s.handleSession)
 	mux.HandleFunc("/api/v1/douyin/feed", s.handleFeed)
+	mux.HandleFunc("/api/v1/douyin/search", s.handleSearch)
 	mux.HandleFunc("/api/v1/tasks/", s.handleTask)
 	return mux
 }
@@ -426,6 +427,60 @@ func (s *apiServer) handleFeed(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
 			status = http.StatusGatewayTimeout
 			message = "获取推荐流超时，请检查仪表网络后重试"
+		}
+		writeError(w, status, message)
+		return
+	}
+	writeOK(w, page)
+}
+
+func (s *apiServer) handleSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := r.URL.Query()
+	keyword := strings.TrimSpace(q.Get("keyword"))
+	if keyword == "" {
+		writeError(w, http.StatusBadRequest, "缺少 keyword 参数")
+		return
+	}
+	count := jsonInt(q.Get("count"))
+	if count <= 0 {
+		count = 10
+	}
+	if count > 20 {
+		count = 20
+	}
+	cursor := strings.TrimSpace(q.Get("cursor"))
+	if cursor == "" {
+		cursor = strings.TrimSpace(q.Get("offset"))
+	}
+	searchID := strings.TrimSpace(q.Get("search_id"))
+	if !s.resolver.SessionSummary().LoggedIn {
+		writeError(w, http.StatusUnauthorized, "抖音未登录：请先在手机端 ZEENO 登录抖音账号")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	page, err := s.resolver.Search(ctx, keyword, cursor, searchID, count)
+	if err != nil {
+		status := http.StatusBadGateway
+		message := "搜索抖音内容失败：" + err.Error()
+		switch {
+		case errors.Is(err, douyin.ErrEmptyKeyword):
+			status = http.StatusBadRequest
+			message = "搜索关键词不能为空"
+		case errors.Is(err, douyin.ErrLoginRequired):
+			status = http.StatusUnauthorized
+			message = "抖音登录态已失效，请重新在手机端登录抖音账号"
+		case errors.Is(err, douyin.ErrRateLimited):
+			status = http.StatusTooManyRequests
+			message = err.Error()
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+			status = http.StatusGatewayTimeout
+			message = "搜索抖音内容超时，请检查仪表网络后重试"
 		}
 		writeError(w, status, message)
 		return

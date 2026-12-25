@@ -32,6 +32,79 @@ struct DouyinQueueItem: Codable, Equatable, Identifiable {
     var musicTitle: String? = nil
     var durationMs: Int? = nil
     var isLiked: Bool? = nil
+    /// 手机关键词搜索结果的标记；这类条目播完后按搜索队列继续，队列结束回推荐流。
+    var isSearchItem: Bool? = nil
+}
+
+struct DouyinSearchQueue: Codable, Equatable {
+    var keyword: String
+    var items: [DouyinQueueItem]
+    var startIndex: Int
+    var createdAt: Date
+}
+
+final class DouyinSearchQueueStore {
+    static let shared = DouyinSearchQueueStore()
+
+    private let activeKey = "douyinSearchActiveQueueV1"
+    private let historyKey = "douyinSearchHistoryV1"
+    private let maxHistoryCount = 20
+
+    private init() {}
+
+    func loadActiveQueue() -> DouyinSearchQueue? {
+        guard let data = UserDefaults.standard.data(forKey: activeKey),
+              let queue = try? JSONDecoder().decode(DouyinSearchQueue.self, from: data),
+              !queue.items.isEmpty else { return nil }
+        return queue
+    }
+
+    @discardableResult
+    func saveActiveQueue(keyword: String, items: [DouyinQueueItem], startIndex: Int) -> DouyinSearchQueue? {
+        guard !items.isEmpty else { return nil }
+        let clamped = min(max(0, startIndex), items.count - 1)
+        let queue = DouyinSearchQueue(keyword: keyword, items: items, startIndex: clamped, createdAt: Date())
+        if let data = try? JSONEncoder().encode(queue) {
+            UserDefaults.standard.set(data, forKey: activeKey)
+        }
+        return queue
+    }
+
+    func updateActiveStartIndex(_ index: Int) {
+        guard var queue = loadActiveQueue(), queue.items.indices.contains(index), queue.startIndex != index else { return }
+        queue.startIndex = index
+        if let data = try? JSONEncoder().encode(queue) {
+            UserDefaults.standard.set(data, forKey: activeKey)
+        }
+    }
+
+    func clearActiveQueue() {
+        UserDefaults.standard.removeObject(forKey: activeKey)
+    }
+
+    func loadHistory() -> [String] {
+        UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+    }
+
+    func addHistory(_ keyword: String) {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var history = loadHistory().filter { $0 != trimmed }
+        history.insert(trimmed, at: 0)
+        if history.count > maxHistoryCount { history = Array(history.prefix(maxHistoryCount)) }
+        UserDefaults.standard.set(history, forKey: historyKey)
+    }
+
+    func clearHistory() {
+        UserDefaults.standard.removeObject(forKey: historyKey)
+    }
+}
+
+struct DouyinSearchPage {
+    let items: [DouyinQueueItem]
+    let nextCursor: String
+    let searchID: String
+    let hasMore: Bool
 }
 
 final class DouyinRestConfig {
@@ -279,10 +352,46 @@ final class DouyinRestClient {
                 completion(.failure(err))
             case .success(let data):
                 let rawItems = (data["items"] as? [[String: Any]]) ?? []
-                let items = rawItems.compactMap(Self.parseFeedItem)
+                let items = rawItems.compactMap { Self.parseFeedItem($0) }
                 let next = Self.intValue(data["next_refresh_index"]) ?? (refreshIndex + 1)
                 let hasMore = Self.boolValue(data["has_more"]) ?? !items.isEmpty
                 completion(.success(DouyinFeedPage(items: items, nextRefreshIndex: max(refreshIndex + 1, next), hasMore: hasMore)))
+            }
+        }
+    }
+
+    /// 关键词搜索抖音视频。第一页 cursor 传 "0"、search_id 传空；续页带回上一页的 cursor/search_id。
+    func search(keyword: String, cursor: String = "0", searchID: String = "", count: Int = 10,
+                completion: @escaping (Result<DouyinSearchPage, Error>) -> Void) {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            completion(.failure(DouyinRestError.badResponse(0, "搜索关键词不能为空")))
+            return
+        }
+        var query = [
+            URLQueryItem(name: "keyword", value: trimmed),
+            URLQueryItem(name: "cursor", value: cursor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "0" : cursor),
+            URLQueryItem(name: "count", value: String(max(1, min(20, count)))),
+        ]
+        if !searchID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            query.append(URLQueryItem(name: "search_id", value: searchID))
+        }
+        request(path: "/api/v1/douyin/search", query: query) { result in
+            switch result {
+            case .failure(let err):
+                completion(.failure(err))
+            case .success(let data):
+                let rawItems = (data["items"] as? [[String: Any]]) ?? []
+                let items = rawItems.compactMap { Self.parseFeedItem($0, idPrefix: "search-", isSearchItem: true) }
+                let nextCursor = Self.stringValue(data["cursor"])
+                let nextSearchID = Self.stringValue(data["search_id"])
+                let hasMore = Self.boolValue(data["has_more"]) ?? false
+                completion(.success(DouyinSearchPage(
+                    items: items,
+                    nextCursor: nextCursor.isEmpty ? "0" : nextCursor,
+                    searchID: nextSearchID,
+                    hasMore: hasMore
+                )))
             }
         }
     }
@@ -296,7 +405,8 @@ final class DouyinRestClient {
         )
     }
 
-    private static func parseFeedItem(_ data: [String: Any]) -> DouyinQueueItem? {
+    private static func parseFeedItem(_ data: [String: Any], idPrefix: String = "feed-",
+                                      isSearchItem: Bool? = nil) -> DouyinQueueItem? {
         let awemeID = stringValue(data["id"])
         let stream = stringValue(data["stream_url"])
         guard !awemeID.isEmpty, !stream.isEmpty else { return nil }
@@ -308,7 +418,7 @@ final class DouyinRestClient {
         let referer = stringValue(data["referer"]).isEmpty ? "https://www.douyin.com/" : stringValue(data["referer"])
         let musicTitle = stringValue(data["music_title"])
         return DouyinQueueItem(
-            id: "feed-\(awemeID)",
+            id: "\(idPrefix)\(awemeID)",
             title: title,
             kind: .video,
             input: "https://www.douyin.com/video/\(awemeID)",
@@ -327,7 +437,8 @@ final class DouyinRestClient {
             collectCount: intValue(data["collect_count"]) ?? 0,
             musicTitle: musicTitle.isEmpty ? nil : musicTitle,
             durationMs: intValue(data["duration_ms"]),
-            isLiked: boolValue(data["is_liked"]) ?? false
+            isLiked: boolValue(data["is_liked"]) ?? false,
+            isSearchItem: isSearchItem
         )
     }
 

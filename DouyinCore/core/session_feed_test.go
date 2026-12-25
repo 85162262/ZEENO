@@ -57,4 +57,38 @@ func TestSessionAndFeedEndpointLoginGate(t *testing.T) {
 	if _, err := resolver.FetchFeed(context.Background(), 5, 0); !errors.Is(err, douyin.ErrLoginRequired) {
 		t.Fatalf("FetchFeed after clear: err=%v", err)
 	}
+	if _, err := resolver.Search(context.Background(), "脑洞乌托邦", "0", "", 10); !errors.Is(err, douyin.ErrLoginRequired) {
+		t.Fatalf("Search after clear: err=%v", err)
+	}
+	if _, err := resolver.Search(context.Background(), "   ", "0", "", 10); !errors.Is(err, douyin.ErrEmptyKeyword) {
+		t.Fatalf("Search should reject an empty keyword first, err=%v", err)
+	}
+}
+
+func TestSearchEndpointValidationAndLoginGate(t *testing.T) {
+	resolver := douyin.New(douyin.Options{SessionFile: filepath.Join(t.TempDir(), "session.json")})
+	handler := newHandlerWith(resolver, newLiveResolver(), false)
+
+	// Empty keyword is a bad request.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/douyin/search?keyword=%20", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("search without keyword: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Missing session must be rejected before any upstream request.
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/douyin/search?keyword=%E8%84%91%E6%B4%9E&cursor=0", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("search without session: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/douyin/search?keyword=test", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("search POST: status=%d body=%s", rec.Code, rec.Body.String())
+	}
 }

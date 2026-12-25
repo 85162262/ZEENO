@@ -1704,6 +1704,17 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
 
+    private func presentDouyinSearch() {
+        let vc = DouyinSearchViewController()
+        if let nav = settingsNavigation {
+            nav.pushViewController(vc, animated: true)
+        } else {
+            let nav = UINavigationController(rootViewController: vc)
+            nav.modalPresentationStyle = .fullScreen
+            presentOnActive(nav)
+        }
+    }
+
     private func presentDouyinLogin() {
         view.endEditing(true)
         let vc = DouyinLoginViewController()
@@ -1792,6 +1803,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 self?.logoutDouyin()
             })
         }
+        sheet.addAction(UIAlertAction(title: "搜索抖音内容（手机搜、仪表播）", style: .default) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self?.presentDouyinSearch()
+            }
+        })
         sheet.addAction(UIAlertAction(title: "抖音播放设置（外部 REST / 手动列表）", style: .default) { [weak self] _ in
             self?.presentDouyinConfigPanel()
         })
@@ -1856,6 +1872,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         })
         alert.addAction(UIAlertAction(title: "抖音账号与推荐流", style: .default) { [weak self] _ in
             self?.presentDouyinAccountPanel()
+        })
+        alert.addAction(UIAlertAction(title: "搜索抖音内容", style: .default) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self?.presentDouyinSearch()
+            }
         })
         alert.addAction(UIAlertAction(title: "抖音播放设置", style: .default) { [weak self] _ in
             self?.presentDouyinConfigPanel()
@@ -4047,6 +4068,12 @@ extension ReceiverViewController {
                     self.openMarketEntry(entry)
                 })
             }
+            rows.append(.action("搜索抖音内容", icon: ("magnifyingglass", .systemPink), detail: {
+                "手机搜关键词，选中结果投到仪表；播完自动回推荐流"
+            }) { [weak self] in
+                guard let self else { return }
+                self.presentDouyinSearch()
+            })
             rows.append(.action("抖音账号与推荐流", icon: ("music.note.tv.fill", .systemPink), detail: {
                 DouyinAccountStore.shared.summary
             }) { [weak self] in
