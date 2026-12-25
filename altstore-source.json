@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.33",
+          "buildVersion": "41",
+          "date": "2026-12-25T01:16:36Z",
+          "localizedDescription": "- 连接蓝牙 BMS 时，电量/电压改用 BMS 实时读数：仪表遥测会读取 BMSLiveStore 中 15 秒内有效的外部 BMS 数据，覆盖 SOC、可用 SOC 与总电压，并刷新电池数据时间戳；BMS 断开或读数超时后自动回退到车辆总线 0x49 / 0x59 数据，不影响原有显示。 - 电机实时功率始终以控制器为准：0x59 控制器在线时，实时电流与功率直接采用控制器的母线电流/功率，包…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.33/ZEENO-1.0.33-unsigned.ipa",
+          "size": 28041422,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.32",
           "buildVersion": "40",
           "date": "2026-12-24T14:23:38Z",
