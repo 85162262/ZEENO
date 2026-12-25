@@ -7,7 +7,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         case history(String)
         case clearHistory
         case info(String)
-        case result(Int)
+        case grid
         case loadMore
         case verify
     }
@@ -42,6 +42,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
     private var pendingKeywordAfterLogin: String?
     private var needsVerification = false
     private var pendingVerifyRetry: VerifyRetry?
+    private var lastGridWidth: CGFloat = 0
 
     init() {
         super.init(style: .insetGrouped)
@@ -75,6 +76,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         tableView.keyboardDismissMode = .onDrag
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 76
+        tableView.register(DouyinSearchGridCell.self, forCellReuseIdentifier: DouyinSearchGridCell.reuseID)
 
         searchBar.delegate = self
         searchBar.placeholder = "搜索抖音视频，例如：脑洞乌托邦"
@@ -124,6 +126,10 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             header.frame.size.width = targetWidth
             tableView.tableHeaderView = header
         }
+        if abs(lastGridWidth - targetWidth) > 0.5 {
+            lastGridWidth = targetWidth
+            if !results.isEmpty { tableView.reloadData() }
+        }
     }
 
     // MARK: - 状态与列表
@@ -172,7 +178,7 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             } else {
                 header = "搜索结果 · \(results.count) 条"
                 footer = "点一条结果：从这条开始依次播放搜索结果，全部播完自动回推荐流。\n已加载结果会缓存在本机；下拉可强制重新搜索。"
-                rows = results.indices.map { Row.result($0) }
+                rows = [.grid]
                 if needsVerification {
                     rows.append(.verify)
                 }
@@ -253,24 +259,13 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             cell.accessoryType = .none
             cell.selectionStyle = .none
             return cell
-        case .result(let index):
-            let cell = tableView.dequeueReusableCell(withIdentifier: "result") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "result")
-            let item = results[index]
-            cell.textLabel?.text = item.title
-            cell.textLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-            cell.textLabel?.numberOfLines = 2
-            cell.textLabel?.textColor = .label
-            var detail = subtitle(for: item)
-            let isActive = item.awemeID.map { activeAwemeIDs.contains($0) } ?? false
-            if isActive { detail = "正在投屏 · " + detail }
-            cell.detailTextLabel?.text = detail
-            cell.detailTextLabel?.font = .systemFont(ofSize: 12)
-            cell.detailTextLabel?.textColor = isActive ? .systemPink : .secondaryLabel
-            cell.detailTextLabel?.numberOfLines = 2
-            cell.imageView?.image = UIImage(systemName: item.isLive == true ? "dot.radiowaves.left.and.right" : "play.rectangle.fill")
-            cell.imageView?.tintColor = .systemPink
-            cell.accessoryType = isActive ? .checkmark : .disclosureIndicator
-            cell.selectionStyle = .default
+        case .grid:
+            let cell = tableView.dequeueReusableCell(withIdentifier: DouyinSearchGridCell.reuseID, for: indexPath) as! DouyinSearchGridCell
+            cell.configure(items: results, activeAwemeIDs: activeAwemeIDs) { [weak self] index in
+                self?.castResult(at: index)
+            }
+            cell.selectionStyle = .none
+            cell.separatorInset = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 10000)
             return cell
         case .loadMore:
             let cell = plainCell(tableView, id: "more")
@@ -295,6 +290,15 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         }
     }
 
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        let row = sections[indexPath.section].rows[indexPath.row]
+        if case .grid = row {
+            let cellWidth = max(1, tableView.bounds.width - 32)
+            return DouyinSearchGridCell.preferredHeight(itemCount: results.count, containerWidth: cellWidth) + 4
+        }
+        return UITableView.automaticDimension
+    }
+
     private func plainCell(_ tableView: UITableView, id: String) -> UITableViewCell {
         tableView.dequeueReusableCell(withIdentifier: id) ?? UITableViewCell(style: .default, reuseIdentifier: id)
     }
@@ -312,8 +316,8 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             rebuildSections()
         case .info:
             break
-        case .result(let index):
-            castResult(at: index)
+        case .grid:
+            break
         case .loadMore:
             loadMore()
         case .verify:
@@ -643,5 +647,223 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "知道了", style: .default))
         present(alert, animated: true)
+    }
+}
+
+
+// MARK: - 三列预览图搜索结果
+
+private final class DouyinSearchVideoCell: UICollectionViewCell {
+    static let reuseID = "DouyinSearchVideoCell"
+
+    private let coverView = UIImageView()
+    private let durationLabel = UILabel()
+    private let playingLabel = UILabel()
+    private let titleLabel = UILabel()
+    private let authorLabel = UILabel()
+    private var coverURL: String?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.backgroundColor = .clear
+        coverView.backgroundColor = .secondarySystemFill
+        coverView.contentMode = .scaleAspectFill
+        coverView.clipsToBounds = true
+        coverView.layer.cornerRadius = 8
+        coverView.layer.borderColor = UIColor.systemPink.cgColor
+        contentView.addSubview(coverView)
+
+        durationLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        durationLabel.textColor = .white
+        durationLabel.backgroundColor = UIColor.black.withAlphaComponent(0.72)
+        durationLabel.textAlignment = .center
+        durationLabel.layer.cornerRadius = 3
+        durationLabel.clipsToBounds = true
+        coverView.addSubview(durationLabel)
+
+        playingLabel.text = " 投屏中 "
+        playingLabel.font = .systemFont(ofSize: 9, weight: .semibold)
+        playingLabel.textColor = .white
+        playingLabel.backgroundColor = .systemPink
+        playingLabel.layer.cornerRadius = 3
+        playingLabel.clipsToBounds = true
+        coverView.addSubview(playingLabel)
+
+        titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        titleLabel.textColor = .label
+        titleLabel.numberOfLines = 2
+        titleLabel.lineBreakMode = .byTruncatingTail
+        contentView.addSubview(titleLabel)
+
+        authorLabel.font = .systemFont(ofSize: 10)
+        authorLabel.textColor = .secondaryLabel
+        authorLabel.numberOfLines = 1
+        authorLabel.lineBreakMode = .byTruncatingTail
+        contentView.addSubview(authorLabel)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        coverURL = nil
+        coverView.image = nil
+        playingLabel.isHidden = true
+    }
+
+    func configure(item: DouyinQueueItem, active: Bool) {
+        coverURL = item.lastCoverURL
+        if let cached = DouyinCoverImageCache.shared.cachedImage(item.lastCoverURL) {
+            coverView.image = cached
+        } else {
+            coverView.image = nil
+            DouyinCoverImageCache.shared.load(item.lastCoverURL) { [weak self] image in
+                guard let self, self.coverURL == item.lastCoverURL else { return }
+                if let image { self.coverView.image = image }
+            }
+        }
+        if let ms = item.durationMs, ms > 0 {
+            let seconds = max(0, ms / 1000)
+            durationLabel.text = " \(String(format: "%02d:%02d", seconds / 60, seconds % 60)) "
+            durationLabel.isHidden = false
+            coverView.bringSubviewToFront(durationLabel)
+        } else {
+            durationLabel.isHidden = true
+        }
+        playingLabel.isHidden = !active
+        if active { coverView.bringSubviewToFront(playingLabel) }
+        coverView.layer.borderWidth = active ? 2 : 0
+        titleLabel.text = item.title
+        var detail = ""
+        if let name = item.authorName, !name.isEmpty { detail = "@\(name)" }
+        if let likes = item.likeCount, likes > 0 {
+            detail += (detail.isEmpty ? "" : " · ") + "赞 \(Self.formatCount(likes))"
+        }
+        if detail.isEmpty { detail = item.isLive == true ? "直播" : "抖音视频" }
+        authorLabel.text = detail
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = max(1, bounds.width)
+        let coverHeight = floor(width * 1.32)
+        coverView.frame = CGRect(x: 0, y: 0, width: width, height: coverHeight)
+
+        durationLabel.sizeToFit()
+        let durationSize = durationLabel.intrinsicContentSize
+        durationLabel.frame = CGRect(
+            x: max(2, width - durationSize.width - 5),
+            y: max(2, coverHeight - durationSize.height - 5),
+            width: durationSize.width,
+            height: durationSize.height
+        )
+        playingLabel.sizeToFit()
+        playingLabel.frame = CGRect(x: 5, y: 5, width: playingLabel.intrinsicContentSize.width, height: playingLabel.intrinsicContentSize.height)
+        titleLabel.frame = CGRect(x: 0, y: coverHeight + 6, width: width, height: 32)
+        authorLabel.frame = CGRect(x: 0, y: coverHeight + 6 + 32 + 3, width: width, height: 14)
+    }
+
+    private static func formatCount(_ n: Int) -> String {
+        if n >= 10000 { return String(format: "%.1f万", Double(n) / 10000.0) }
+        return "\(n)"
+    }
+}
+
+private final class DouyinSearchGridCell: UITableViewCell, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    static let reuseID = "DouyinSearchGridCell"
+    private static let columns = 3
+    private static let horizontalInset: CGFloat = 10
+    private static let interItemSpacing: CGFloat = 6
+    private static let lineSpacing: CGFloat = 12
+    private static let verticalInset: CGFloat = 8
+    private static let labelHeight: CGFloat = 58
+
+    private let layout = UICollectionViewFlowLayout()
+    private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    private var items: [DouyinQueueItem] = []
+    private var activeAwemeIDs: Set<String> = []
+    private var onSelect: ((Int) -> Void)?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+        selectionStyle = .none
+        layout.minimumInteritemSpacing = Self.interItemSpacing
+        layout.minimumLineSpacing = Self.lineSpacing
+        layout.sectionInset = UIEdgeInsets(
+            top: Self.verticalInset,
+            left: Self.horizontalInset,
+            bottom: Self.verticalInset,
+            right: Self.horizontalInset
+        )
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
+        collectionView.backgroundColor = .clear
+        collectionView.isScrollEnabled = false
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        collectionView.register(DouyinSearchVideoCell.self, forCellWithReuseIdentifier: DouyinSearchVideoCell.reuseID)
+        contentView.addSubview(collectionView)
+        NSLayoutConstraint.activate([
+            collectionView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(items: [DouyinQueueItem], activeAwemeIDs: Set<String>, onSelect: @escaping (Int) -> Void) {
+        self.items = items
+        self.activeAwemeIDs = activeAwemeIDs
+        self.onSelect = onSelect
+        collectionView.reloadData()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = Self.itemSize(for: collectionView.bounds.width)
+        if abs(layout.itemSize.width - size.width) > 0.5 || abs(layout.itemSize.height - size.height) > 0.5 {
+            layout.itemSize = size
+            layout.invalidateLayout()
+        }
+    }
+
+    static func preferredHeight(itemCount: Int, containerWidth: CGFloat) -> CGFloat {
+        guard itemCount > 0 else { return 0 }
+        let size = itemSize(for: containerWidth)
+        let rows = (itemCount + columns - 1) / columns
+        return verticalInset * 2
+            + CGFloat(rows) * size.height
+            + CGFloat(max(0, rows - 1)) * lineSpacing
+    }
+
+    private static func itemSize(for width: CGFloat) -> CGSize {
+        let inner = max(1, width - horizontalInset * 2 - interItemSpacing * CGFloat(columns - 1))
+        let columnWidth = max(1, floor(inner / CGFloat(columns)))
+        let coverHeight = floor(columnWidth * 1.32)
+        return CGSize(width: columnWidth, height: coverHeight + labelHeight)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        items.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(
+            withReuseIdentifier: DouyinSearchVideoCell.reuseID,
+            for: indexPath
+        ) as! DouyinSearchVideoCell
+        let item = items[indexPath.item]
+        let active = item.awemeID.map { activeAwemeIDs.contains($0) } ?? false
+        cell.configure(item: item, active: active)
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        onSelect?(indexPath.item)
     }
 }
