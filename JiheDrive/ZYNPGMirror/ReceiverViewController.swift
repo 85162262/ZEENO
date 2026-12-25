@@ -2591,7 +2591,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         // 1.0.24：App 打开过后锁屏，界面仍然 attached；此前这类自动唤醒会落到界面自己的
         // 45 秒等待并提前释放静音保活，导致锁屏下热点稍晚出现就失败。锁屏/后台一律交给
-        // 后台引擎：保留静音保活 + 后台任务，支持 5×60 秒重试、10930 探测和首帧超时回收。
+        // 后台引擎：保留静音保活 + 后台任务，支持 5×60 秒重试、同网段地址启动和首帧超时回收。
         if UIApplication.shared.applicationState != .active {
             if running {
                 log("收到自动唤醒（\(reason)）：CarPlay 已在运行，忽略重复触发")

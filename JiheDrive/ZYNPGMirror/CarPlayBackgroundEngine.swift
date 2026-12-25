@@ -102,10 +102,6 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private var detectedSSID: String?
     private var ssidMismatchLogged = false
     private var lastSSIDRefreshUptime: TimeInterval = 0
-    private var dashboardProbeInFlight = false
-    private var dashboardProbeConfirmedAddress: String?
-    private var lastProbeFailedUptime: TimeInterval = 0
-    private var dashboardProbeFailLogged = false
     private var appliedBackgroundState: Bool?
     private var appliedBackgroundHard = false
     private var zeehoPhase: ZeehoStreamPhase = .idle
@@ -123,8 +119,6 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     private static let maxStartingWaitSeconds: TimeInterval = 40
     private static let requiredStableTicks = 3
     private static let tickInterval: TimeInterval = 0.5
-    private static let dashboardProbeTimeoutSeconds: TimeInterval = 1.0
-    private static let dashboardProbeRetryCooldownSeconds: TimeInterval = 3.0
 
     private init() {}
 
@@ -587,8 +581,6 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         detectedSSID = nil
         ssidMismatchLogged = false
         lastSSIDRefreshUptime = 0
-        lastProbeFailedUptime = 0
-        dashboardProbeFailLogged = false
         startWatchingNetwork()
         let totalSeconds = Int(Self.networkAttemptSeconds) * Self.maxNetworkAttempts
         log("等待极核 Wi-Fi 第 \(failedAttempt)/\(Self.maxNetworkAttempts) 次超时（\(Int(Self.networkAttemptSeconds)) 秒），自动重试第 \(networkAttempt)/\(Self.maxNetworkAttempts) 次（累计最长 \(totalSeconds) 秒）")
@@ -623,73 +615,12 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
             stableTicks = 0
         }
         guard let address, stableTicks >= Self.requiredStableTicks else { return }
-        let ssidConfirmed = (detectedSSID == inputs.ssid)
-        if !ssidConfirmed && dashboardProbeConfirmedAddress != address {
-            probeZeehoDashboardIfNeeded(localAddress: address)
-            return
+        // 锁屏时 iOS 不返回 SSID，10930 在后台也未必可达；只要拿到稳定的极核同网段地址，
+        // 且没有“读到 SSID 但不匹配”的明确反证，就按同网段规则启动，避免必须回前台才投屏。
+        if detectedSSID == nil || detectedSSID?.isEmpty == true {
+            log("未读到 SSID，已拿到极核同网段地址 \(address)，按同网段规则启动")
         }
-        dashboardProbeFailLogged = false
         beginSession(localAddress: address, inputs: inputs)
-    }
-
-    /// 锁屏 / 未授予定位权限导致读不到 SSID 时，快速探测极核仪表特征端口（10930，1 秒超时，强制走 Wi-Fi），
-    /// 防止家里同网段 192.168.0.1 路由器误触发后台 CarPlay。
-    private func probeZeehoDashboardIfNeeded(localAddress: String) {
-        guard !dashboardProbeInFlight else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastProbeFailedUptime >= Self.dashboardProbeRetryCooldownSeconds else { return }
-        guard let port = NWEndpoint.Port(rawValue: ZeehoPorts.ios.announcement) else {
-            dashboardProbeConfirmedAddress = localAddress
-            guard let inputs else { return }
-            beginSession(localAddress: localAddress, inputs: inputs)
-            return
-        }
-        dashboardProbeInFlight = true
-        let params = NWParameters.tcp
-        params.requiredInterfaceType = .wifi
-        let conn = NWConnection(host: NWEndpoint.Host(LANSimulator.defaultZeehoAddress), port: port, using: params)
-        let queue = DispatchQueue(label: "local.zynpg.jh.background.probe10930", qos: .utility)
-        final class Once {
-            private let lock = NSLock()
-            private var done = false
-            func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
-        }
-        let once = Once()
-        let finish: (Bool) -> Void = { [weak self] ok in
-            guard once.claim() else { return }
-            conn.cancel()
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.dashboardProbeInFlight = false
-                guard self.phase == .waitingNetwork, let inputs = self.inputs else { return }
-                if ok {
-                    self.dashboardProbeConfirmedAddress = localAddress
-                    self.dashboardProbeFailLogged = false
-                    self.log("锁屏未读到 SSID，已确认极核仪表 \(LANSimulator.defaultZeehoAddress):\(ZeehoPorts.ios.announcement) 可达，继续启动")
-                    self.beginSession(localAddress: localAddress, inputs: inputs)
-                } else {
-                    self.lastProbeFailedUptime = ProcessInfo.processInfo.systemUptime
-                    if !self.dashboardProbeFailLogged {
-                        self.log("锁屏未读到 SSID，且 \(LANSimulator.defaultZeehoAddress):\(ZeehoPorts.ios.announcement) 暂不可达（可能非极核热点），继续等待")
-                        self.dashboardProbeFailLogged = true
-                    }
-                }
-            }
-        }
-        conn.stateUpdateHandler = { state in
-            switch state {
-            case .ready:
-                finish(true)
-            case .failed:
-                finish(false)
-            default:
-                break
-            }
-        }
-        conn.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + Self.dashboardProbeTimeoutSeconds) {
-            finish(false)
-        }
     }
 
     // MARK: - Session lifecycle
@@ -894,8 +825,6 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         controlConnected = false
         zeehoPhase = .idle
         wifiDisconnectedSince = nil
-        dashboardProbeConfirmedAddress = nil
-        dashboardProbeFailLogged = false
         appliedBackgroundState = nil
         appliedBackgroundHard = false
     }
@@ -921,7 +850,7 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
     }
 
     /// 1.0.25：锁屏/后台因断网自动关闭后，如果自动唤醒仍开启，不立刻释放一切：
-    /// 保留 5 分钟极核 Wi-Fi 回连监听（静音保活 + NWPathMonitor + 10930 探测），
+    /// 保留 5 分钟极核 Wi-Fi 回连监听（静音保活 + NWPathMonitor），
     /// 手机锁着重新连上热点时直接续投，不需要解锁 App；最终超时不发失败通知打扰。
     private func schedulePostDisconnectReconnectIfNeeded(reason: String) {
         guard reason == "断网自动关闭",
@@ -962,10 +891,6 @@ final class CarPlayBackgroundEngine: @unchecked Sendable {
         detectedSSID = nil
         ssidMismatchLogged = false
         lastSSIDRefreshUptime = 0
-        dashboardProbeInFlight = false
-        dashboardProbeConfirmedAddress = nil
-        lastProbeFailedUptime = 0
-        dashboardProbeFailLogged = false
         appliedBackgroundState = nil
         appliedBackgroundHard = false
         zeehoPhase = .idle
