@@ -820,12 +820,20 @@ private final class DouyinSearchGridCell: UITableViewCell, UICollectionViewDataS
         self.items = items
         self.activeAwemeIDs = activeAwemeIDs
         self.onSelect = onSelect
+        let width = contentView.bounds.width > 0 ? contentView.bounds.width : bounds.width
+        if width > 0 {
+            layout.itemSize = Self.itemSize(for: width)
+        }
         collectionView.reloadData()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let size = Self.itemSize(for: collectionView.bounds.width)
+        // 不能读 collectionView.bounds.width：首次布局时内部 collectionView 还没拿到宽度，
+        // 会算出 1pt 宽的列，导致 85 条结果被压成一排排小点。
+        let width = contentView.bounds.width > 0 ? contentView.bounds.width : bounds.width
+        guard width > 0 else { return }
+        let size = Self.itemSize(for: width)
         if abs(layout.itemSize.width - size.width) > 0.5 || abs(layout.itemSize.height - size.height) > 0.5 {
             layout.itemSize = size
             layout.invalidateLayout()
