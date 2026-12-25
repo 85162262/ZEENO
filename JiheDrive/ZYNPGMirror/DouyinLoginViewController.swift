@@ -8,13 +8,14 @@ import WebKit
 /// - 使用与 Go 核心 `a_bogus` 一致的 Chrome/90 桌面 UA，登录页是桌面版抖音；
 /// - 登录成功后定时轮询自动检测 `sessionid`，无需手动复制 Cookie；
 /// - Cookie 只保存在本机钥匙串 + 本机 127.0.0.1 核心，不上传外部服务器。
-final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     enum Mode {
         case login
         case verify(keyword: String)
     }
 
     var onFinished: (() -> Void)?
+    var onCast: ((DouyinQueueItem) -> Void)?
 
     private let mode: Mode
     private let webView: WKWebView
@@ -26,6 +27,9 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
     private var pollTimer: Timer?
     private var syncing = false
     private var didAutoAttempt = false
+    private var scriptMessageProxy: DouyinScriptMessageProxy?
+    private var lastWebCastID = ""
+    private var lastWebCastAt = Date.distantPast
     private let pageLoadStartedAt = Date()
 
     private var isVerifyMode: Bool {
@@ -63,6 +67,9 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
 
     deinit {
         pollTimer?.invalidate()
+        if isVerifyMode {
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: "douyinCast")
+        }
     }
 
     override func viewDidLoad() {
@@ -79,6 +86,17 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.customUserAgent = DouyinAccountStore.webUserAgent
+        if isVerifyMode {
+            let proxy = DouyinScriptMessageProxy(target: self)
+            scriptMessageProxy = proxy
+            let controller = webView.configuration.userContentController
+            controller.add(proxy, name: "douyinCast")
+            controller.addUserScript(WKUserScript(
+                source: Self.webCastScript,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: false
+            ))
+        }
         webView.allowsBackForwardNavigationGestures = true
         webView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -87,7 +105,7 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         hintLabel.textColor = .secondaryLabel
         hintLabel.textAlignment = .center
         hintLabel.text = isVerifyMode
-            ? "在上方抖音网页完成滑块/验证码验证。\n完成后点右上角「验证完成 · 继续」，App 会同步最新 Cookie 并自动重试刚才的搜索；Cookie 只存钥匙串，不上传服务器。"
+            ? "在上方抖音网页完成滑块/验证码验证；验证后可点右上角「验证完成 · 继续」自动重试搜索，也可以直接点任意视频卡片投到仪表。\nCookie 只存钥匙串，不上传服务器。"
             : "在下方网页登录抖音（短信验证码或扫码均可）。\n检测到登录后会自动把登录态同步到本机核心；Cookie 只存钥匙串，不上传服务器。"
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -388,6 +406,75 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         present(alert, animated: true)
     }
 
+    // MARK: - 网页结果直接投屏
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "douyinCast", let body = message.body as? [String: Any] else { return }
+        handleWebCast(body)
+    }
+
+    private func handleWebCast(_ body: [String: Any]) {
+        guard isVerifyMode else { return }
+        let rawID = String(describing: body["awemeID"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let awemeID = String(rawID.prefix { $0.isNumber })
+        guard awemeID.count >= 6 else { return }
+        let now = Date()
+        if awemeID == lastWebCastID, now.timeIntervalSince(lastWebCastAt) < 2.0 { return }
+        lastWebCastID = awemeID
+        lastWebCastAt = now
+
+        let rawTitle = String(describing: body["title"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = rawTitle.isEmpty ? "抖音视频" : rawTitle
+        let rawCover = String(describing: body["coverURL"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let coverURL = rawCover.isEmpty ? nil : rawCover
+        let item = DouyinQueueItem(
+            id: "web-\(awemeID)",
+            title: title,
+            kind: .video,
+            input: "https://www.douyin.com/video/\(awemeID)",
+            lastStreamURL: nil,
+            lastReferer: "https://www.douyin.com/",
+            lastCoverURL: coverURL,
+            lastDescription: title,
+            isLive: false,
+            authorName: nil,
+            authorAvatar: nil,
+            awemeID: awemeID,
+            isFeedItem: false,
+            likeCount: nil,
+            commentCount: nil,
+            shareCount: nil,
+            collectCount: nil,
+            musicTitle: nil,
+            durationMs: nil,
+            isLiked: false,
+            isSearchItem: true
+        )
+        AppDebugLog.shared.log(.douyin, "网页搜索投屏：aweme_id=\(awemeID) title=「\(title)」")
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let callback = onCast
+        dismiss(animated: true) {
+            callback?(item)
+        }
+    }
+
+    private static func videoID(from url: URL) -> String? {
+        let comps = url.pathComponents
+        if let idx = comps.firstIndex(of: "video"), idx + 1 < comps.count {
+            let digits = comps[idx + 1].prefix { $0.isNumber }
+            if digits.count >= 6 { return String(digits) }
+        }
+        if let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems {
+            for name in ["modal_id", "aweme_id"] {
+                if let value = items.first(where: { $0.name == name })?.value {
+                    let digits = value.prefix { $0.isNumber }
+                    if digits.count >= 6 { return String(digits) }
+                }
+            }
+        }
+        return nil
+    }
+
     // MARK: - WKNavigationDelegate / WKUIDelegate
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -430,8 +517,25 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         loadingView.isHidden = false
     }
 
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if isVerifyMode,
+           navigationAction.targetFrame?.isMainFrame != false,
+           let url = navigationAction.request.url,
+           let awemeID = Self.videoID(from: url) {
+            decisionHandler(.cancel)
+            handleWebCast(["awemeID": awemeID, "href": url.absoluteString, "title": "抖音视频"])
+            return
+        }
+        decisionHandler(.allow)
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if isVerifyMode, let url = navigationAction.request.url, let awemeID = Self.videoID(from: url) {
+            handleWebCast(["awemeID": awemeID, "href": url.absoluteString, "title": "抖音视频"])
+            return nil
+        }
         if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
             webView.load(URLRequest(url: url))
         }
@@ -443,4 +547,126 @@ final class DouyinLoginViewController: UIViewController, WKNavigationDelegate, W
         presentAlert(title: "抖音网页提示", message: message)
         completionHandler()
     }
+}
+
+
+private final class DouyinScriptMessageProxy: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(target: WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+private extension DouyinLoginViewController {
+    static let webCastScript = """
+    (function() {
+      if (window.__zeenoDouyinCastInstalled) { return; }
+      window.__zeenoDouyinCastInstalled = true;
+      function post(payload) {
+        try { window.webkit.messageHandlers.douyinCast.postMessage(payload); } catch (e) {}
+      }
+      function videoIdFromUrl(raw) {
+        if (!raw) { return ""; }
+        var s = String(raw);
+        var idx = s.indexOf("/video/");
+        if (idx >= 0) {
+          var rest = s.substring(idx + 7);
+          var m = rest.match(/^[0-9]+/);
+          if (m && m[0] && m[0].length >= 6) { return m[0]; }
+        }
+        try {
+          var u = new URL(s, location.href);
+          var mid = u.searchParams.get("modal_id") || u.searchParams.get("aweme_id");
+          if (mid && /^[0-9]+$/.test(mid) && mid.length >= 6) { return mid; }
+        } catch (e) {}
+        return "";
+      }
+      function buildPayload(link) {
+        var href = link && link.href ? link.href : "";
+        var id = videoIdFromUrl(href);
+        if (!id) { return null; }
+        var card = link;
+        for (var d = 0; card && d < 3; d++) {
+          if (card.querySelector && card.querySelector("img")) { break; }
+          card = card.parentElement;
+        }
+        if (!card || !card.querySelector) { card = link; }
+        var img = card.querySelector("img") || (link.querySelector ? link.querySelector("img") : null);
+        var title = "";
+        if (img && img.alt) { title = String(img.alt).trim(); }
+        if (!title) {
+          var titled = card.querySelector ? card.querySelector("[title]") : null;
+          if (titled) { title = String(titled.getAttribute("title") || "").trim(); }
+        }
+        if (!title && card.innerText) {
+          var lines = String(card.innerText).split(String.fromCharCode(10));
+          for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line) { title = line; break; }
+          }
+        }
+        var cover = "";
+        if (img) { cover = img.currentSrc || img.src || ""; }
+        return { awemeID: id, href: href, title: title || "抖音视频", coverURL: cover };
+      }
+      function findVideoLink(target) {
+        if (!target || !target.closest) { return null; }
+        if (target.closest("input, textarea, button, [contenteditable=true]")) { return null; }
+        var direct = target.closest("a[href]");
+        if (direct && videoIdFromUrl(direct.href)) { return direct; }
+        var el = target;
+        for (var d = 0; el && d < 4; d++, el = el.parentElement) {
+          if (!el.querySelectorAll) { continue; }
+          var links = el.querySelectorAll("a[href]");
+          var found = null;
+          var count = 0;
+          for (var i = 0; i < links.length; i++) {
+            if (videoIdFromUrl(links[i].href)) {
+              found = links[i];
+              count += 1;
+            }
+          }
+          if (count === 1) { return found; }
+          if (count > 1) { return null; }
+        }
+        return null;
+      }
+      document.addEventListener("click", function(ev) {
+        var link = findVideoLink(ev.target);
+        if (!link) { return; }
+        var payload = buildPayload(link);
+        if (!payload) { return; }
+        ev.preventDefault();
+        ev.stopPropagation();
+        post(payload);
+      }, true);
+      var originalOpen = window.open;
+      window.open = function(url) {
+        var href = "";
+        if (typeof url === "string") { href = url; }
+        var id = videoIdFromUrl(href);
+        if (id) {
+          post({ awemeID: id, href: href, title: "抖音视频", coverURL: "" });
+          return null;
+        }
+        return originalOpen ? originalOpen.apply(window, arguments) : null;
+      };
+      var originalPushState = history.pushState;
+      history.pushState = function(state, title, url) {
+        var href = "";
+        try { href = new URL(String(url), location.href).href; } catch (e) {}
+        var id = videoIdFromUrl(href);
+        if (id) {
+          post({ awemeID: id, href: href, title: "抖音视频", coverURL: "" });
+          return;
+        }
+        return originalPushState.apply(history, arguments);
+      };
+    })();
+    """
 }

@@ -526,6 +526,9 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
                 self?.handleVerificationFinished()
             }
         }
+        vc.onCast = { [weak self] item in
+            self?.castWebItem(item)
+        }
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .fullScreen
         present(nav, animated: true)
@@ -567,6 +570,18 @@ final class DouyinSearchViewController: UITableViewController, UISearchBarDelega
             searchBar.text = currentKeyword
             runSearch(currentKeyword, force: true)
         }
+    }
+
+    private func castWebItem(_ item: DouyinQueueItem) {
+        guard let queue = DouyinSearchQueueStore.shared.saveActiveQueue(
+            keyword: "抖音网页搜索",
+            items: [item],
+            startIndex: 0
+        ) else { return }
+        AppDebugLog.shared.log(.douyin, "抖音网页搜索：选择「\(item.title)」投到仪表（1/1）")
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        AppScreenHost.shared.openEntry(.douyin)
+        navigationController?.dismiss(animated: true)
     }
 
     private func castResult(at index: Int) {
