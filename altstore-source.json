@@ -1,7 +1,7 @@
 {
   "name": "ZEENO",
   "subtitle": "极核 AE5i Pro · CarPlay 投屏与仪表推流",
-  "description": "ZEENO是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n· 手机端实时预览车机画面，点按画面等于触摸车机\n· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n· 系统诊断：固件备份检测 / Key OTA 推包 / 镜像通道调试 / P2P 升级\n\n未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。",
+  "description": "ZEENO是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n· 手机端实时预览车机画面，点按画面等于触摸车机\n· 应用市场：红果短剧 / 抖音（手机搜索并投屏） / 小游戏 / 天气 / WorkBuddy\n· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n· 我的：OTA升级（10086）/ 固件下载（AE5i V299）/ 系统诊断\n\n未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。",
   "iconURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/icon.png",
   "headerURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/header.png",
   "website": "https://github.com/85162262/ZEENO",
@@ -15,12 +15,30 @@
       "bundleIdentifier": "local.zynpj.jihe",
       "developerName": "ZEENO",
       "subtitle": "CarPlay 投屏 · 仪表推流",
-      "localizedDescription": "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、H.264 推流到仪表 1024×600 屏，手机端自带预览与触控回传。\n\n另有应用市场（红果短剧 / 小游戏 / 天气 / WorkBuddy 网页）、把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、系统诊断与 OTA 工具。",
+      "localizedDescription": "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、H.264 推流到仪表 1024×600 屏，手机端自带预览与触控回传。\n\n另有应用市场（红果短剧 / 抖音搜索投屏 / 小游戏 / 天气 / WorkBuddy 网页）、把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、OTA升级、固件下载与系统诊断。",
       "iconURL": "https://raw.githubusercontent.com/85162262/ZEENO/main/source/icon.png",
       "tintColor": "#0A84FF",
       "category": "utilities",
       "screenshots": [],
       "versions": [
+        {
+          "version": "1.0.46",
+          "buildVersion": "55",
+          "date": "2026-12-26T04:22:32Z",
+          "localizedDescription": "发布日期：2026-12-26 适用设备：极核 AE5i Pro 仪表（1024×600） 系统要求：iPhone，iOS 16.0 起（桌面小组件 iOS 16.2 起） 安装包：ZEENO-1.0.46-unsigned.ipa（未签名，支持 TrollStore / AltStore Classic / SideStore / Sideloadly） 大小：28,250,131 字节 SHA…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.46/ZEENO-1.0.46-unsigned.ipa",
+          "size": 28250131,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "1.0.37",
+          "buildVersion": "45",
+          "date": "2026-12-25T16:09:40Z",
+          "localizedDescription": "- 新增「搜索抖音内容」页面：输入关键词即可在手机端搜索抖音视频，展示作者、点赞/评论数、时长；选中结果后投到仪表播放。 - 仪表抖音页优先播放搜索队列，一条播完自动播下一条；队列播完自动回推荐流。 - 搜索接口已对齐 2026-11 实测可用参数与新版 a_bogus 签名（Chrome 130 身份）；解析 search_nil_info，登录态失效会提示刷新登录，verify_check 风…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.37/ZEENO-1.0.37-unsigned.ipa",
+          "size": 28097441,
+          "minOSVersion": "16.0"
+        },
         {
           "version": "1.0.34",
           "buildVersion": "42",
