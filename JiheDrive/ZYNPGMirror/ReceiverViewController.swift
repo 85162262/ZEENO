@@ -329,7 +329,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             action: #selector(openThemeGalleryFromMain)
         )
         themeItem.accessibilityLabel = "仪表主题"
-        navigationItem.rightBarButtonItems = [settingsItem, themeItem]
+        // 1.0.48：抖音搜索直接放到顶部「主题」旁边，主页面一按就能进搜索页。
+        let douyinSearchItem = UIBarButtonItem(
+            title: "抖音",
+            style: .plain,
+            target: self,
+            action: #selector(openDouyinSearchFromMain)
+        )
+        douyinSearchItem.accessibilityLabel = "抖音搜索"
+        navigationItem.rightBarButtonItems = [settingsItem, themeItem, douyinSearchItem]
         audioRouteManager.startMonitoring()
         locationManager.delegate = self
 
@@ -1609,6 +1617,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
 
     @objc private func toggleSettings() { revealSettings() }
+
+    @objc private func openDouyinSearchFromMain() {
+        view.endEditing(true)
+        presentDouyinSearch()
+    }
 
     private func handlebarKeyConfigPage() -> HandlebarKeyConfigViewController {
         let controller = HandlebarKeyConfigViewController(keyMap: keyMapConfig)
