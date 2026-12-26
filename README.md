@@ -8,8 +8,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.46（Build 55）** |
-| 安装包 | [Releases · v1.0.46](https://github.com/85162262/ZEENO/releases/tag/v1.0.46) → `ZEENO-1.0.46-unsigned.ipa` |
+| 版本 | **1.0.47（Build 56）** |
+| 安装包 | [Releases · v1.0.47](https://github.com/85162262/ZEENO/releases/tag/v1.0.47) → `ZEENO-1.0.47-unsigned.ipa` |
 | 大小 / SHA‑256 | 28,250,131 B / `26702dae0a241736740ce19e480aefc7fc80f8714b4e494a687de5a7455e5a08` |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
@@ -87,7 +87,12 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.46（最新）
+### 1.0.47（最新）
+
+- 修复抖音搜索结果投送到仪表后画面正常但没有音频：抖音/红果 `AVPlayer` 起播前主动把 `AVAudioSession` 切到 `.playback` + `.mixWithOthers`，静音键打开也能出声；首页循环视频不再把播放会话降级成 `.ambient`；抖音日志新增「播放音频会话」记录当前路由。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.47.md`](RELEASE_NOTES_1.0.47.md)。
+
+### 1.0.46
 
 - 新增手机搜索抖音内容并投到仪表：三列封面网格、每页 20 条、关键词结果缓存、手动加载更多、验证入口；验证网页里直接点视频卡片即可投到仪表播放。
 - 「Key OTA 推包」改名为「OTA升级」并移到「我的」页「系统诊断」下方；新增「固件下载」入口。

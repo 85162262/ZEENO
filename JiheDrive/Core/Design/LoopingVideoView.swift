@@ -216,6 +216,9 @@ final class LoopingPlayerView: UIView {
 
     private static func activateAudio() {
         let session = AVAudioSession.sharedInstance()
+        // 不要覆盖正在使用的播放入口（抖音/红果/后台保活为 .playback），
+        // 否则静音键打开时会把媒体播放一起降成静音。
+        if session.category == .playback || session.category == .playAndRecord { return }
         try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
         try? session.setActive(true, options: [])
     }

@@ -29,6 +29,7 @@ final class HongguoPlayer {
     private var backgroundReader: HongguoFrameReader?
     private var isInBackground = false
     private var backgroundDelivered = false
+    private var didLogAudioSession = false
     var onLog: ((String) -> Void)?
 
     private(set) var isPlaying = false
@@ -96,6 +97,16 @@ final class HongguoPlayer {
         preloadedItem = nil
     }
 
+    /// 红果视频同样通过 AVPlayer 出声；显式激活播放会话，避免被首页循环视频的
+    /// `.ambient` 会话拖成静音键静音。
+    private func prepareAudioSession() {
+        let result = MediaAudioSession.activatePlayback()
+        if !didLogAudioSession || result.hasPrefix("失败") {
+            didLogAudioSession = true
+            onLog?("播放音频会话：\(result)")
+        }
+    }
+
     /// - Parameter startAt: 续播位置（秒）。大于 0 时先定位到该处再起播。
     func load(url: URL, autoplay: Bool, startAt seconds: Double = 0) {
         let reusedItem: AVPlayerItem?
@@ -130,6 +141,7 @@ final class HongguoPlayer {
         }
 
         guard autoplay else { return }
+        prepareAudioSession()
         isPlaying = true
         let resume = seconds.isFinite && seconds > 0.5
         if resume {
@@ -147,6 +159,7 @@ final class HongguoPlayer {
     }
 
     func play() {
+        prepareAudioSession()
         player.play()
         isPlaying = true
         backgroundReader?.resume()

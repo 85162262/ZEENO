@@ -107,6 +107,10 @@ final class AppScreenHost {
             self.saveProgress()
         }
         player.onLog = { [weak self] message in self?.onLog?(message) }
+        douyinPlayer.onLog = { [weak self] message in
+            AppDebugLog.shared.log(.douyin, message)
+            self?.onLog?(message)
+        }
         AppCoverCache.shared.onLoaded = { [weak self] in
             guard let self, self.isActive else { return }
             self.render()

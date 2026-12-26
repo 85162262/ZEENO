@@ -1,3 +1,15 @@
+# ZEENO 1.0.47
+
+## 更新内容（2026-12-26）
+- **修复抖音搜索视频投送到仪表后没有音频**：
+  - 抖音 `AVPlayer` 起播前主动激活 `AVAudioSession` 为 `.playback` + `.mixWithOthers`，退出静音键静音；暂停恢复、循环重播同样生效。
+  - `DouyinNativePlayer` 显式保持 `isMuted = false`、`volume = 1.0`。
+  - 首页背景循环视频不再把 `.playback` / `.playAndRecord` 会话降级成 `.ambient`。
+  - 红果短剧播放器同步接入播放会话激活。
+  - 抖音日志新增「播放音频会话：ok category=... route=...」，便于确认当前音频路由。
+- 仪表协议无音频通道，声音由 iPhone 当前音频输出播放（蓝牙耳机/头盔/车机蓝牙/手机扬声器）；投屏时确认手机音量不为 0。
+- 版本号 **1.0.47（Build 56）**；Widget 扩展同步为 **1.0.47（Build 56）**，打包阶段执行嵌套 plist 补键与断言校验。
+
 # ZEENO 1.0.46
 
 ## 更新内容（2026-12-26）

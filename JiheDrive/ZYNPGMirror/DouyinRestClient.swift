@@ -782,14 +782,30 @@ final class DouyinNativePlayer {
     private var endObserver: NSObjectProtocol?
     private var statusObserver: NSKeyValueObservation?
     private(set) var isPlaying = false
+    private var didLogAudioSession = false
 
     var onEnded: (() -> Void)?
     var onFailed: ((String) -> Void)?
+    var onLog: ((String) -> Void)?
 
     init() {
         player.actionAtItemEnd = .pause
         // 关闭起播前长时间等待，有首帧即可秒开。
         player.automaticallyWaitsToMinimizeStalling = false
+        player.isMuted = false
+        player.volume = 1.0
+    }
+
+    /// 抖音视频的 AVPlayer 不会自动把共享音频会话从 `.ambient` 切到 `.playback`，
+    /// 手机静音键打开时声音会被系统静音；每次起播/恢复前显式激活播放会话。
+    private func prepareAudioSession() {
+        player.isMuted = false
+        player.volume = 1.0
+        let result = MediaAudioSession.activatePlayback()
+        if !didLogAudioSession || result.hasPrefix("失败") {
+            didLogAudioSession = true
+            onLog?("播放音频会话：\(result)")
+        }
     }
 
     func preload(url: URL, referer: String?) {
@@ -837,6 +853,7 @@ final class DouyinNativePlayer {
         newItem.preferredForwardBufferDuration = 2.0
         newItem.add(output)
         item = newItem
+        prepareAudioSession()
         player.replaceCurrentItem(with: newItem)
 
         endObserver = NotificationCenter.default.addObserver(
@@ -865,6 +882,7 @@ final class DouyinNativePlayer {
             player.pause()
             isPlaying = false
         } else {
+            prepareAudioSession()
             player.play()
             isPlaying = true
         }
@@ -874,6 +892,7 @@ final class DouyinNativePlayer {
     /// 播放结束后像抖音一样从头循环。
     func replay() {
         guard item != nil else { return }
+        prepareAudioSession()
         player.seek(to: .zero)
         player.play()
         isPlaying = true
