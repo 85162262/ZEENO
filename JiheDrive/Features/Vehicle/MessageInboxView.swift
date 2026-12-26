@@ -12,7 +12,6 @@ struct MessageInboxView: View {
     @State private var clearArmToken = 0
     @State private var toastText: String?
     @State private var toastToken = 0
-    @State private var openedLocally = false
 
     private var subtitle: String {
         if store.loading && store.items.isEmpty { return "正在读取消息…" }
@@ -72,7 +71,6 @@ struct MessageInboxView: View {
                                 ForEach(store.items) { item in
                                     Button {
                                         store.open(item)
-                                        openedLocally = true
                                         selected = item
                                     } label: {
                                         messageRow(item)
@@ -106,7 +104,6 @@ struct MessageInboxView: View {
         }
         .task { await store.refresh(notifyNew: false) }
         .onDisappear {
-            guard openedLocally else { return }
             Task { await store.markAllReadOnDismiss() }
         }
     }
