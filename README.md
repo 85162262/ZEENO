@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.49（Build 58）** |
-| 安装包 | [Releases · v1.0.49](https://github.com/85162262/ZEENO/releases/tag/v1.0.49) → `ZEENO-1.0.49-unsigned.ipa` |
-| 大小 / SHA‑256 | 28,256,613 B / `081d38c48aee70d027a27d11ac02f8995059a8b1e3fe8b3fa1635a60d911eaad` |
+| 版本 | **1.0.50（Build 59）** |
+| 安装包 | [Releases · v1.0.50](https://github.com/85162262/ZEENO/releases/tag/v1.0.50) → `ZEENO-1.0.50-unsigned.ipa` |
+| 大小 / SHA‑256 | 28,775,599 B / `bc748408d453784b03602df6247f878ca096552db025951e0ba3b4b111bee54b` |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -87,7 +87,13 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.49（最新）
+### 1.0.50（最新）
+
+- 车辆设置 → 音效新增「音效设置」入口：完整复刻车机音效页，包含音效市场（28 条内置目录，分类 / 搜索 / 分页 / 试听 / 用作音效）、试验性音效应用、上传本地音频（选择文件 / 裁剪最长 60 秒 / 改名 / Shine MP3 编码）、当前音效（开机 / 关机 / 报警 / Hello 四个槽位）与我的音效（试听 / 删除）。
+- 按参考仓库校准云端上传、删除、槽位绑定与回读接口；BLE 按 B555 / B356 / B357 新协议（200B 分包 / 90ms 间隔 / sum8 + CF / 0x93 ACK）下发，仪表确认后再同步云端。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.50.md`](RELEASE_NOTES_1.0.50.md)。
+
+### 1.0.49
 
 - 修复 OTA 端口探测与壁纸 :10950 检测在仪表热点下报「等待：未能完成该操作。网络已关闭」：移除本地 `NWConnection` 的 `requiredInterfaceType = .wifi` 强制绑定，改为 `prohibitExpensivePaths = true`，裸连 10086 / 10950 恢复正常。
 - 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.49.md`](RELEASE_NOTES_1.0.49.md)。

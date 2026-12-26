@@ -1,3 +1,16 @@
+# ZEENO 1.0.50
+
+## 更新内容（2026-12-27）
+- **车辆设置 → 音效 → 音效设置：完整复刻车机音效**：
+  - 新增「车机音效」页面：音效市场、试验性音效应用、上传本地音频、当前音效（开机 / 关机 / 报警 / Hello 四个槽位）、我的音效（试听 / 删除）。
+  - 音效市场内置 28 条目录（分类 / 搜索 / 分页 / 试听），「用作音效」自动下载前 60 秒、转仪表 MP3、上传并选槽位写入。
+  - 上传本地音频支持 ≤10MB 源文件、裁剪最长 60 秒、名称 1–30 字；Shine 编码 11025Hz 双声道 MP3，码率 32/24/16/8 kbps 回退到 BLE 单帧 65530B 内。
+  - 云接口按抓包校准：`customAudio/add` multipart 顺序 file→vinNo→name、文件名 `soundEffect.mp3`、回执名称/MD5 校验；`del` 带 `cacheAudioId`；槽位绑定 `propertyOne/one` commond=101 + `version:"v2"`，写后回读 `customAudio/list?vehicleAction=` 确认。
+  - BLE 按参考仓库 CouiSoundFrame / CouiSoundSession 重写：`AB CD 13 rawLen sum8 CF`（sum8 低 8 位）、200B 分包、90ms 间隔、`.withResponse` 带响应写且按 iOS 实际写长自适应拆包；ACK `AB CD 93 01 00 00 94 CF` body[0]==0 才继续绑定。
+  - 蓝牙目标地址取 `vehicleHomePageV2` 的 `bluetoothAddress` / `multimediaBluetoothName`，缺失回退 `hmiBluetoothAddress`。
+- 版本号 **1.0.50（Build 59）**；Widget 扩展同步为 **1.0.50（Build 59）**，打包阶段执行嵌套 plist 补键与断言校验。
+- 安装包已包含 `coui_audio_market.json` 与 `soundEffect.mp3` 上传契约；发布后自动同步 AltStore 软件源。
+
 # ZEENO 1.0.49
 
 ## 更新内容（2026-12-26）
