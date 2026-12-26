@@ -17,6 +17,8 @@ struct SettingsView: View {
     @State private var showSigninDetail = false
     @State private var showCoffee = false
     @State private var showDiagnostics = false
+    @State private var showOTA = false
+    @State private var showFirmwareDownload = false
     @ObservedObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
@@ -99,6 +101,23 @@ struct SettingsView: View {
             SystemDiagnosticsView()
                 .sheetChrome()
         }
+        .sheet(isPresented: $showOTA) {
+            NavigationStack {
+                KeyOTAPushView()
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("完成") { showOTA = false }
+                        }
+                    }
+            }
+            .sheetChrome()
+        }
+        .sheet(isPresented: $showFirmwareDownload) {
+            FirmwareDownloadView(onOpenOTA: {
+                showOTA = true
+            })
+            .sheetChrome()
+        }
     }
 
     // MARK: - 系统诊断
@@ -112,6 +131,22 @@ struct SettingsView: View {
                     detail: "高级工具"
                 ) {
                     showDiagnostics = true
+                }
+                HairLine()
+                row(
+                    icon: "arrow.up.circle.fill",
+                    title: "OTA升级",
+                    detail: "10086 · WiFi 推送"
+                ) {
+                    showOTA = true
+                }
+                HairLine()
+                row(
+                    icon: "arrow.down.circle.fill",
+                    title: "固件下载",
+                    detail: "AE5i v5 · \(FirmwareCatalog.ae5iV5.sizeText)"
+                ) {
+                    showFirmwareDownload = true
                 }
             }
         }

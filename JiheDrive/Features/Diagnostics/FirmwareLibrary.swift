@@ -1,5 +1,29 @@
 import Combine
+import CryptoKit
 import Foundation
+
+enum FirmwareDownloadError: LocalizedError {
+    case invalidURL
+    case httpStatus(Int)
+    case sizeMismatch(expected: Int64, actual: Int64)
+    case shaMismatch(expected: String, actual: String)
+    case missingFile
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "下载链接格式不正确"
+        case .httpStatus(let code):
+            return "固件服务器返回 HTTP \(code)"
+        case .sizeMismatch(let expected, let actual):
+            return "固件大小不一致：应为 \(DiagFormat.size(Int(expected)))，实际 \(DiagFormat.size(Int(actual)))"
+        case .shaMismatch(let expected, let actual):
+            return "固件 SHA-256 校验失败：应为 \(expected.prefix(16))…，实际 \(actual.prefix(16))…"
+        case .missingFile:
+            return "下载没有返回有效固件文件"
+        }
+    }
+}
 
 /// 本机固件库：App 沙盒里的 Documents/OTA。
 /// 这条路不经过系统文件选择器，所以 .BIN 永远不会被灰选：
@@ -21,6 +45,9 @@ final class FirmwareLibrary: ObservableObject {
     @Published private(set) var items: [Item] = []
 
     private let fm = FileManager.default
+    private var downloadSession: URLSession?
+    private var downloadDelegate: FirmwareDownloadDelegate?
+    private var downloadGeneration = 0
 
     private var documentsURL: URL {
         fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -198,5 +225,160 @@ final class FirmwareLibrary: ObservableObject {
             }
         }
         task.resume()
+    }
+
+    /// 官方固件下载：带进度、文件大小与 SHA-256 校验，校验通过后才原子写入固件库。
+    func downloadFirmware(_ info: FirmwareReleaseInfo,
+                          progress: @escaping (Int64, Int64) -> Void,
+                          completion: @escaping (Result<Item, Error>) -> Void) {
+        guard let url = info.downloadURL else {
+            completion(.failure(FirmwareDownloadError.invalidURL))
+            return
+        }
+        cancelFirmwareDownload()
+        downloadGeneration += 1
+        let generation = downloadGeneration
+        let destination = rootURL.appendingPathComponent(info.fileName)
+        let delegate = FirmwareDownloadDelegate(
+            destinationURL: destination,
+            expectedSize: Int64(info.sizeBytes),
+            expectedSHA256: info.sha256,
+            progressHandler: progress
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.downloadGeneration == generation else { return }
+                self.downloadSession?.invalidateAndCancel()
+                self.downloadSession = nil
+                self.downloadDelegate = nil
+                switch result {
+                case .success(let savedURL):
+                    self.refresh()
+                    let values = try? savedURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                    let size = values?.fileSize ?? info.sizeBytes
+                    let item = Item(url: savedURL, name: savedURL.lastPathComponent, size: size,
+                                    date: values?.contentModificationDate ?? Date())
+                    DiagnosticsLog.shared.append("ota", "固件下载完成：\(info.fileName) · \(DiagFormat.size(size)) · SHA-256 校验通过", tone: 1)
+                    completion(.success(item))
+                case .failure(let error):
+                    DiagnosticsLog.shared.append("ota", "固件下载失败：\(error.localizedDescription)", tone: 3)
+                    completion(.failure(error))
+                }
+            }
+        }
+        downloadDelegate = delegate
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        queue.name = "zeeno.firmware.download"
+        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: queue)
+        downloadSession = session
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 180
+        request.setValue("ZEENO/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
+        DiagnosticsLog.shared.append("ota", "开始下载固件：\(info.fileName)（\(info.sizeText)）", tone: 0)
+        session.downloadTask(with: request).resume()
+    }
+
+    func cancelFirmwareDownload() {
+        downloadGeneration += 1
+        downloadSession?.invalidateAndCancel()
+        downloadSession = nil
+        downloadDelegate = nil
+    }
+}
+
+private final class FirmwareDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+    let destinationURL: URL
+    let expectedSize: Int64
+    let expectedSHA256: String
+    let progressHandler: (Int64, Int64) -> Void
+    let completion: (Result<URL, Error>) -> Void
+
+    private var completed = false
+    private let stateLock = NSLock()
+
+    init(destinationURL: URL,
+         expectedSize: Int64,
+         expectedSHA256: String,
+         progressHandler: @escaping (Int64, Int64) -> Void,
+         completion: @escaping (Result<URL, Error>) -> Void) {
+        self.destinationURL = destinationURL
+        self.expectedSize = expectedSize
+        self.expectedSHA256 = expectedSHA256
+        self.progressHandler = progressHandler
+        self.completion = completion
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : expectedSize
+        progressHandler(totalBytesWritten, total)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didResumeAtOffset fileOffset: Int64, expectedTotalBytes: Int64) {
+        let total = expectedTotalBytes > 0 ? expectedTotalBytes : expectedSize
+        progressHandler(fileOffset, total)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        if let http = downloadTask.response as? HTTPURLResponse,
+           !(200..<300).contains(http.statusCode) {
+            finish(.failure(FirmwareDownloadError.httpStatus(http.statusCode)))
+            return
+        }
+        do {
+            let values = try location.resourceValues(forKeys: [.fileSizeKey])
+            let actualSize = Int64(values.fileSize ?? 0)
+            guard actualSize == expectedSize else {
+                throw FirmwareDownloadError.sizeMismatch(expected: expectedSize, actual: actualSize)
+            }
+            let actualSHA = try Self.sha256Hex(of: location)
+            guard actualSHA.lowercased() == expectedSHA256.lowercased() else {
+                throw FirmwareDownloadError.shaMismatch(expected: expectedSHA256, actual: actualSHA)
+            }
+            let fm = FileManager.default
+            try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: destinationURL.path) {
+                try fm.removeItem(at: destinationURL)
+            }
+            try fm.moveItem(at: location, to: destinationURL)
+            finish(.success(destinationURL))
+        } catch {
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(error))
+        } else {
+            finish(.failure(FirmwareDownloadError.missingFile))
+        }
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        stateLock.lock()
+        if completed {
+            stateLock.unlock()
+            return
+        }
+        completed = true
+        stateLock.unlock()
+        completion(result)
+    }
+
+    private static func sha256Hex(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            let data = try handle.read(upToCount: 1_048_576) ?? Data()
+            if data.isEmpty { break }
+            hasher.update(data: data)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }

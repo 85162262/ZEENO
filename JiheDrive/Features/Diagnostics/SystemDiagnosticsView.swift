@@ -165,13 +165,6 @@ struct SystemDiagnosticsView: View {
                     }
 
                     NavigationLink {
-                        KeyOTAPushView()
-                    } label: {
-                        DiagRow(icon: "arrow.up.circle.fill", title: "Key OTA 推包",
-                                detail: "10086 · OTA_START", tone: Theme.brand)
-                    }
-
-                    NavigationLink {
                         MirrorChannelDebugView()
                     } label: {
                         DiagRow(icon: "rectangle.on.rectangle", title: "镜像通道调试",
@@ -187,7 +180,7 @@ struct SystemDiagnosticsView: View {
                 } header: {
                     Text("高级工具")
                 } footer: {
-                    Text("四个工具直接对接车机 10086 端口与 0x20590 镜像控制，不写入车辆 485 总线。刷写阶段由仪表自身完成，推送中断电有变砖风险。")
+                    Text("三个工具直接对接车机 10086 端口与 0x20590 镜像控制，不写入车辆 485 总线。刷写阶段由仪表自身完成，推送中断电有变砖风险。OTA升级与固件下载已移到「我的」页系统诊断下方。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -292,7 +285,7 @@ private struct PortsStatusView: View {
 
     private let services: [DiagServiceItem] = [
         DiagServiceItem(id: 10950, name: "AE3 备用口", note: "T507 平台，不适用本车"),
-        DiagServiceItem(id: 10086, name: "车机 Key OTA", note: "0x5A48 帧头 / Gemini 刷写入口"),
+        DiagServiceItem(id: 10086, name: "OTA升级", note: "0x5A48 帧头 / Gemini 刷写入口"),
         DiagServiceItem(id: 8080, name: "车机后台", note: "后门页与调试接口"),
         DiagServiceItem(id: 5555, name: "ADB", note: "cf_emctl 等命令通道"),
         DiagServiceItem(id: 8022, name: "SSH", note: "root 调试（需车机放行）")
@@ -829,7 +822,7 @@ struct KeyOTAPushView: View {
             .padding(.bottom, 40)
         }
         .background(OTAPalette.background.ignoresSafeArea())
-        .navigationTitle("Key OTA 推包")
+        .navigationTitle("OTA升级")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(OTAPalette.background, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
@@ -1714,7 +1707,7 @@ struct KeyOTAPushView: View {
         guard !entries.isEmpty else { return }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         var lines: [String] = []
-        lines.append("ZEENO \(version) · Key OTA 推包日志")
+        lines.append("ZEENO \(version) · OTA升级日志")
         lines.append("仪表 \(host):\(OTAWire.defaultPort) · \(triggerFlash ? "推完触发刷写" : "只落盘不刷写")")
         if !pickedName.isEmpty {
             lines.append("文件 \(pickedName) · \(DiagFormat.size(pickedSize))")
@@ -2516,7 +2509,7 @@ struct P2PFirmwareView: View {
                         Circle()
                             .fill(reachable ? Theme.green : Theme.red)
                             .frame(width: 8, height: 8)
-                        Text(reachable ? "10086 可连通，可回 Key OTA 推包" : "10086 不可用：\(detail)")
+                        Text(reachable ? "10086 可连通，可回 OTA升级" : "10086 不可用：\(detail)")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -2525,7 +2518,7 @@ struct P2PFirmwareView: View {
                 NavigationLink {
                     KeyOTAPushView()
                 } label: {
-                    DiagRow(icon: "arrow.up.circle.fill", title: "去 Key OTA 推包", tone: Theme.brand)
+                    DiagRow(icon: "arrow.up.circle.fill", title: "去 OTA升级", tone: Theme.brand)
                 }
             } header: {
                 Text("备用通道")
