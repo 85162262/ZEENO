@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.51",
+          "buildVersion": "60",
+          "date": "2026-12-26T20:57:35Z",
+          "localizedDescription": "发布日期：2026-12-27 适用设备：极核 AE5i Pro 仪表（1024×600） 系统要求：iPhone，iOS 16.0 起（桌面小组件 iOS 16.2 起） 安装包：ZEENO-1.0.51-unsigned.ipa（未签名，支持 TrollStore / AltStore Classic / SideStore / Sideloadly） - 动态分组：进入时并发读取 vehic…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.51/ZEENO-1.0.51-unsigned.ipa",
+          "size": 28955742,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.50",
           "buildVersion": "59",
           "date": "2026-12-26T19:18:24Z",
