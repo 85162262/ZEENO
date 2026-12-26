@@ -21,6 +21,8 @@ struct Vehicle: Identifiable, Hashable {
     let name: String
     /// 车型名（vehicleTypeName / modelName）
     let modelName: String?
+    /// 仪表 BLE 地址（hmiBluetoothAddress，自定义音效 B555/Meter 链路用）
+    let hmiBluetoothAddress: String?
     let soc: Int
     let rangeKm: Int
     let totalMileKm: Double
@@ -70,6 +72,7 @@ struct Vehicle: Identifiable, Hashable {
             vinNo: vinNo,
             name: name,
             modelName: modelName,
+            hmiBluetoothAddress: hmiBluetoothAddress,
             soc: soc,
             rangeKm: rangeKm,
             totalMileKm: totalMileKm,
@@ -113,6 +116,7 @@ struct Vehicle: Identifiable, Hashable {
             vinNo: vinNo,
             name: name,
             modelName: modelName,
+            hmiBluetoothAddress: hmiBluetoothAddress,
             soc: battery.level > 0 ? battery.level : soc,
             rangeKm: (battery.rangeKm ?? 0) > 0 ? (battery.rangeKm ?? rangeKm) : rangeKm,
             totalMileKm: totalMileKm,
@@ -163,6 +167,7 @@ struct Vehicle: Identifiable, Hashable {
             vinNo: vinNo,
             name: detail.name == "我的车辆" ? name : detail.name,
             modelName: detail.modelName ?? modelName,
+            hmiBluetoothAddress: detail.hmiBluetoothAddress ?? hmiBluetoothAddress,
             soc: detail.soc > 0 ? detail.soc : soc,
             rangeKm: detail.rangeKm > 0 ? detail.rangeKm : rangeKm,
             totalMileKm: detail.totalMileKm > 0 ? detail.totalMileKm : totalMileKm,
@@ -269,6 +274,8 @@ extension Vehicle {
         self.vinNo = vin
         self.name = Self.firstString(json, keys: ["vehicleName", "deviceName", "name"]) ?? "我的车辆"
         self.modelName = Self.firstString(json, keys: ["vehicleTypeName", "modelName", "vehicleType"])
+        self.hmiBluetoothAddress = Self.firstString(json, keys: ["hmiBluetoothAddress", "hmiBleAddress", "meterBluetoothAddress"])
+            ?? Self.firstString(iot, keys: ["hmiBluetoothAddress", "HMIBLUETOOTHADDRESS"])
         self.soc = Self.intValue(json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"])
         self.rangeKm = Self.intValue(
             json["hmiRidableMile"]

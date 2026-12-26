@@ -7,6 +7,7 @@ struct VehicleSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var store = VehicleSettingsStore()
     @State private var toast: String?
+    @State private var showCustomAudio = false
 
     var body: some View {
         SheetShell(
@@ -67,6 +68,9 @@ struct VehicleSettingsView: View {
             }
         }
         .sheetChrome()
+        .fullScreenCover(isPresented: $showCustomAudio) {
+            CustomAudioView(vehicle: vehicle)
+        }
         .overlay(alignment: .bottom) {
             if let toast {
                 ToastView(text: toast)
@@ -104,6 +108,12 @@ struct VehicleSettingsView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .opacity(store.busyKey == item.key ? 0.7 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if case .navigation = item.kind {
+                showCustomAudio = true
+            }
+        }
     }
 
     @ViewBuilder
@@ -178,6 +188,16 @@ struct VehicleSettingsView: View {
             }
             .buttonStyle(PressableStyle(scale: 0.94, brightness: 0.02))
             .disabled(store.busyKey != nil)
+
+        case .navigation:
+            HStack(spacing: 4) {
+                Text("管理")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
+            }
         }
     }
 

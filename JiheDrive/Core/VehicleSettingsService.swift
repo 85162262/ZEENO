@@ -12,6 +12,8 @@ enum VehicleSettingKind {
     case toggle
     case select([VehicleSettingOption])
     case action
+    /// 打开应用内的二级管理页（如「音效设置」→ 车机音效）
+    case navigation
 }
 
 enum VehicleSettingEndpoint {
@@ -322,6 +324,14 @@ enum VehicleSettingsService {
             )
         ]),
         VehicleSettingGroup(title: "音效", items: [
+            VehicleSettingItem(
+                key: "customSound",
+                title: "音效设置",
+                desc: "音效市场、上传本地音频，自定义开机/关机/报警/Hello 音效",
+                cmd: "",
+                kind: .navigation,
+                readKeys: []
+            ),
             VehicleSettingItem(
                 key: "soundEffectSetting.soundSize",
                 title: "音量",
