@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.47（Build 56）** |
-| 安装包 | [Releases · v1.0.47](https://github.com/85162262/ZEENO/releases/tag/v1.0.47) → `ZEENO-1.0.47-unsigned.ipa` |
-| 大小 / SHA‑256 | 28,250,131 B / `26702dae0a241736740ce19e480aefc7fc80f8714b4e494a687de5a7455e5a08` |
+| 版本 | **1.0.48（Build 57）** |
+| 安装包 | [Releases · v1.0.48](https://github.com/85162262/ZEENO/releases/tag/v1.0.48) → `ZEENO-1.0.48-unsigned.ipa` |
+| 大小 / SHA‑256 | 待 1.0.48 构建后回填 |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -87,7 +87,12 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.47（最新）
+### 1.0.48（最新）
+
+- 修复投屏页底部卡片和快捷按钮被截断、页面拖不下去、点不到：滚动内容上下改用等式约束撑开滚动范围，版本页脚并入滚动内容底部，滚动区铺到屏幕底部并预留悬浮 TabBar 高度，三张状态卡和扫码/热点/按键/市场快捷按钮都能完整滚出并点击。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.48.md`](RELEASE_NOTES_1.0.48.md)。
+
+### 1.0.47
 
 - 修复抖音搜索结果投送到仪表后画面正常但没有音频：抖音/红果 `AVPlayer` 起播前主动把 `AVAudioSession` 切到 `.playback` + `.mixWithOthers`，静音键打开也能出声；首页循环视频不再把播放会话降级成 `.ambient`；抖音日志新增「播放音频会话」记录当前路由。
 - 修复搜索队列部分视频「无法打开 / 你没有访问所请求的资源的许可」：搜索条目起播前先走详情接口刷新直链，失败再回退缓存；抖音核心新增本机媒体代理，带浏览器 UA、Referer 取流并透传 Range。

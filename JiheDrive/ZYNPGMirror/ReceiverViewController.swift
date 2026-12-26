@@ -575,37 +575,43 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         versionFooterLabel.setContentHuggingPriority(.required, for: .vertical)
         versionFooterLabel.setContentCompressionResistancePriority(.required, for: .vertical)
 
-        let mainStack = UIStackView(arrangedSubviews: [heroStack, stepsCard, statusTilesStack, actionStack])
+        // 1.0.48：版本页脚放进滚动内容里，滚动视图一直铺到屏幕底部，
+        // 再用底部内边距给悬浮 TabBar 让位。之前页脚固定在 TabBar 上方，
+        // 滚动区被压短；且 mainStack 只写了 top>= / bottom<= 的不等式，
+        // contentLayoutGuide 没有确定的底部约束，页面实际上滚不动，
+        // 「连接步骤」下面的三张状态卡和快捷按钮全部被裁掉、点不到。
+        let mainStack = UIStackView(arrangedSubviews: [heroStack, stepsCard, statusTilesStack, actionStack, versionFooterLabel])
         mainStack.axis = .vertical
         mainStack.spacing = 16
         mainStack.setCustomSpacing(20, after: heroStack)
+        mainStack.setCustomSpacing(18, after: actionStack)
         mainStack.translatesAutoresizingMaskIntoConstraints = false
 
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .interactive
+        scroll.contentInsetAdjustmentBehavior = .always
+        // 底部内边距留出悬浮 TabBar（62pt）+ 余量；安全区高度由 .always 自动叠加。
+        scroll.contentInset.bottom = Self.liquidTabBarClearance + 12
+        scroll.verticalScrollIndicatorInsets.bottom = Self.liquidTabBarClearance + 12
         view.addSubview(scroll)
-        view.addSubview(versionFooterLabel)
         scroll.addSubview(mainStack)
 
         let preferredWidth = mainStack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -36)
         preferredWidth.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: versionFooterLabel.topAnchor, constant: -6),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            versionFooterLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 18),
-            versionFooterLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -18),
-            versionFooterLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor,
-                                                      constant: -(6 + Self.liquidTabBarClearance)),
-            mainStack.topAnchor.constraint(greaterThanOrEqualTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
-            mainStack.bottomAnchor.constraint(lessThanOrEqualTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
-            mainStack.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor).withPriority(.defaultLow),
+            // 上下都用等式钉死 contentLayoutGuide，滚动范围才会按内容高度撑开。
+            mainStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 20),
+            mainStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -20),
             mainStack.centerXAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerXAnchor),
             preferredWidth,
-            mainStack.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor, constant: -36),
+            mainStack.leadingAnchor.constraint(greaterThanOrEqualTo: scroll.frameLayoutGuide.leadingAnchor, constant: 18),
+            mainStack.trailingAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.trailingAnchor, constant: -18),
             mainStack.widthAnchor.constraint(lessThanOrEqualToConstant: 520)
         ])
     }
