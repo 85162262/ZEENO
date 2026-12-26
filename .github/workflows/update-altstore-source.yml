@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   update:
+    # 仅处理 App 版本 Release（v1.0.x）；固件资源 Release（firmware-*）不参与软件源更新。
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
