@@ -768,10 +768,12 @@ enum VehicleSettingsService {
 
         // meter
         var meterRows: [VehicleSettingRow] = [
-            find("里程单位"), find("温度单位"), find("时间格式"),
+            find("里程单位"), find("温度单位"), find("时间格式")
+        ].compactMap { $0 }
+        meterRows.append(contentsOf: [
             localAction("local_cast", "车机投屏", "无线直连，将手机画面投到仪表"),
             localAction("local_carplay", "CarPlay", "将 CarPlay 画面投送到极核仪表")
-        ]
+        ])
         if instrument.ota || instrument.supported != false {
             meterRows.append(localAction("local_wallpaper", "车机壁纸", "自定义仪表壁纸，按车保存"))
         }
