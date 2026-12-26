@@ -1,0 +1,48 @@
+name: Build ZEENO Android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-zeeno-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platforms
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.6'
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Package artifact
+        run: cp app/build/outputs/apk/debug/app-debug.apk ../ZEENO-Android-1.0.0.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZEENO-Android-apk
+          path: android/ZEENO-Android-1.0.0.apk
+          if-no-files-found: error
