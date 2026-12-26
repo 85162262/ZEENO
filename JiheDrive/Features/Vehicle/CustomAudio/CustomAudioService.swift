@@ -262,6 +262,9 @@ enum CustomAudioService {
         guard let dict = json["data"] as? [String: Any], let model = CustomAudioEffect(json: dict) else {
             throw CustomAudioError.message("上传成功但返回回执异常，请刷新列表确认")
         }
+        if model.showName != name {
+            throw CustomAudioError.message("上传回执名称不一致，请刷新列表确认")
+        }
         let expectedMd5 = Insecure.MD5.hash(data: mp3Data).map { String(format: "%02x", $0) }.joined()
         if let remoteMd5 = model.audioMd5, !remoteMd5.isEmpty,
            remoteMd5.lowercased() != expectedMd5.lowercased() {

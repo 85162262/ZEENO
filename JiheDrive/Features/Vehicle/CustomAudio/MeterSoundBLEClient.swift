@@ -163,10 +163,13 @@ final class MeterSoundBLEClient: NSObject, CBCentralManagerDelegate, CBPeriphera
 
         let payload = Self.makeSoundPayload(audioNo: audioNo, audioData: mp3Data)
         let frame = Self.makeFrame(command: 0x13, payload: payload)
+        // iOS 不能主动 requestMtu：按 CoreBluetooth 协商出的实际单次写上限拆包（上限仍是 200B）。
+        let maxWrite = peripheral.maximumWriteValueLength(for: .withResponse)
+        let chunkSize = max(20, min(Self.chunkSize, maxWrite > 0 ? maxWrite : Self.chunkSize))
         var chunks: [Data] = []
         var offset = 0
         while offset < frame.count {
-            let end = min(offset + Self.chunkSize, frame.count)
+            let end = min(offset + chunkSize, frame.count)
             chunks.append(frame.subdata(in: offset..<end))
             offset = end
         }
