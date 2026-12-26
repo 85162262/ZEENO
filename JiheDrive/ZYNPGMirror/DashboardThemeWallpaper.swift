@@ -515,9 +515,9 @@ final class LinkPhoneWallpaperPusher: ObservableObject {
         probeSummary = "正在探测 \(trimmedHost):\(port)..."
         appendLog("检测 :10950 连接 -> \(trimmedHost):\(port)")
 
+        // 1.0.49：只禁止蜂窝，不强制 Wi-Fi 接口，避免仪表热点无外网时探测直接报 ENETDOWN。
         let params = NWParameters.tcp
         params.prohibitExpensivePaths = true
-        params.requiredInterfaceType = .wifi
         let conn = NWConnection(host: NWEndpoint.Host(trimmedHost), port: nwPort, using: params)
         let queue = DispatchQueue(label: "zeeno.wallpaper.probe")
         var finished = false
@@ -688,9 +688,9 @@ final class LinkPhoneWallpaperPusher: ObservableObject {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "Wallpaper", code: -1, userInfo: [NSLocalizedDescriptionKey: "无效端口 \(port)"])
         }
+        // 1.0.49：只禁止蜂窝，不强制 Wi-Fi 接口，避免仪表热点无外网时推送直接报 ENETDOWN。
         let params = NWParameters.tcp
         params.prohibitExpensivePaths = true
-        params.requiredInterfaceType = .wifi
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let queue = DispatchQueue(label: "zeeno.wallpaper.push")
 

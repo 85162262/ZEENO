@@ -55,7 +55,7 @@ enum LANSimulator {
         guard let endpointPort = NWEndpoint.Port(rawValue: port) else { return }
         let target = host
         let params = NWParameters.tcp
-        params.requiredInterfaceType = .wifi
+        params.prohibitExpensivePaths = true
         let connection = NWConnection(host: NWEndpoint.Host(target), port: endpointPort, using: params)
         let queue = DispatchQueue(label: "local.zynpg.jh.lanSimulator.probe")
         let once = ProbeOnce()

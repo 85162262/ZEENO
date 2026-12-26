@@ -151,8 +151,13 @@ enum TCPProbe {
         }
 
         let queue = DispatchQueue(label: "local.zynpj.diag.probe.\(port)")
+        // 1.0.49：不再强制 requiredInterfaceType = .wifi。
+        // iPhone 连在无外网的仪表热点时，系统可能把 Wi-Fi 路径判为不可用，
+        // 强制绑定会让 NWConnection 直接 waiting(ENETDOWN/网络已关闭)，
+        // 而默认 .tcp 仍会按路由表把 192.168.0.x 走 Wi-Fi。这里只禁止蜂窝（昂贵路径），
+        // 不硬性要求 Wi-Fi 路径处于 satisfied 状态。
         let params = NWParameters.tcp
-        params.requiredInterfaceType = .wifi
+        params.prohibitExpensivePaths = true
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         let start = Date()
         let box = Box()

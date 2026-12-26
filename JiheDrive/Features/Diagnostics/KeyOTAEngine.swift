@@ -451,11 +451,13 @@ final class KeyOTAEngine: ObservableObject {
 
     private func connect() async throws {
         setPhase(.connecting)
-        log("连接 \(host):\(port)…")
+        log("连接 \(host):\(port)…（本机 Wi-Fi IP：\(diagWiFiIPv4Address() ?? "未连接")）")
 
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw OTAError.notConnected }
+        // 1.0.49：与 TCPProbe 一致，禁止走蜂窝但不再强制 Wi-Fi 接口，
+        // 避免无外网热点被系统判为不可用时直接 waiting(ENETDOWN/网络已关闭)。
         let params = NWParameters.tcp
-        params.requiredInterfaceType = .wifi
+        params.prohibitExpensivePaths = true
         let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: params)
         connection = conn
         stateLock.lock()

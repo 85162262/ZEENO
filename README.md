@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.48（Build 57）** |
-| 安装包 | [Releases · v1.0.48](https://github.com/85162262/ZEENO/releases/tag/v1.0.48) → `ZEENO-1.0.48-unsigned.ipa` |
-| 大小 / SHA‑256 | 28,256,631 B / `6c6a8962548c85719bfdc592370c1e607a25b690143c5b51a866c34c46012ed9` |
+| 版本 | **1.0.49（Build 58）** |
+| 安装包 | [Releases · v1.0.49](https://github.com/85162262/ZEENO/releases/tag/v1.0.49) → `ZEENO-1.0.49-unsigned.ipa` |
+| 大小 / SHA‑256 | 待 1.0.49 构建后回填 |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -87,7 +87,12 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.48（最新）
+### 1.0.49（最新）
+
+- 修复 OTA 端口探测与壁纸 :10950 检测在仪表热点下报「等待：未能完成该操作。网络已关闭」：移除本地 `NWConnection` 的 `requiredInterfaceType = .wifi` 强制绑定，改为 `prohibitExpensivePaths = true`，裸连 10086 / 10950 恢复正常。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.49.md`](RELEASE_NOTES_1.0.49.md)。
+
+### 1.0.48
 
 - 修复投屏页底部卡片和快捷按钮被截断、页面拖不下去、点不到：滚动内容上下改用等式约束撑开滚动范围，版本页脚并入滚动内容底部，滚动区铺到屏幕底部并预留悬浮 TabBar 高度，三张状态卡和扫码/热点/按键/市场快捷按钮都能完整滚出并点击。
 - 投屏页顶部「主题」按钮左侧新增「抖音」搜索快捷入口，一键进入「搜索抖音内容」并投到仪表。

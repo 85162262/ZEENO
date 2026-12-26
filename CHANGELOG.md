@@ -1,3 +1,9 @@
+# ZEENO 1.0.49
+
+## 更新内容（2026-12-26）
+- **修复 OTA 端口探测 / 壁纸 :10950 检测失败**：移除 1.0.16 给本地 `NWConnection` 加的 `requiredInterfaceType = .wifi`（共 5 处），改为 `prohibitExpensivePaths = true`。仪表热点无外网时 iOS 会把 Wi-Fi 路径判为不可用，强制绑定会导致 `waiting(ENETDOWN)`「网络已关闭」；现在按路由表走 Wi-Fi 且不走蜂窝，10086 探测、OTA 推送、10950 检测与壁纸推送恢复正常。
+- 版本号 **1.0.49（Build 58）**；Widget 扩展同步为 **1.0.49（Build 58）**，打包阶段执行嵌套 plist 补键与断言校验。
+
 # ZEENO 1.0.48
 
 ## 更新内容（2026-12-26）
