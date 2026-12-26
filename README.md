@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.26（Build 34）** |
-| 安装包 | [Releases · v1.0.26](https://github.com/85162262/ZEENO/releases/tag/v1.0.26) → `ZEENO-1.0.26-unsigned.ipa` |
-| 大小 / SHA‑256 | 27,830,526 B / `e879af05ad0d6b2f79854b73c4bd860dd54c2fc1f5e85fefb0b5522bb8a94b67` |
+| 版本 | **1.0.46（Build 55）** |
+| 安装包 | [Releases · v1.0.46](https://github.com/85162262/ZEENO/releases/tag/v1.0.46) → `ZEENO-1.0.46-unsigned.ipa` |
+| 大小 / SHA‑256 | 28,250,131 B / `26702dae0a241736740ce19e480aefc7fc80f8714b4e494a687de5a7455e5a08` |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -60,6 +60,7 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ### 应用市场
 
+- 抖音播放：推荐流、搜索播放队列、手机搜索内容并投到仪表（三列封面网格、分页 20 条、结果缓存、验证网页直接点视频投送）。
 - 红果短剧：推荐、排行榜、剧场 / 上新日历、历史、收藏、预约、选集、续播、扫码登录。
 - WorkBuddy：网页登录、语音或键盘输入、AI 问答与车控指令。
 - 小游戏：贪吃蛇、2048、俄罗斯方块。
@@ -69,10 +70,11 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 ### 系统诊断与 OTA
 
 - 固件备份检测：Telnet / 无线 ADB 入口识别与风险说明。
-- **Key OTA 推包**：本机固件库、`GEMINI_PACK.BIN` 解析、AE5 出包 8 条硬门禁（包类型、长度、魔数、MD5SUM、分区索引、脚本 CRC、镜像表、spapp 超级块与软链接）。
+- **OTA升级**：位于「我的」页「系统诊断」下方；支持本机固件库、文件 / 文件夹选择、直链下载，`GEMINI_PACK.BIN` 解析与 AE5 出包 8 条硬门禁（包类型、长度、魔数、MD5SUM、分区索引、脚本 CRC、镜像表、spapp 超级块与软链接）。
+- **固件下载**：内置 AE5i 仪表固件 V299 po25 FULL FIX（按键穿透、解除25、全屏投屏 60 fps、罚站优化），显示大小 / MD5 / SHA‑256 / GitHub 链接，下载后校验并写入本机固件库，可直接跳转 OTA升级。
 - OTA 整车安全预检：OBD 蓝牙、实时档位（P 档 / 静止）、动力电池电量（≥30%）。
 - AE5 / AE4 进入 OTA Update 的长按指引与倒计时，升级包落盘后独立触发并二次确认。
-- 镜像通道调试、P2P 升级、文件服务器与局域网投屏模拟器。
+- 高级工具：固件备份检测、镜像通道调试、P2P 固件升级、文件服务器与局域网投屏模拟器。
 - 运行日志、应用市场日志与 CarPlay 诊断报告导出。
 
 ### 小组件、更新与构建
@@ -85,7 +87,12 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.15（最新）
+### 1.0.46（最新）
+
+- 新增手机搜索抖音内容并投到仪表：三列封面网格、每页 20 条、关键词结果缓存、手动加载更多、验证入口；验证网页里直接点视频卡片即可投到仪表播放。
+- 「Key OTA 推包」改名为「OTA升级」并移到「我的」页「系统诊断」下方；新增「固件下载」入口。
+- 固件下载上架 **AE5i 仪表固件 V299 po25 FULL FIX**：按键穿透、解除25、全屏投屏 60 fps、罚站优化；下载后校验 SHA‑256 并写入本机固件库。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.46.md`](RELEASE_NOTES_1.0.46.md)。
 
 - 全屏数字仪表新增 **32 套主题**：极核经典 + 31 套 NinebotDash 风格主题（官方 16 套 + 社区 15 套），支持横向主题选择器即时切换。
 - 新增主题立绘与贴图资源：蓝色大肥鱼、哈吉喵、傲娇大小姐、流萤 · 萨姆、自由高达 · X10A、六星通缉 SIX STARS 等。

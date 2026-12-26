@@ -3,6 +3,9 @@ name: Update AltStore source
 on:
   release:
     types: [published, edited, deleted]
+  workflow_run:
+    workflows: ["Release ZEENO IPA"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,8 +19,13 @@ concurrency:
 
 jobs:
   update:
-    # 仅处理 App 版本 Release（v1.0.x）；固件资源 Release（firmware-*）不参与软件源更新。
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
+    # 仅处理 App 版本 Release（v1.0.x）或 Release ZEENO IPA 工作流成功完成；
+    # 固件资源 Release（firmware-*）不参与软件源更新。
+    # 注：GITHUB_TOKEN 创建的 release 事件不会触发新 run，故补充 workflow_run 触发。
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

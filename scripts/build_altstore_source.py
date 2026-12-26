@@ -187,9 +187,9 @@ def main() -> int:
             "ZEENO是给极核 AE5i Pro 做的 CarPlay 接收端与仪表推流工具：\n\n"
             "· 手机当 CarPlay 车机，画面经 Wi-Fi 推到极核仪表（1024×600）\n"
             "· 手机端实时预览车机画面，点按画面等于触摸车机\n"
-            "· 应用市场 / 红果短剧 / 小游戏 / 天气 / WorkBuddy 投到仪表\n"
+            "· 应用市场：红果短剧 / 抖音（手机搜索并投屏） / 小游戏 / 天气 / WorkBuddy\n"
             "· 把件（旋钮）映射、车况与 BMS 数据、融合仪表副屏\n"
-            "· 系统诊断：固件备份检测 / Key OTA 推包 / 镜像通道调试 / P2P 升级\n\n"
+            "· 我的：OTA升级（10086）/ 固件下载（AE5i V299）/ 系统诊断\n\n"
             "未签名 IPA，需 TrollStore、AltStore Classic 或 SideStore 安装。"
         ),
         "iconURL": f"{RAW}/source/icon.png",
@@ -206,8 +206,8 @@ def main() -> int:
                 "localizedDescription": (
                     "把 iPhone 变成极核 AE5i Pro 的 CarPlay 车机：MFi 认证、CarPlay 会话、"
                     "H.264 推流到仪表 1024×600 屏，手机端自带预览与触控回传。\n\n"
-                    "另有应用市场（红果短剧 / 小游戏 / 天气 / WorkBuddy 网页）、"
-                    "把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、系统诊断与 OTA 工具。"
+                    "另有应用市场（红果短剧 / 抖音搜索投屏 / 小游戏 / 天气 / WorkBuddy 网页）、"
+                    "把件按键映射、极核车况与 BMS 电池数据、融合仪表副屏、OTA升级、固件下载与系统诊断。"
                 ),
                 "iconURL": f"{RAW}/source/icon.png",
                 "tintColor": TINT,
