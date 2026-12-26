@@ -1,4 +1,4 @@
-# ZEENO 1.0.45
+# ZEENO 1.0.46
 
 ## 更新内容（2026-12-26）
 - **下架旧版 AE5i 固件 v5（WS 2.90 功能版）**：删除 GitHub 上 `firmware-ae5i-v5` Release、旧固件本体和旧介绍文档；升级后同时清理本机固件库里旧版 `GEMINI_PACK_AE5i_1.0.1_V299_po25_FULL_FIX_V5.BIN`。
@@ -7,7 +7,8 @@
   - 功能介绍：**按键穿透、解除25、全屏投屏60 fps、罚站优化**
   - 固件与说明托管在 ZEENO 仓库：`firmware/` 目录 + `firmware-ae5i-v299` 资源
   - 下载完成后校验文件大小与 SHA-256（`8db7335051d843fdd1009bac823581f9f5ccd4a11addc4a43d71153d3b6a5ed3`），通过后写入本机固件库并可直接去 OTA升级。
-- 版本号 **1.0.45（Build 54）**；Widget 扩展同步为 **1.0.45（Build 54）**，打包阶段执行嵌套 plist 补键与断言校验。
+- 固件 Release 行改为读取当前元数据里的 Release tag，不再显示旧版 `firmware-ae5i-v5` 标签。
+- 版本号 **1.0.46（Build 55）**；Widget 扩展同步为 **1.0.46（Build 55）**，打包阶段执行嵌套 plist 补键与断言校验。
 
 # ZEENO 1.0.44
 

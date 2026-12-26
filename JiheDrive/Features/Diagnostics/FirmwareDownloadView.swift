@@ -254,7 +254,7 @@ struct FirmwareDownloadView: View {
                 VStack(spacing: 0) {
                     githubRow(icon: "folder.fill", title: "ZEENO 固件目录", detail: "85162262/ZEENO/firmware", url: info.githubDirectoryURL)
                     HairLine(inset: 30)
-                    githubRow(icon: "shippingbox.fill", title: "固件 Release 下载页", detail: "firmware-ae5i-v5", url: info.githubReleaseURL)
+                    githubRow(icon: "shippingbox.fill", title: "固件 Release 下载页", detail: info.githubReleaseURL?.lastPathComponent ?? "GitHub", url: info.githubReleaseURL)
                     HairLine(inset: 30)
                     githubRow(icon: "doc.text.fill", title: "功能介绍原文", detail: "GitHub 查看", url: info.githubIntroURL)
                 }
