@@ -1,3 +1,17 @@
+# ZEENO 1.0.51
+
+## 更新内容（2026-12-27）
+- **车辆设置完整替换为几何面板（zeeho-dashboard-next）版本**：
+  - 按几何面板能力表动态生成分组：解锁与钥匙、骑行偏好、辅助驾驶、安防设置、便捷骑行、仪表设置、音效、灯效设置、电池与充电、智能外设、自定义按键、记录仪设置；不同车型按 `vehicleSet/items`、`vehicleSetInfo`、`vehicleHomePageV2`、`batteryInfo` 能力自动裁剪。
+  - 写入链路按几何面板 `writeBody` 重建：`propertyOne`（commond 指令）、`speed`（骑行模式+限速）、`soundSize`、`lowPowerRule`、`motoPlay`、`lowPowerPhoneReminder`；写入后自动回读 `vehicleSetInfo` 确认并提示连带变化。
+  - 保留并接入原有本地页面：车机音效（CUSTOM_AUDIO）、车机投屏/CarPlay、车机壁纸、仪表固件、电池规格、胎压警戒区间、车辆分享；车辆分享新增/取消及定位/骑行记录开关走 `carShare` 接口。
+- **消息中心完整替换为几何面板版本**：
+  - 列表/未读改为 `list_v2?messageKind=3`，新增服务端 `noRead` 未读口径与本地已读 `zeeho.msgread.v1`（按账号隔离，最多保留 500 条）。
+  - 标题「消息」、副标题按「N 条未读 / 最近 N 条」切换；顶部「一键已读」「一键清除」（3 秒内二次点击确认），对应 `Message/read`、`Message/delete`（`messageKind=3`）。
+  - 消息详情展示正文、位置、坐标与缩略图；关闭消息面板自动调用一键已读（与几何面板一致）；保留后台本地通知与角标。
+- 版本号 **1.0.51（Build 60）**；Widget 扩展同步为 **1.0.51（Build 60）**，打包阶段执行嵌套 plist 补键与断言校验。
+- 安装包已包含 `vehicle_settings_model.json` 与 `coui_audio_market.json`；发布后自动同步 AltStore 软件源。
+
 # ZEENO 1.0.50
 
 ## 更新内容（2026-12-27）

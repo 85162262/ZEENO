@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.50（Build 59）** |
-| 安装包 | [Releases · v1.0.50](https://github.com/85162262/ZEENO/releases/tag/v1.0.50) → `ZEENO-1.0.50-unsigned.ipa` |
-| 大小 / SHA‑256 | 28,775,599 B / `bc748408d453784b03602df6247f878ca096552db025951e0ba3b4b111bee54b` |
+| 版本 | **1.0.51（Build 60）** |
+| 安装包 | [Releases · v1.0.51](https://github.com/85162262/ZEENO/releases/tag/v1.0.51) → `ZEENO-1.0.51-unsigned.ipa` |
+| 大小 / SHA‑256 | 28,955,742 B / `26c09d12dd0cd696cfeceea90d6690a0fbc4773a3d06978489fa77e1630ea10c` |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -87,7 +87,13 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.50（最新）
+### 1.0.51（最新）
+
+- 车辆设置整体替换为几何面板版本：按车型能力动态生成分组，复刻 `propertyOne` / `rideSpeed` / `soundSize` / `lowPowerRule` / `motoPlay` / `lowPowerPhoneReminder` 写入与回读确认，并保留车机音效、投屏/CarPlay、壁纸、固件、电池规格、胎压区间与车辆分享。
+- 消息中心整体替换为几何面板版本：`messageKind=3` 列表与 `noRead` 未读口径、本地已读 `zeeho.msgread.v1`、标题「消息」、一键已读、一键清除（两次确认）、正文/位置/坐标/缩略图详情，关闭面板自动已读。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.51.md`](RELEASE_NOTES_1.0.51.md)。
+
+### 1.0.50
 
 - 车辆设置 → 音效新增「音效设置」入口：完整复刻车机音效页，包含音效市场（28 条内置目录，分类 / 搜索 / 分页 / 试听 / 用作音效）、试验性音效应用、上传本地音频（选择文件 / 裁剪最长 60 秒 / 改名 / Shine MP3 编码）、当前音效（开机 / 关机 / 报警 / Hello 四个槽位）与我的音效（试听 / 删除）。
 - 按参考仓库校准云端上传、删除、槽位绑定与回读接口；BLE 按 B555 / B356 / B357 新协议（200B 分包 / 90ms 间隔 / sum8 + CF / 0x93 ACK）下发，仪表确认后再同步云端。
