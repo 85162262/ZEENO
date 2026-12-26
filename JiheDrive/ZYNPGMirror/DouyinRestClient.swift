@@ -828,14 +828,22 @@ final class DouyinNativePlayer {
         preloadOrder.removeAll()
     }
 
+    private static let webUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.212 Safari/537.36"
+
     private static func makeAsset(url: URL, referer: String?) -> AVURLAsset {
-        var headers: [String: String] = [:]
+        var headers: [String: String] = [
+            // 抖音 CDN 会拒绝 AppleCoreMedia 默认 UA（表现为「你没有访问所请求的资源的许可」/「无法打开」），
+            // 与 Go 核心下载媒体时保持一致，带上浏览器 UA、Referer 和 Accept。
+            "User-Agent": webUserAgent,
+            "Accept": "*/*",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        ]
         if let referer, !referer.isEmpty {
             headers["Referer"] = referer
+        } else {
+            headers["Referer"] = "https://www.douyin.com/"
         }
-        return headers.isEmpty
-            ? AVURLAsset(url: url)
-            : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        return AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
     }
 
     func load(url: URL, referer: String?, autoplay: Bool = true) {

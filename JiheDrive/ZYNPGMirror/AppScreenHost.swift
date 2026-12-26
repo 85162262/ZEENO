@@ -2938,7 +2938,10 @@ final class AppScreenHost {
         douyinPlayer.stop(keepPreload: true)
 
         // 推荐流条目自带新鲜 mp4 直链：直接起播，不再等一次详情解析。
-        if item.isFeedItem == true, let stream = item.lastStreamURL, let url = URL(string: stream) {
+        // 搜索队列可能来自本地缓存，里面保存的直链可能已过期（AVPlayer 报
+        // 「你没有访问所请求的资源的许可」/「无法打开」），必须先走详情接口取新直链；
+        // 详情失败时再回退缓存直链。
+        if item.isSearchItem != true, item.isFeedItem == true, let stream = item.lastStreamURL, let url = URL(string: stream) {
             let media = DouyinMediaResult(
                 title: item.title,
                 descriptionText: item.lastDescription ?? "",
@@ -2971,6 +2974,26 @@ final class AppScreenHost {
                 switch result {
                 case .failure(let error):
                     AppDebugLog.shared.log(.douyin, "详情解析失败：第\(index + 1)条 id=\(item.awemeID ?? "-") 错误=\(error.localizedDescription)")
+                    // 搜索缓存里的直链虽可能过期，但解析接口失败时仍试一次，比直接停在错误页好。
+                    if item.isSearchItem == true,
+                       let stream = item.lastStreamURL,
+                       let fallbackURL = URL(string: stream) {
+                        let fallback = DouyinMediaResult(
+                            title: item.title,
+                            descriptionText: item.lastDescription ?? "",
+                            coverURL: item.lastCoverURL,
+                            streamURL: fallbackURL,
+                            referer: item.lastReferer,
+                            isLive: false,
+                            quality: nil,
+                            authorName: item.authorName,
+                            authorAvatar: item.authorAvatar
+                        )
+                        AppDebugLog.shared.log(.douyin, "搜索第\(index + 1)条详情解析失败，回退缓存直链")
+                        self.startDouyinPlayback(media: fallback, item: item, index: index,
+                                                 requestToken: requestToken, allowResolveFallback: false)
+                        return
+                    }
                     self.state.douyinLoading = false
                     self.state.douyinError = error.localizedDescription
                     self.state.douyinShowingVideo = false
@@ -3069,7 +3092,9 @@ final class AppScreenHost {
             let nextIdx = currentIndex + offset
             guard state.douyinItems.indices.contains(nextIdx) else { break }
             let nextItem = state.douyinItems[nextIdx]
+            // 搜索队列条目每次起播前都要详情接口取新直链，缓存直链不能预热。
             guard nextItem.isFeedItem == true,
+                  nextItem.isSearchItem != true,
                   let stream = nextItem.lastStreamURL,
                   let url = URL(string: stream) else { continue }
             douyinPlayer.preload(url: url, referer: nextItem.lastReferer)

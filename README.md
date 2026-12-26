@@ -90,6 +90,7 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 ### 1.0.47（最新）
 
 - 修复抖音搜索结果投送到仪表后画面正常但没有音频：抖音/红果 `AVPlayer` 起播前主动把 `AVAudioSession` 切到 `.playback` + `.mixWithOthers`，静音键打开也能出声；首页循环视频不再把播放会话降级成 `.ambient`；抖音日志新增「播放音频会话」记录当前路由。
+- 修复搜索队列部分视频「无法打开 / 你没有访问所请求的资源的许可」：搜索条目起播前先走详情接口刷新直链，失败再回退缓存；AVPlayer 请求补齐浏览器 UA、Referer、Accept。
 - 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.47.md`](RELEASE_NOTES_1.0.47.md)。
 
 ### 1.0.46
