@@ -31,6 +31,15 @@ struct InboxMessage: Identifiable, Hashable {
         items(in: response["data"] ?? response).compactMap(InboxMessage.init(json:))
     }
 
+    /// 几何面板口径：`data.noRead` 为服务端未读数
+    static func parseNoRead(_ response: [String: Any]) -> Int {
+        let data = response["data"] as? [String: Any]
+        let raw = data?["noRead"] ?? response["noRead"]
+        if let number = raw as? NSNumber { return number.intValue }
+        if let text = raw as? String { return Int(text.trimmingCharacters(in: .whitespaces)) ?? 0 }
+        return 0
+    }
+
     init?(json: [String: Any]) {
         let id = text(json, ["id", "messageId", "msgId", "uuid", "noticeId"])
         guard !id.isEmpty, id != "0" else { return nil }

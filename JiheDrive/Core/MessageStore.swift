@@ -3,21 +3,38 @@ import UserNotifications
 import SwiftUI
 import UIKit
 
-/// 消息收件箱：list_v2 拉取、未读角标、本地通知。前台约 2 分钟轮询一次。
+/// 消息收件箱：按几何面板口径替换。
+/// - 列表/未读：`GET /v1.0/mine/cfmotoservermine/app/Message/list_v2?messageKind=3&page=1&pageSize=20&userId=`
+/// - 一键已读：`GET /v1.0/mine/cfmotoservermine/app/Message/read?messageKind=3`
+/// - 一键清除：`GET /v1.0/mine/cfmotoservermine/app/Message/delete?messageKind=3`
+/// - 本地已读：`zeeho.msgread.v1`（按账号隔离，最多保留最近 500 条）
+/// 前台约 2 分钟轮询一次，后台本地通知逻辑保留。
 @MainActor
 final class MessageStore: ObservableObject {
     @Published private(set) var items: [InboxMessage] = []
     @Published private(set) var loading = false
+    @Published private(set) var noRead = 0
     @Published var error: String?
+    @Published private(set) var lastActionError: String?
 
-    private let seenKey = "jihe.message.seen.ids"
+    private let legacySeenKey = "jihe.message.seen.ids"
+    private let legacyReadKey = "jihe.message.local.read"
     private var seeded = false
+    private var uidInUse = ""
 
-    var unreadCount: Int { items.filter(\.unread).count }
+    var unreadCount: Int {
+        if noRead > 0 { return noRead }
+        return items.filter { $0.unread && !isLocallyRead($0.id) }.count
+    }
+
+    func isLocallyRead(_ id: String) -> Bool {
+        localRead().contains(id)
+    }
 
     func refresh(notifyNew: Bool = true) async {
         guard ZeehoClient.shared.isLoggedIn else {
             items = []
+            noRead = 0
             return
         }
         loading = true
@@ -25,49 +42,28 @@ final class MessageStore: ObservableObject {
         defer { loading = false }
 
         await hydrateUserId()
+        let uid = ZeehoClient.shared.userId ?? ""
+        uidInUse = uid
 
-        var collected: [InboxMessage] = []
-        var lastFail: String?
-        // 官方 list_v2 用 messageVOList；不带 messageKind 一次拉全部分类
-        let uid = ZeehoClient.shared.userId
-        let page = await fetchPage(kind: nil, userId: uid)
+        let page = await fetchPage(userId: uid)
         switch page {
-        case .success(let list):
-            collected = list
+        case .success(let payload):
+            let local = localRead()
+            items = payload.list.map { item in
+                var copy = item
+                if local.contains(item.id) { copy.unread = false }
+                return copy
+            }
+            noRead = payload.noRead
         case .cancelled:
-            // 面板关闭中断了请求：保留现有状态，不算错误
             return
         case .failure(let message):
-            lastFail = message
-            if collected.isEmpty, let uid, !uid.isEmpty {
-                for kind in [3, 2, 1] {
-                    if case .success(let list) = await fetchPage(kind: kind, userId: uid) {
-                        collected.append(contentsOf: list)
-                    }
-                }
-            }
-        }
-        var unique: [String: InboxMessage] = [:]
-        for item in collected { unique[item.id] = item }
-        let sorted = unique.values.sorted { lhs, rhs in
-            if lhs.timeText == rhs.timeText { return lhs.id > rhs.id }
-            return lhs.timeText > rhs.timeText
-        }
-        let localRead = readLocal()
-        items = sorted.map { item in
-            var copy = item
-            if localRead.contains(item.id) { copy.unread = false }
-            return copy
-        }
-
-        if items.isEmpty, let lastFail {
-            error = lastFail
+            error = message
         }
 
         if !seeded {
             // 首次拉取：所有消息直接记入 seen（含历史未读），只算角标、不弹通知。
-            // 之前只 seed 已读项，历史未读每次冷启动都会被当成新消息再弹一遍。
-            seedSeen(readIDs().union(items.map(\.id)))
+            seedSeen(readSeenIDs().union(items.map(\.id)))
             seeded = true
         } else if notifyNew {
             await notifyFresh(items)
@@ -75,68 +71,63 @@ final class MessageStore: ObservableObject {
         applyBadge()
     }
 
+    /// 点击某条：仅本地记已读（与几何面板一致，不发单条 read 接口）。
     func open(_ item: InboxMessage) {
-        markRead(item.id)
+        markLocallyRead([item.id])
         if let index = items.firstIndex(where: { $0.id == item.id }) {
             items[index].unread = false
         }
         applyBadge()
-        Task { await postRead(item.id) }
     }
 
-    /// 全部已读：本地先置已读，再逐条同步官方 read 接口
-    func markAllRead() async {
-        let unreadIDs = items.filter(\.unread).map(\.id)
-        guard !unreadIDs.isEmpty else { return }
-        for id in unreadIDs {
-            markRead(id)
-            if let index = items.firstIndex(where: { $0.id == id }) {
-                items[index].unread = false
-            }
-        }
-        applyBadge()
-        for id in unreadIDs {
-            await postRead(id)
-        }
-    }
-
-    /// 全部删除：先逐条请求官方删除接口，最后清空本地列表。
-    /// 官方接口路径不确定，按 read_v2 同套路逐个尝试；失败时本地仍会清掉，刷新后以服务端为准。
-    func deleteAll() async {
-        let ids = items.map(\.id)
-        guard !ids.isEmpty else { return }
+    /// 一键已读：调用几何面板 `msg_read_all`，成功后把当前列表全部记入本地已读并刷新。
+    @discardableResult
+    func markAllRead() async -> Bool {
         await hydrateUserId()
         let uid = ZeehoClient.shared.userId ?? ""
-        for id in ids {
-            let messageId: Any = Int(id) ?? id
-            var query = ["messageId": id]
-            if !uid.isEmpty { query["userId"] = uid }
+        let response = try? await ZeehoClient.shared.get(
+            "/v1.0/mine/cfmotoservermine/app/Message/read",
+            query: ["messageKind": "3"]
+        )
+        guard accepted(response) else {
+            lastActionError = failureText(response, fallback: "请求失败")
+            return false
+        }
+        let ids = items.map(\.id)
+        if !ids.isEmpty { markLocallyRead(ids) }
+        for index in items.indices { items[index].unread = false }
+        noRead = 0
+        await refresh(notifyNew: false)
+        _ = uid
+        lastActionError = nil
+        return true
+    }
 
-            let deletePaths = [
-                "/v1.0/mine/cfmotoservermine/app/Message/delete_v2",
-                "/v1.0/mine/cfmotoservermine/app/Message/delete",
-                "/v1.0/mine/cfmotoservermine/app/Message/delMessage"
-            ]
-            var done = false
-            for path in deletePaths {
-                if await accepted(try? await ZeehoClient.shared.get(path, query: query)) { done = true; break }
-            }
-            guard !done else { continue }
+    /// 关闭消息面板时的自动已读（几何面板 `_0x409d23`）。
+    func markAllReadOnDismiss() async {
+        guard !items.isEmpty else { return }
+        _ = await markAllRead()
+    }
 
-            var body: [String: Any] = ["messageId": messageId]
-            if !uid.isEmpty { body["userId"] = uid }
-            for path in deletePaths {
-                if await accepted(try? await ZeehoClient.shared.post(path, body: body)) { done = true; break }
-            }
-            if done { continue }
-
-            body["messageIds"] = [messageId]
-            var h5Query = H5Client.mineQuery
-            h5Query.merge(query) { _, new in new }
-            _ = try? await H5Client.post("/cfmotoservermine/app/Message/delete_v2", query: h5Query, body: body)
+    /// 一键清除：调用几何面板 `msg_del_all`，成功后清空本地已读与列表。
+    @discardableResult
+    func deleteAll() async -> Bool {
+        await hydrateUserId()
+        let response = try? await ZeehoClient.shared.get(
+            "/v1.0/mine/cfmotoservermine/app/Message/delete",
+            query: ["messageKind": "3"]
+        )
+        guard accepted(response) else {
+            lastActionError = failureText(response, fallback: "请求失败")
+            return false
         }
         items = []
+        noRead = 0
+        clearLocalRead()
+        lastActionError = nil
         applyBadge()
+        await refresh(notifyNew: false)
+        return true
     }
 
     func requestPermission() async {
@@ -149,8 +140,13 @@ final class MessageStore: ObservableObject {
 
     // MARK: - Network
 
+    private struct FetchPayload {
+        let list: [InboxMessage]
+        let noRead: Int
+    }
+
     private enum FetchResult {
-        case success([InboxMessage])
+        case success(FetchPayload)
         case cancelled
         case failure(String)
     }
@@ -169,13 +165,13 @@ final class MessageStore: ObservableObject {
         }
     }
 
-    private func fetchPage(kind: Int?, userId: String?) async -> FetchResult {
+    private func fetchPage(userId: String) async -> FetchResult {
         var query = [
+            "messageKind": "3",
             "page": "1",
             "pageSize": "20"
         ]
-        if let userId, !userId.isEmpty { query["userId"] = userId }
-        if let kind { query["messageKind"] = "\(kind)" }
+        if !userId.isEmpty { query["userId"] = userId }
         do {
             let res = try await ZeehoClient.shared.get(
                 "/v1.0/mine/cfmotoservermine/app/Message/list_v2",
@@ -185,7 +181,9 @@ final class MessageStore: ObservableObject {
             if !code.isEmpty, code != "10000" {
                 return .failure(ZeehoClient.errorText(res) ?? "消息加载失败 (\(code))")
             }
-            return .success(InboxMessage.parseList(res))
+            let list = InboxMessage.parseList(res)
+            let noRead = InboxMessage.parseNoRead(res)
+            return .success(FetchPayload(list: list, noRead: noRead))
         } catch is CancellationError {
             return .cancelled
         } catch {
@@ -193,62 +191,21 @@ final class MessageStore: ObservableObject {
         }
     }
 
-    /// 官方 list_v2 的 messageId 是数字；unread=1 表示已读。
-    /// 先走与列表同前缀的 GET/POST，避免只改本地、刷新后又变未读。
-    private func postRead(_ id: String) async {
-        await hydrateUserId()
-        let uid = ZeehoClient.shared.userId ?? ""
-        var query = ["messageId": id, "unread": "1"]
-        if !uid.isEmpty { query["userId"] = uid }
-
-        let getPaths = [
-            "/v1.0/mine/cfmotoservermine/app/Message/read_v2",
-            "/v1.0/mine/cfmotoservermine/app/Message/read",
-            "/v1.0/mine/cfmotoservermine/app/Message/readMessage"
-        ]
-        for path in getPaths {
-            if await accepted(try? await ZeehoClient.shared.get(path, query: query)) { return }
-        }
-
-        let messageId: Any = Int(id) ?? id
-        var body: [String: Any] = [
-            "messageId": messageId,
-            "unread": 1
-        ]
-        if !uid.isEmpty { body["userId"] = uid }
-        let postPaths = [
-            "/v1.0/mine/cfmotoservermine/app/Message/read_v2",
-            "/v1.0/mine/cfmotoservermine/app/Message/read",
-            "/v1.0/mine/cfmotoservermine/app/Message/readMessage"
-        ]
-        for path in postPaths {
-            if await accepted(try? await ZeehoClient.shared.post(path, body: body)) { return }
-        }
-
-        body["messageIds"] = [messageId]
-        if await accepted(try? await ZeehoClient.shared.post(
-            "/v1.0/mine/cfmotoservermine/app/Message/read_v2",
-            body: body
-        )) { return }
-
-        var h5Query = H5Client.mineQuery
-        h5Query.merge(query) { _, new in new }
-        _ = try? await H5Client.post("/cfmotoservermine/app/Message/read_v2", query: h5Query, body: body)
-        applyBadge()
-    }
-
-    private func accepted(_ response: [String: Any]?) async -> Bool {
+    private func accepted(_ response: [String: Any]?) -> Bool {
         guard let response else { return false }
         let code = ZeehoClient.codeString(response["code"])
-        guard code.isEmpty || code == "10000" else { return false }
-        applyBadge()
-        return true
+        return code.isEmpty || code == "10000"
+    }
+
+    private func failureText(_ response: [String: Any]?, fallback: String) -> String {
+        if let response, let text = ZeehoClient.errorText(response) { return text }
+        return fallback
     }
 
     // MARK: - Seen / notify
 
     private func notifyFresh(_ list: [InboxMessage]) async {
-        let seen = readIDs()
+        let seen = readSeenIDs()
         let fresh = list.filter { !seen.contains($0.id) }
         guard !fresh.isEmpty else { return }
         seedSeen(seen.union(fresh.map(\.id)))
@@ -281,23 +238,37 @@ final class MessageStore: ObservableObject {
     }
 
     private func seedSeen(_ ids: some Collection<String>) {
-        UserDefaults.standard.set(Array(Set(ids)), forKey: seenKey)
+        UserDefaults.standard.set(Array(Set(ids)), forKey: legacySeenKey)
     }
 
-    private func readIDs() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: seenKey) ?? [])
+    private func readSeenIDs() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: legacySeenKey) ?? [])
     }
 
-    private func markRead(_ id: String) {
-        var ids = readIDs()
-        ids.insert(id)
-        seedSeen(ids)
-        var local = readLocal()
-        local.insert(id)
-        UserDefaults.standard.set(Array(local), forKey: "jihe.message.local.read")
+    // MARK: - Local read (zeeho.msgread.v1)
+
+    private var readStoreKey: String {
+        let uid = uidInUse.isEmpty ? (ZeehoClient.shared.userId ?? "") : uidInUse
+        return uid.isEmpty ? "zeeho.msgread.v1" : "zeeho.msgread.v1.\(uid)"
     }
 
-    private func readLocal() -> Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: "jihe.message.local.read") ?? [])
+    private func localRead() -> Set<String> {
+        var ids = Set(UserDefaults.standard.stringArray(forKey: readStoreKey) ?? [])
+        // 兼容旧版本地已读记录，避免升级后旧消息重新变未读
+        ids.formUnion(UserDefaults.standard.stringArray(forKey: legacyReadKey) ?? [])
+        return ids
+    }
+
+    private func markLocallyRead(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        var current = Array(localRead())
+        for id in ids where !current.contains(id) { current.append(id) }
+        if current.count > 500 { current = Array(current.suffix(500)) }
+        UserDefaults.standard.set(current, forKey: readStoreKey)
+    }
+
+    private func clearLocalRead() {
+        UserDefaults.standard.removeObject(forKey: readStoreKey)
+        UserDefaults.standard.removeObject(forKey: legacyReadKey)
     }
 }

@@ -132,6 +132,11 @@ struct MainTabView: View {
                 withAnimation(Motion.page) { tab = .mirror }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .openMirrorTab)) { _ in
+            if tab != .mirror {
+                withAnimation(Motion.page) { tab = .mirror }
+            }
+        }
     }
 
     /// 打开 App 就自动投屏的前置条件：自动唤醒开着、有绑定设备、且手机已在极核热点同一网段。
