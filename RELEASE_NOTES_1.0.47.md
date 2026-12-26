@@ -27,7 +27,8 @@
 - **原因**：搜索结果本地缓存会带上保存时的 mp4 直链，搜索队列起播时直接复用了这些可能已经过期的直链；另外 AVPlayer 只带了 Referer，没有带浏览器 UA，抖音 CDN 对 `AppleCoreMedia` 默认 UA 会返回 403（日志表现为「你没有访问所请求的资源的许可。」或「无法打开」）。
 - **修复**：
   - 搜索队列条目每次起播都先走详情接口取新直链；详情失败时再回退缓存直链，不再直接播放旧缓存地址。
-  - 抖音 `AVURLAsset` 请求补齐浏览器 `User-Agent`、`Referer`、`Accept`、`Accept-Language`，与 Go 核心下载媒体时一致。
+  - 抖音核心新增本机媒体代理 `/api/v1/douyin/media`：AVPlayer 改为请求 `127.0.0.1` 代理地址，由 Go 核心带浏览器 UA + Referer 去抖音 CDN 取流，并透传 Range / Content-Range 支持拖动与预加载；核心未启动时回退直连并补齐请求头。
+  - 抖音 `AVURLAsset` 直连时补齐浏览器 `User-Agent`、`Referer`、`Accept`、`Accept-Language`，与 Go 核心下载媒体时一致。
   - 搜索条目不再预热缓存直链，避免加载过期资源。
 - 如果某条视频仍失败，会显示具体原因，可按 ↓/↑ 切换或重新搜索刷新缓存。
 

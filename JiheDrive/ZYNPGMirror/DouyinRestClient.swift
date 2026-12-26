@@ -831,9 +831,11 @@ final class DouyinNativePlayer {
     private static let webUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.212 Safari/537.36"
 
     private static func makeAsset(url: URL, referer: String?) -> AVURLAsset {
+        // 优先走本机 Go 核心的媒体代理：由核心带浏览器 UA + Referer 去 CDN 取流，
+        // 避免 AVPlayer 默认 AppleCoreMedia UA 被抖音 CDN 拒绝（403/无法打开），
+        // 同时保留 Range，拖动进度和预加载都正常。核心未启动时回退直连。
+        let targetURL = mediaProxyURL(for: url) ?? url
         var headers: [String: String] = [
-            // 抖音 CDN 会拒绝 AppleCoreMedia 默认 UA（表现为「你没有访问所请求的资源的许可」/「无法打开」），
-            // 与 Go 核心下载媒体时保持一致，带上浏览器 UA、Referer 和 Accept。
             "User-Agent": webUserAgent,
             "Accept": "*/*",
             "Accept-Language": "zh-CN,zh;q=0.9",
@@ -843,7 +845,17 @@ final class DouyinNativePlayer {
         } else {
             headers["Referer"] = "https://www.douyin.com/"
         }
-        return AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        return AVURLAsset(url: targetURL, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+    }
+
+    private static func mediaProxyURL(for url: URL) -> URL? {
+        guard let base = DouyinCoreBridge.shared.baseURL else { return nil }
+        var comps = URLComponents(
+            url: base.appendingPathComponent("api/v1/douyin/media"),
+            resolvingAgainstBaseURL: false
+        )
+        comps?.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
+        return comps?.url
     }
 
     func load(url: URL, referer: String?, autoplay: Bool = true) {

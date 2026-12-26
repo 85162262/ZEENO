@@ -14,8 +14,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,7 +33,23 @@ const (
 	serviceName    = "douyin-core"
 	serviceVersion = "1.0.0"
 	refererVideo   = "https://www.douyin.com/"
+	// mediaProxyUA 与 douyin 核心下载媒体时保持一致；抖音 CDN 会拒绝
+	// AVPlayer 默认的 AppleCoreMedia UA，所以改由本机核心带浏览器头代理取流。
+	mediaProxyUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.212 Safari/537.36"
 )
+
+var mediaProxyClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ResponseHeaderTimeout: 15 * time.Second,
+		ForceAttemptHTTP2:     true,
+		DisableCompression:    true,
+	},
+}
 
 var (
 	serverMu sync.Mutex
@@ -154,6 +172,7 @@ func newHandlerWith(resolver *douyin.Resolver, live *liveResolver, verifyProfile
 	mux.HandleFunc("/api/v1/douyin/session", s.handleSession)
 	mux.HandleFunc("/api/v1/douyin/feed", s.handleFeed)
 	mux.HandleFunc("/api/v1/douyin/search", s.handleSearch)
+	mux.HandleFunc("/api/v1/douyin/media", s.handleMediaProxy)
 	mux.HandleFunc("/api/v1/tasks/", s.handleTask)
 	return mux
 }
@@ -486,6 +505,79 @@ func (s *apiServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, page)
+}
+
+// handleMediaProxy streams a Douyin CDN video through the local core with the
+// browser User-Agent / Referer the CDN expects, preserving Range requests so
+// AVPlayer can seek and preload normally.
+func (s *apiServer) handleMediaProxy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	raw := strings.TrimSpace(r.URL.Query().Get("url"))
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		writeError(w, http.StatusBadRequest, "缺少有效的 url 参数")
+		return
+	}
+	if !isAllowedDouyinMediaHost(parsed.Hostname()) {
+		writeError(w, http.StatusBadRequest, "不支持的媒体域名")
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, raw, nil)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "媒体地址无效")
+		return
+	}
+	req.Header.Set("User-Agent", mediaProxyUA)
+	req.Header.Set("Referer", refererVideo)
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
+		req.Header.Set("Range", rangeHeader)
+	}
+	resp, err := mediaProxyClient.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "拉取媒体失败："+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("上游媒体返回 HTTP %d", resp.StatusCode))
+		return
+	}
+	for _, key := range []string{
+		"Content-Type", "Content-Length", "Content-Range",
+		"Accept-Ranges", "Last-Modified", "ETag",
+	} {
+		if value := resp.Header.Get(key); value != "" {
+			w.Header().Set(key, value)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = io.CopyBuffer(w, resp.Body, make([]byte, 64*1024))
+}
+
+func isAllowedDouyinMediaHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return false
+	}
+	suffixes := []string{
+		"douyin.com", "douyinvod.com", "douyincdn.com", "douyinstatic.com",
+		"amemv.com", "snssdk.com", "byteimg.com", "ixigua.com",
+		"zjcdn.com", "pstatp.com", "bytedance.com", "bytecdn.cn",
+	}
+	for _, suffix := range suffixes {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *apiServer) handleTask(w http.ResponseWriter, r *http.Request) {
