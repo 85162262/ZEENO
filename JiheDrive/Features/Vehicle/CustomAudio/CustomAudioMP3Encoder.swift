@@ -91,12 +91,12 @@ enum CustomAudioMP3Encoder {
             AVLinearPCMIsNonInterleaved: false,
             AVChannelLayoutKey: layoutData
         ]
-        let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: settings)
-        output.alwaysCopiesSampleData = false
-        output.timeRange = CMTimeRange(
+        reader.timeRange = CMTimeRange(
             start: CMTime(seconds: safeStart, preferredTimescale: 600),
             duration: CMTime(seconds: safeDuration, preferredTimescale: 600)
         )
+        let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: settings)
+        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else {
             throw CustomAudioError.message("音频处理失败")
         }
