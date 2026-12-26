@@ -61,7 +61,19 @@ final class FirmwareLibrary: ObservableObject {
 
     func bootstrap() {
         try? fm.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        removeLegacyDownloads()
         refresh()
+    }
+
+    /// 已下架的旧版 AE5i v5 固件：升级后从本机固件库清掉，避免和当前 V299 混淆。
+    private func removeLegacyDownloads() {
+        let legacyNames = ["GEMINI_PACK_AE5i_1.0.1_V299_po25_FULL_FIX_V5.BIN"]
+        for name in legacyNames {
+            let url = rootURL.appendingPathComponent(name)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            try? fm.removeItem(at: url)
+            DiagnosticsLog.shared.append("ota", "已移除旧版固件：\(name)", tone: 2)
+        }
     }
 
     func refresh() {

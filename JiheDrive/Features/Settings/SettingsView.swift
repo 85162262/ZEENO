@@ -144,7 +144,7 @@ struct SettingsView: View {
                 row(
                     icon: "arrow.down.circle.fill",
                     title: "固件下载",
-                    detail: "AE5i v5 · \(FirmwareCatalog.ae5iV5.sizeText)"
+                    detail: "AE5i V299 · \(FirmwareCatalog.ae5iV299.sizeText)"
                 ) {
                     showFirmwareDownload = true
                 }

@@ -19,7 +19,7 @@ struct FirmwareDownloadView: View {
     @State private var errorText: String?
     @State private var downloadToken = UUID()
 
-    init(info: FirmwareReleaseInfo = FirmwareCatalog.ae5iV5,
+    init(info: FirmwareReleaseInfo = FirmwareCatalog.ae5iV299,
          onOpenOTA: (() -> Void)? = nil) {
         self.info = info
         self.onOpenOTA = onOpenOTA
@@ -460,13 +460,13 @@ private enum FirmwareIntroParser {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty { continue }
             if line.allSatisfy({ $0 == "=" }) { continue }
-            if line == "AE5i 仪表固件 v5 功能介绍" { continue }
+            if line.hasPrefix("AE5i 仪表固件") && line.contains("功能介绍") { continue }
             if line.hasPrefix("适用固件：") || line.hasPrefix("日期：") { continue }
 
             if line.hasPrefix("本版包含：") {
                 flushBody()
                 blocks.append(FirmwareIntroBlock(id: blocks.count, kind: .callout, text: line))
-            } else if isSection(line) {
+            } else if line == "核心功能" || isSection(line) {
                 flushBody()
                 blocks.append(FirmwareIntroBlock(id: blocks.count, kind: .section, text: line))
             } else if isNumberedItem(line) {
