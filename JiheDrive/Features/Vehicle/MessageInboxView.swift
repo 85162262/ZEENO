@@ -1,25 +1,27 @@
 import SwiftUI
 
-/// 消息中心：按几何面板消息页替换。
-/// 标题「消息」；副标题按未读数/最近条数切换；顶部「一键已读」「一键清除」（清除需 3 秒内二次确认）；
-/// 车辆消息列表（铃铛图标 + 标题 + 时间 + 未读圆点）；详情展示正文、位置、坐标、缩略图。
+/// 消息中心：官方 App 四类消息（车辆 / 系统 / 互动 / 交易），版式沿用几何面板消息页。
+/// 顶部四个分类 pill；标题「消息」；副标题按总未读/最近条数切换；
+/// 右上「一键已读」「一键清除」（清除需 3 秒内二次确认）；列表展示图标、标题、已读状态、时间与未读圆点。
 struct MessageInboxView: View {
     @ObservedObject var store: MessageStore
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: InboxMessage?
+    @State private var selectedItem: InboxMessage?
     @State private var working = false
     @State private var clearArmed = false
     @State private var clearArmToken = 0
     @State private var toastText: String?
     @State private var toastToken = 0
 
+    private var category: MessageCategory { store.selected }
+
     private var subtitle: String {
-        if store.loading && store.items.isEmpty { return "正在读取消息…" }
-        if store.error != nil && store.items.isEmpty { return "消息取不到" }
-        if store.noRead > 0 && store.items.isEmpty { return "\(store.noRead) 条未读 · 列表暂未取到" }
-        if store.noRead > 0 { return "\(store.noRead) 条未读" }
-        if store.items.isEmpty { return "还没取到（要填账号 id 才查得了）" }
-        return "最近 \(store.items.count) 条"
+        if store.loading && store.totalUnread == 0 && store.items(for: category).isEmpty { return "正在读取消息…" }
+        if store.error != nil && store.items(for: category).isEmpty { return "消息取不到" }
+        if store.totalUnread > 0 { return "\(store.totalUnread) 条未读" }
+        let total = MessageCategory.displayOrder.reduce(0) { $0 + store.items(for: $1).count }
+        if total > 0 { return "最近 \(total) 条" }
+        return "还没有消息"
     }
 
     var body: some View {
@@ -55,6 +57,11 @@ struct MessageInboxView: View {
         ) {
             ZStack(alignment: .bottom) {
                 VStack(spacing: 0) {
+                    categoryBar
+                        .padding(.horizontal, 16)
+                        .padding(.top, 2)
+                        .padding(.bottom, 8)
+
                     if let error = store.error, store.items.isEmpty {
                         SoftBanner(text: error, icon: "exclamationmark.triangle.fill", tone: Theme.orange)
                             .padding(.horizontal, Theme.page)
@@ -64,14 +71,14 @@ struct MessageInboxView: View {
                         ProgressView()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else if store.items.isEmpty {
-                        emptyState(icon: "bell", title: "没有消息", detail: subtitle)
+                        emptyState(icon: category.icon, title: "没有\(category.title)", detail: "官方有新消息时会自动出现")
                     } else {
                         ScrollView(showsIndicators: false) {
                             LazyVStack(spacing: 10) {
                                 ForEach(store.items) { item in
                                     Button {
                                         store.open(item)
-                                        selected = item
+                                        selectedItem = item
                                     } label: {
                                         messageRow(item)
                                     }
@@ -99,8 +106,8 @@ struct MessageInboxView: View {
             }
         }
         .sheetChrome(detents: [.large])
-        .sheet(item: $selected) { item in
-            MessageDetailView(item: item)
+        .sheet(item: $selectedItem) { item in
+            MessageDetailView(item: item, category: category)
         }
         .task { await store.refresh(notifyNew: false) }
         .onDisappear {
@@ -108,11 +115,54 @@ struct MessageInboxView: View {
         }
     }
 
+    private var categoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(MessageCategory.displayOrder) { cat in
+                    let on = cat == category
+                    let badge = store.noRead(for: cat)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            store.select(cat)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: cat.icon)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(cat.title)
+                                .font(.system(size: 14, weight: on ? .semibold : .medium))
+                            if badge > 0 {
+                                Text("\(badge)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Theme.red))
+                            }
+                        }
+                        .foregroundStyle(on ? Theme.label : Theme.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(on ? Theme.surface : Theme.surfaceAlt.opacity(0.55))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(on ? Theme.separator.opacity(0.45) : Color.clear, lineWidth: 0.5)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     private func messageRow(_ item: InboxMessage) -> some View {
         let unread = item.unread && !store.isLocallyRead(item.id)
         return HStack(alignment: .center, spacing: 12) {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: "bell.fill")
+                Image(systemName: category.icon)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(unread ? Theme.brand : Theme.tertiary)
                     .frame(width: 36, height: 36)
@@ -127,15 +177,15 @@ struct MessageInboxView: View {
             }
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(item.title.isEmpty ? "消息" : item.title)
+                Text(item.title.isEmpty ? category.title : item.title)
                     .font(.system(size: 15, weight: unread ? .semibold : .medium))
                     .foregroundStyle(Theme.label)
-                    .lineLimit(2)
+                    .lineLimit(category == .system ? 4 : 2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(shortTime(item.timeText))
+                Text("\(unread ? "未读" : "已读") · \(shortTime(item.timeText))")
                     .font(.system(size: 12))
-                    .foregroundStyle(Theme.tertiary)
+                    .foregroundStyle(unread ? Theme.brand : Theme.tertiary)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,7 +213,6 @@ struct MessageInboxView: View {
     private func shortTime(_ raw: String) -> String {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count > 16 else { return text }
-        // 兼容 "2026-12-27 10:20:30" / "2026/12/27 10:20" 等格式：优先保留月日时分
         let parts = text.split(separator: " ", maxSplits: 1).map(String.init)
         if parts.count == 2 {
             let day = parts[0].split(whereSeparator: { $0 == "-" || $0 == "/" }).suffix(2).joined(separator: "-")
@@ -214,14 +263,14 @@ struct MessageInboxView: View {
                 working = true
                 let ok = await store.deleteAll()
                 working = false
-                showToast(ok ? "消息已清空" : "清除失败：\(store.lastActionError ?? "请求失败")")
+                showToast(ok ? "\(category.title)已清空" : "清除失败：\(store.lastActionError ?? "请求失败")")
             }
             return
         }
         clearArmed = true
         clearArmToken += 1
         let token = clearArmToken
-        showToast("再点一次清除全部消息")
+        showToast("再点一次清除全部\(category.title)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
             if clearArmToken == token, clearArmed { clearArmed = false }
         }
@@ -240,10 +289,12 @@ struct MessageInboxView: View {
 /// 消息详情：标题 = 消息标题，副标题 = 时间；依次展示正文、位置、坐标、缩略图。
 struct MessageDetailView: View {
     let item: InboxMessage
+    var category: MessageCategory = .vehicle
     @Environment(\.dismiss) private var dismiss
 
     private var detailText: String {
         if !item.content.isEmpty, item.content != item.title { return item.content }
+        if category == .system, !item.content.isEmpty, item.content == item.title { return "" }
         return ""
     }
 
@@ -257,7 +308,7 @@ struct MessageDetailView: View {
 
     var body: some View {
         SheetShell(
-            title: item.title.isEmpty ? "消息" : item.title,
+            title: item.title.isEmpty ? category.title : item.title,
             subtitle: item.timeText,
             onClose: { dismiss() }
         ) {
@@ -277,13 +328,19 @@ struct MessageDetailView: View {
                             )
                     }
 
-                    if !item.addressText.isEmpty || !item.coordinate.isEmpty {
+                    if !item.actorName.isEmpty || !item.addressText.isEmpty || !item.coordinate.isEmpty || category == .interaction {
                         VStack(alignment: .leading, spacing: 12) {
+                            if !item.actorName.isEmpty {
+                                detailRow(title: "用户", value: item.actorName + (item.actionText.isEmpty ? "" : " · \(item.actionText)"))
+                            }
                             if !item.addressText.isEmpty {
                                 detailRow(title: "位置", value: item.addressText)
                             }
                             if !item.coordinate.isEmpty {
                                 detailRow(title: "坐标", value: coordinateText)
+                            }
+                            if !item.quote.isEmpty {
+                                detailRow(title: "原文", value: item.quote)
                             }
                         }
                         .padding(14)

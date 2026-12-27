@@ -3,17 +3,49 @@ import UserNotifications
 import SwiftUI
 import UIKit
 
-/// 消息收件箱：按几何面板口径替换。
-/// - 列表/未读：`GET /v1.0/mine/cfmotoservermine/app/Message/list_v2?messageKind=3&page=1&pageSize=20&userId=`
-/// - 一键已读：`GET /v1.0/mine/cfmotoservermine/app/Message/read?messageKind=3`
-/// - 一键清除：`GET /v1.0/mine/cfmotoservermine/app/Message/delete?messageKind=3`
-/// - 本地已读：`zeeho.msgread.v1`（按账号隔离，最多保留最近 500 条）
-/// 前台约 2 分钟轮询一次，后台本地通知逻辑保留。
+/// 官方消息分类：`list_v2` 用 `messageKind` 区分四类。
+/// 1 系统消息 / 2 互动消息 / 3 车辆消息 / 4 交易消息（官方 App SCMessageCenterVC）
+enum MessageCategory: Int, CaseIterable, Identifiable {
+    case system = 1
+    case interaction = 2
+    case vehicle = 3
+    case trade = 4
+
+    var id: Int { rawValue }
+
+    /// 页面展示顺序：车辆消息、系统消息、互动消息、交易消息
+    static let displayOrder: [MessageCategory] = [.vehicle, .system, .interaction, .trade]
+
+    var title: String {
+        switch self {
+        case .system: return "系统消息"
+        case .interaction: return "互动消息"
+        case .vehicle: return "车辆消息"
+        case .trade: return "交易消息"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .system: return "envelope.fill"
+        case .interaction: return "bubble.left.and.bubble.right.fill"
+        case .vehicle: return "bell.fill"
+        case .trade: return "shippingbox.fill"
+        }
+    }
+}
+
+/// 消息收件箱：按官方 App 四类消息口径实现（几何面板的车辆消息为其中第 3 类）。
+/// - 列表/未读：`GET /v1.0/mine/cfmotoservermine/app/Message/list_v2?messageKind=<1|2|3|4>&page=1&pageSize=20&userId=`
+/// - 一键已读：`GET /v1.0/mine/cfmotoservermine/app/Message/read?messageKind=<kind>`
+/// - 一键清除：`GET /v1.0/mine/cfmotoservermine/app/Message/delete?messageKind=<kind>`
+/// - 本地已读：`zeeho.msgread.v1.<uid>`（按账号隔离，最多保留最近 500 条）
 @MainActor
 final class MessageStore: ObservableObject {
-    @Published private(set) var items: [InboxMessage] = []
+    @Published private(set) var itemsByKind: [Int: [InboxMessage]] = [:]
+    @Published private(set) var noReadByKind: [Int: Int] = [:]
+    @Published private(set) var selected: MessageCategory = .vehicle
     @Published private(set) var loading = false
-    @Published private(set) var noRead = 0
     @Published var error: String?
     @Published private(set) var lastActionError: String?
 
@@ -22,9 +54,28 @@ final class MessageStore: ObservableObject {
     private var seeded = false
     private var uidInUse = ""
 
+    /// 当前分类的列表
+    var items: [InboxMessage] { itemsByKind[selected.rawValue] ?? [] }
+    /// 当前分类的服务端未读数
+    var noRead: Int { noReadByKind[selected.rawValue] ?? 0 }
+    var totalUnread: Int {
+        MessageCategory.displayOrder.reduce(0) { sum, category in
+            sum + noRead(for: category)
+        }
+    }
     var unreadCount: Int {
-        if noRead > 0 { return noRead }
+        let total = totalUnread
+        if total > 0 { return total }
         return items.filter { $0.unread && !isLocallyRead($0.id) }.count
+    }
+
+    func items(for category: MessageCategory) -> [InboxMessage] {
+        itemsByKind[category.rawValue] ?? []
+    }
+
+    func noRead(for category: MessageCategory) -> Int {
+        if let value = noReadByKind[category.rawValue] { return value }
+        return items(for: category).filter { $0.unread && !isLocallyRead($0.id) }.count
     }
 
     func isLocallyRead(_ id: String) -> Bool {
@@ -33,8 +84,8 @@ final class MessageStore: ObservableObject {
 
     func refresh(notifyNew: Bool = true) async {
         guard ZeehoClient.shared.isLoggedIn else {
-            items = []
-            noRead = 0
+            itemsByKind = [:]
+            noReadByKind = [:]
             return
         }
         loading = true
@@ -45,85 +96,125 @@ final class MessageStore: ObservableObject {
         let uid = ZeehoClient.shared.userId ?? ""
         uidInUse = uid
 
-        let page = await fetchPage(userId: uid)
-        switch page {
-        case .success(let payload):
-            let local = localRead()
-            items = payload.list.map { item in
-                var copy = item
-                if local.contains(item.id) { copy.unread = false }
-                return copy
+        async let systemTask = fetchPage(category: .system, userId: uid)
+        async let interactionTask = fetchPage(category: .interaction, userId: uid)
+        async let vehicleTask = fetchPage(category: .vehicle, userId: uid)
+        async let tradeTask = fetchPage(category: .trade, userId: uid)
+        let results = await (systemTask, interactionTask, vehicleTask, tradeTask)
+
+        let local = localRead()
+        var freshItems: [(MessageCategory, InboxMessage)] = []
+        var firstError: String?
+        let pairs: [(MessageCategory, FetchResult)] = [
+            (.system, results.0), (.interaction, results.1), (.vehicle, results.2), (.trade, results.3)
+        ]
+        for (category, result) in pairs {
+            switch result {
+            case .success(let payload):
+                var mapped: [InboxMessage] = []
+                var localOverride = 0
+                for item in payload.list {
+                    var copy = item
+                    if local.contains(item.id) {
+                        if item.unread { localOverride += 1 }
+                        copy.unread = false
+                    }
+                    mapped.append(copy)
+                    freshItems.append((category, copy))
+                }
+                itemsByKind[category.rawValue] = mapped
+                noReadByKind[category.rawValue] = max(0, payload.noRead - localOverride)
+            case .cancelled:
+                break
+            case .failure(let message):
+                if firstError == nil { firstError = message }
             }
-            noRead = payload.noRead
-        case .cancelled:
-            return
-        case .failure(let message):
-            error = message
         }
+        if let firstError { error = firstError }
 
         if !seeded {
-            // 首次拉取：所有消息直接记入 seen（含历史未读），只算角标、不弹通知。
-            seedSeen(readSeenIDs().union(items.map(\.id)))
+            seedSeen(readSeenIDs().union(freshItems.map { $0.1.id }))
             seeded = true
         } else if notifyNew {
-            await notifyFresh(items)
+            await notifyFresh(freshItems)
         }
         applyBadge()
+    }
+
+    /// 切换分类：与官方 App 一致，离开当前分类时把该分类调成一键已读。
+    func select(_ category: MessageCategory) {
+        guard category != selected else { return }
+        let old = selected
+        selected = category
+        let hasUnread = noRead(for: old) > 0 || items(for: old).contains { $0.unread && !isLocallyRead($0.id) }
+        if hasUnread {
+            Task { _ = await markAllRead(kind: old) }
+        }
     }
 
     /// 点击某条：仅本地记已读（与几何面板一致，不发单条 read 接口）。
     func open(_ item: InboxMessage) {
         markLocallyRead([item.id])
-        if let index = items.firstIndex(where: { $0.id == item.id }) {
-            items[index].unread = false
+        if var list = itemsByKind[selected.rawValue],
+           let index = list.firstIndex(where: { $0.id == item.id }) {
+            list[index].unread = false
+            itemsByKind[selected.rawValue] = list
         }
+        let kind = selected
+        let remaining = (itemsByKind[kind.rawValue] ?? []).filter { $0.unread && !isLocallyRead($0.id) }.count
+        noReadByKind[kind.rawValue] = max(remaining, max(0, noRead(for: kind) - 1))
         applyBadge()
     }
 
-    /// 一键已读：调用几何面板 `msg_read_all`，成功后把当前列表全部记入本地已读并刷新。
+    /// 一键已读：调用 `msg_read_all` 对应接口，成功后把当前分类列表全部记入本地已读并刷新。
     @discardableResult
-    func markAllRead() async -> Bool {
+    func markAllRead(kind: MessageCategory? = nil) async -> Bool {
+        let target = kind ?? selected
         await hydrateUserId()
-        let uid = ZeehoClient.shared.userId ?? ""
         let response = try? await ZeehoClient.shared.get(
             "/v1.0/mine/cfmotoservermine/app/Message/read",
-            query: ["messageKind": "3"]
+            query: ["messageKind": "\(target.rawValue)"]
         )
         guard accepted(response) else {
             lastActionError = failureText(response, fallback: "请求失败")
             return false
         }
-        let ids = items.map(\.id)
+        let ids = items(for: target).map(\.id)
         if !ids.isEmpty { markLocallyRead(ids) }
-        for index in items.indices { items[index].unread = false }
-        noRead = 0
+        if var list = itemsByKind[target.rawValue] {
+            for index in list.indices { list[index].unread = false }
+            itemsByKind[target.rawValue] = list
+        }
+        noReadByKind[target.rawValue] = 0
         await refresh(notifyNew: false)
-        _ = uid
         lastActionError = nil
         return true
     }
 
-    /// 关闭消息面板时的自动已读（几何面板 `_0x409d23`）。
+    /// 关闭消息面板时的自动已读（当前分类）。
     func markAllReadOnDismiss() async {
-        guard !items.isEmpty else { return }
-        _ = await markAllRead()
+        let target = selected
+        guard !items(for: target).isEmpty || noRead(for: target) > 0 else { return }
+        _ = await markAllRead(kind: target)
     }
 
-    /// 一键清除：调用几何面板 `msg_del_all`，成功后清空本地已读与列表。
+    /// 一键清除：调用 `msg_del_all` 对应接口，成功后清空当前分类本地已读与列表。
     @discardableResult
-    func deleteAll() async -> Bool {
+    func deleteAll(kind: MessageCategory? = nil) async -> Bool {
+        let target = kind ?? selected
         await hydrateUserId()
         let response = try? await ZeehoClient.shared.get(
             "/v1.0/mine/cfmotoservermine/app/Message/delete",
-            query: ["messageKind": "3"]
+            query: ["messageKind": "\(target.rawValue)"]
         )
         guard accepted(response) else {
             lastActionError = failureText(response, fallback: "请求失败")
             return false
         }
-        items = []
-        noRead = 0
-        clearLocalRead()
+        let deletedIDs = Set(items(for: target).map(\.id))
+        itemsByKind[target.rawValue] = []
+        noReadByKind[target.rawValue] = 0
+        removeLocallyRead(deletedIDs)
         lastActionError = nil
         applyBadge()
         await refresh(notifyNew: false)
@@ -165,9 +256,9 @@ final class MessageStore: ObservableObject {
         }
     }
 
-    private func fetchPage(userId: String) async -> FetchResult {
+    private func fetchPage(category: MessageCategory, userId: String) async -> FetchResult {
         var query = [
-            "messageKind": "3",
+            "messageKind": "\(category.rawValue)",
             "page": "1",
             "pageSize": "20"
         ]
@@ -204,26 +295,26 @@ final class MessageStore: ObservableObject {
 
     // MARK: - Seen / notify
 
-    private func notifyFresh(_ list: [InboxMessage]) async {
+    private func notifyFresh(_ fresh: [(MessageCategory, InboxMessage)]) async {
         let seen = readSeenIDs()
-        let fresh = list.filter { !seen.contains($0.id) }
-        guard !fresh.isEmpty else { return }
-        seedSeen(seen.union(fresh.map(\.id)))
+        let unseen = fresh.filter { !seen.contains($0.1.id) }
+        guard !unseen.isEmpty else { return }
+        seedSeen(seen.union(unseen.map { $0.1.id }))
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
             return
         }
-        let incoming = fresh.filter { $0.unread && !$0.isSocial }
+        let incoming = unseen.filter { $0.1.unread }
         let notify = incoming.isEmpty ? [] : Array(incoming.prefix(3))
-        for item in notify {
+        for (category, item) in notify {
             let content = UNMutableNotificationContent()
-            content.title = item.title
-            content.body = item.content.isEmpty ? item.kindLabel : item.content
+            content.title = item.title.isEmpty ? category.title : item.title
+            content.body = item.content.isEmpty || item.content == item.title ? category.title : item.content
             content.sound = .default
             content.badge = NSNumber(value: unreadCount)
             let request = UNNotificationRequest(
-                identifier: "msg-\(item.id)",
+                identifier: "msg-\(category.rawValue)-\(item.id)",
                 content: content,
                 trigger: nil
             )
@@ -254,7 +345,6 @@ final class MessageStore: ObservableObject {
 
     private func localRead() -> Set<String> {
         var ids = Set(UserDefaults.standard.stringArray(forKey: readStoreKey) ?? [])
-        // 兼容旧版本地已读记录，避免升级后旧消息重新变未读
         ids.formUnion(UserDefaults.standard.stringArray(forKey: legacyReadKey) ?? [])
         return ids
     }
@@ -262,9 +352,20 @@ final class MessageStore: ObservableObject {
     private func markLocallyRead(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         var current = Array(localRead())
-        for id in ids where !current.contains(id) { current.append(id) }
+        let existing = Set(current)
+        for id in ids where !existing.contains(id) { current.append(id) }
         if current.count > 500 { current = Array(current.suffix(500)) }
         UserDefaults.standard.set(current, forKey: readStoreKey)
+    }
+
+    private func removeLocallyRead(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        var current = localRead()
+        current.subtract(ids)
+        UserDefaults.standard.set(Array(current.suffix(500)), forKey: readStoreKey)
+        var legacy = Set(UserDefaults.standard.stringArray(forKey: legacyReadKey) ?? [])
+        legacy.subtract(ids)
+        UserDefaults.standard.set(Array(legacy), forKey: legacyReadKey)
     }
 
     private func clearLocalRead() {
