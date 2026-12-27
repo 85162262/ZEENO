@@ -201,7 +201,8 @@ enum WidgetLiveSync {
 
         applyVehicle(&snap, vehicle: vehicle, tire: tire, ride: ride)
         if let battery {
-            if let info = battery.info {
+            do {
+                let info = battery.info
                 if info.voltage > 0 { snap.voltage = info.voltage }
                 if let amps = info.current { snap.current = amps }
                 if let watts = info.power, watts > 0 { snap.powerW = watts }

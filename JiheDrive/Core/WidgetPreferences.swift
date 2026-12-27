@@ -79,6 +79,11 @@ struct WidgetPreferences: Codable, Equatable {
 
     init() {}
 
+    private enum CodingKeys: String, CodingKey {
+        case showName, showTime, darkMode, stats, mediumStats, chargingStats, mediumChargingStats
+        case statsHidden, compactLeading, compactTrailing, liveVehicle, liveCharging
+    }
+
     // 老版本/缺字段时用默认值补齐，避免整份配置被丢弃。
     init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
