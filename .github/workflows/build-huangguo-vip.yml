@@ -1,0 +1,49 @@
+name: Build Huangguo VIP IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      - name: Flutter pub get
+        working-directory: huangguo_vip_ios
+        run: flutter pub get
+
+      - name: Build iOS (no codesign)
+        working-directory: huangguo_vip_ios
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        working-directory: huangguo_vip_ios
+        run: |
+          set -e
+          cd build/ios/iphoneos
+          rm -rf Payload huangguo-vip-unsigned.ipa
+          mkdir -p Payload
+          cp -R Runner.app Payload/
+          zip -qry huangguo-vip-unsigned.ipa Payload
+          ls -lh huangguo-vip-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: huangguo-vip-ipa
+          path: huangguo_vip_ios/build/ios/iphoneos/huangguo-vip-unsigned.ipa
+          retention-days: 30
