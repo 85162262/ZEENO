@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.52（Build 61）** |
-| 安装包 | [Releases · v1.0.52](https://github.com/85162262/ZEENO/releases/tag/v1.0.52) → `ZEENO-1.0.52-unsigned.ipa` |
-| 大小 / SHA‑256 | 28,982,511 B / `f02b4977fd4c02fe759a91fe04799de619854de39bbe94d8f7509625b5132c0a` |
+| 版本 | **1.0.53（Build 62）** |
+| 安装包 | [Releases · v1.0.53](https://github.com/85162262/ZEENO/releases/tag/v1.0.53) → `ZEENO-1.0.53-unsigned.ipa` |
+| 大小 / SHA‑256 | 29,397,481 B / `d794a6fbc4c7fa5d0bc77deca961015152db059c47fc5fb70ada15fb018eaa85` |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -87,7 +87,12 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.52（最新）
+### 1.0.53（最新）
+
+- 复刻几何面板小组件 / 实时活动：重新启用小/中/大桌面小组件（19 项可配置统计、主题、车名/更新时间、车控与刷新按钮）；锁屏 / 灵动岛实时活动升级为车况 + 充电双模式，支持自定义统计与紧凑态左右指标；「我的 → 外观 → 系统展示」新增配置页。
+- 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.53.md`](RELEASE_NOTES_1.0.53.md)。
+
+### 1.0.52
 
 - 消息中心补齐官方四类消息：车辆消息 / 系统消息 / 互动消息 / 交易消息四个分类标签，分别拉取 `Message/list_v2` 的 `messageKind=3/1/2/4`，各自显示未读角标与列表；一键已读、一键清除、关闭自动已读按当前分类调用 `Message/read`、`Message/delete`；详情按分类展示正文、用户、位置、坐标与缩略图。
 - 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.52.md`](RELEASE_NOTES_1.0.52.md)。
