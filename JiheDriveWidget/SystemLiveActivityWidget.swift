@@ -143,8 +143,10 @@ private struct SystemActivityLockBanner: View {
             }
 
             if !data.stats.isEmpty {
+                let stats = Array(data.stats.prefix(6))
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    ForEach(Array(data.stats.enumerated()), id: \.offset) { _, stat in
+                    ForEach(stats.indices, id: \.self) { index in
+                        let stat = stats[index]
                         VStack(alignment: .leading, spacing: 2) {
                             Text(stat.label)
                                 .font(.system(size: 10))
@@ -249,7 +251,8 @@ private struct SystemActivityExpandedBottom: View {
             let grid = Array(data.stats.prefix(6))
             if !grid.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 5) {
-                    ForEach(Array(grid.enumerated()), id: \.offset) { _, stat in
+                    ForEach(grid.indices, id: \.self) { index in
+                        let stat = grid[index]
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
                             Text(stat.label)
                                 .font(.system(size: 9))
