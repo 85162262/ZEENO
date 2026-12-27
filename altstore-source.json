@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.53",
+          "buildVersion": "62",
+          "date": "2026-12-27T10:53:57Z",
+          "localizedDescription": "- 复刻几何面板（zeeho-dashboard-next）小组件 / 实时活动全套功能： - 桌面小组件重新启用并换成几何面板同款样式：支持小号 / 中号 / 大号；显示车名、更新时间、电量、进度条、充电状态、电压、在线/离线与锁车/坐垫状态；中号 2 格、大号 6 格统计；支持主题（跟随系统 / 浅色 / 深色）与「隐藏统计块」；可配置 19 项统计指标（今日骑行、上一次骑行、骑行时长、总里程…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.53/ZEENO-1.0.53-unsigned.ipa",
+          "size": 29397481,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.52",
           "buildVersion": "61",
           "date": "2026-12-27T02:43:05Z",
