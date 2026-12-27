@@ -326,6 +326,7 @@ final class MessageStore: ObservableObject {
         let count = unreadCount
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
         UIApplication.shared.applicationIconBadgeNumber = count
+        WidgetSnapshot.updateUnread(count)
     }
 
     private func seedSeen(_ ids: some Collection<String>) {

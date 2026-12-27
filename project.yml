@@ -87,6 +87,9 @@ targets:
       - path: JiheDrive/Core/CommunityTask.swift
       - path: JiheDrive/Core/SigninInfo.swift
       - path: JiheDrive/Core/ChargeActivityAttributes.swift
+      - path: JiheDrive/Core/SystemActivityAttributes.swift
+      - path: JiheDrive/Core/WidgetPreferences.swift
+      - path: JiheDrive/Core/WidgetStatSupport.swift
       - path: JiheDrive/Core/ChargeSession.swift
       - path: JiheDrive/Core/BatteryInfo.swift
     settings:

@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 import WidgetKit
 
-struct WidgetSnap: Equatable {
+struct WidgetSnap: Equatable, Codable, Hashable {
     var loggedIn = false
     var name = ""
     var vin = ""
@@ -39,6 +39,15 @@ struct WidgetSnap: Equatable {
     var imageData: Data?
     var totalMile = 0.0
     var monthMile = "--"
+    /// 电气与胎压明细（几何面板统计项用）
+    var voltage = 0.0
+    var current = 0.0
+    var tireFrontBar = 0.0
+    var tireRearBar = 0.0
+    var tireFrontTemp = 0.0
+    var tireRearTemp = 0.0
+    /// 四类消息合计未读（由主 App 消息中心同步）
+    var unreadCount = 0
     /// 充电实时字段（桌面小组件用）
     var powerW = 0.0
     var chargeRemainMin = 0
@@ -101,6 +110,13 @@ struct WidgetSnap: Equatable {
             "imageURL": imageURL,
             "totalMile": totalMile,
             "monthMile": monthMile,
+            "voltage": voltage,
+            "current": current,
+            "tireFrontBar": tireFrontBar,
+            "tireRearBar": tireRearBar,
+            "tireFrontTemp": tireFrontTemp,
+            "tireRearTemp": tireRearTemp,
+            "unreadCount": unreadCount,
             "powerW": powerW,
             "chargeRemainMin": chargeRemainMin,
             "sessionKWh": sessionKWh,
@@ -152,6 +168,13 @@ struct WidgetSnap: Equatable {
             let text = string(raw["monthMile"])
             return text.isEmpty ? "--" : text
         }()
+        snap.voltage = double(raw["voltage"])
+        snap.current = double(raw["current"])
+        snap.tireFrontBar = double(raw["tireFrontBar"])
+        snap.tireRearBar = double(raw["tireRearBar"])
+        snap.tireFrontTemp = double(raw["tireFrontTemp"])
+        snap.tireRearTemp = double(raw["tireRearTemp"])
+        snap.unreadCount = int(raw["unreadCount"])
         snap.powerW = double(raw["powerW"])
         snap.chargeRemainMin = int(raw["chargeRemainMin"])
         snap.sessionKWh = double(raw["sessionKWh"])
@@ -274,10 +297,16 @@ enum WidgetSnapshot {
 
         // 充电实时字段：电量 / 功率 / 剩余时间 / 本次电量 / 本月统计，全部本机计算
         let live = model.liveBatteryOfSelected
+        if let live {
+            if live.voltage > 0 { snap.voltage = live.voltage }
+            if let amps = live.current { snap.current = amps }
+        }
         let session = ChargeSession.load()
         if let live, live.isLiveCharging {
             snap.charging = true
             snap.powerW = ChargeSession.power(live)
+            if live.voltage > 0 { snap.voltage = live.voltage }
+            if let amps = live.current { snap.current = amps }
             snap.chargeRemainMin = ChargeSession.remainingMinutes(
                 soc: live.level, powerW: snap.powerW, state: session
             ) ?? 0
@@ -309,6 +338,8 @@ enum WidgetSnapshot {
             let formatted = WidgetSnapshot.tireCaption(tire)
             snap.tireText = formatted.text
             snap.tireBound = formatted.bound
+            if let bar = tire.frontBar { snap.tireFrontBar = bar; snap.tireFrontTemp = tire.frontTemp ?? snap.tireFrontTemp }
+            if let bar = tire.rearBar { snap.tireRearBar = bar; snap.tireRearTemp = tire.rearTemp ?? snap.tireRearTemp }
         }
         if let signin {
             snap.signedToday = signin.signedToday
@@ -423,6 +454,13 @@ enum WidgetSnapshot {
             snap.tireBound = old.tireBound
             snap.totalMile = old.totalMile
             snap.monthMile = old.monthMile
+            snap.voltage = old.voltage
+            snap.current = old.current
+            snap.tireFrontBar = old.tireFrontBar
+            snap.tireRearBar = old.tireRearBar
+            snap.tireFrontTemp = old.tireFrontTemp
+            snap.tireRearTemp = old.tireRearTemp
+            snap.unreadCount = old.unreadCount
             return
         }
         if snap.soc <= 0, old.soc > 0 { snap.soc = old.soc }
@@ -442,6 +480,23 @@ enum WidgetSnapshot {
         }
         if snap.totalMile == 0, old.totalMile > 0 { snap.totalMile = old.totalMile }
         if snap.monthMile == "--", old.monthMile != "--" { snap.monthMile = old.monthMile }
+        if snap.voltage == 0, old.voltage > 0 { snap.voltage = old.voltage }
+        if snap.current == 0, old.current != 0 { snap.current = old.current }
+        if snap.tireFrontBar == 0, old.tireFrontBar > 0 { snap.tireFrontBar = old.tireFrontBar }
+        if snap.tireRearBar == 0, old.tireRearBar > 0 { snap.tireRearBar = old.tireRearBar }
+        if snap.tireFrontTemp == 0, old.tireFrontTemp != 0 { snap.tireFrontTemp = old.tireFrontTemp }
+        if snap.tireRearTemp == 0, old.tireRearTemp != 0 { snap.tireRearTemp = old.tireRearTemp }
+        if snap.unreadCount == 0, old.unreadCount > 0 { snap.unreadCount = old.unreadCount }
+    }
+
+    /// 主 App 消息中心更新未读数后，同步进小组件快照。
+    static func updateUnread(_ count: Int) {
+        let value = max(0, count)
+        if let current = read(), current.unreadCount == value { return }
+        var snap = read() ?? WidgetSnap()
+        snap.unreadCount = value
+        write(snap)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     static func readIgnoringVin() -> WidgetSnap? {

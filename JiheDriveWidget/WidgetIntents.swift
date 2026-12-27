@@ -114,3 +114,18 @@ struct WidgetFindIntent: AppIntent {
         return .result(dialog: IntentDialog(stringLiteral: message))
     }
 }
+
+
+/// 桌面小组件「刷新」按钮：立即让扩展自己拉一次车况并写回共享快照。
+struct WidgetRefreshIntent: AppIntent {
+    static var title: LocalizedStringResource = "刷新车况"
+    static var description: IntentDescription = "立刻重新查询一次车辆状态并更新小组件"
+    static var openAppWhenRun = false
+    static var isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        _ = await WidgetLiveSync.refresh()
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result()
+    }
+}

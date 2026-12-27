@@ -6,23 +6,25 @@ import UIKit
 struct WidgetEntry: TimelineEntry {
     let date: Date
     let snap: WidgetSnap
+    var prefs = WidgetPreferences()
 
-    static func from(_ snap: WidgetSnap) -> WidgetEntry {
-        WidgetEntry(date: Date(), snap: snap)
+    static func from(_ snap: WidgetSnap, prefs: WidgetPreferences = WidgetPreferences()) -> WidgetEntry {
+        WidgetEntry(date: Date(), snap: snap, prefs: prefs)
     }
 }
 
 struct SnapshotProvider: TimelineProvider {
     func placeholder(in context: Context) -> WidgetEntry {
-        .from(sample)
+        .from(sample, prefs: WidgetPreferencesStore.load())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (WidgetEntry) -> Void) {
+        let prefs = WidgetPreferencesStore.load()
         if context.isPreview {
-            completion(.from(sample))
+            completion(.from(sample, prefs: prefs))
             return
         }
-        completion(.from(matchingSelected(WidgetSnapshot.read() ?? WidgetSnap())))
+        completion(.from(matchingSelected(WidgetSnapshot.read() ?? WidgetSnap()), prefs: prefs))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WidgetEntry>) -> Void) {
@@ -32,22 +34,23 @@ struct SnapshotProvider: TimelineProvider {
             var snap = Self.mergeVehicle(primary: live, fallback: disk)
             snap.pointsToday = max(snap.pointsToday, live.pointsToday, live.todaySignScore)
             let selected = matchingSelected(snap)
+            let prefs = WidgetPreferencesStore.load()
             if selected.charging, selected.powerW > 30 {
                 // 充电中：预生成每分钟一条时间线，电量/剩余时间/电量/电费逐分钟走，
                 // 不依赖系统刷新配额，桌面看起来就是实时的。
-                let entries = Self.chargingEntries(base: selected, minutes: 20)
+                let entries = Self.chargingEntries(base: selected, minutes: 20, prefs: prefs)
                 let refreshAt = Date().addingTimeInterval(60 * Double(entries.count))
                 completion(Timeline(entries: entries, policy: .after(refreshAt)))
             } else {
                 let next = Calendar.current.date(byAdding: .minute, value: 15, to: Date())
                     ?? Date().addingTimeInterval(900)
-                completion(Timeline(entries: [.from(selected)], policy: .after(next)))
+                completion(Timeline(entries: [.from(selected, prefs: prefs)], policy: .after(next)))
             }
         }
     }
 
     /// 充电中的预测时间线：按当前 SOC 斜率推进，功率按最新读数保持
-    private static func chargingEntries(base: WidgetSnap, minutes: Int) -> [WidgetEntry] {
+    private static func chargingEntries(base: WidgetSnap, minutes: Int, prefs: WidgetPreferences) -> [WidgetEntry] {
         var entries: [WidgetEntry] = []
         let price = ChargeSession.price()
         let remainBase = base.chargeRemainMin
@@ -69,7 +72,7 @@ struct SnapshotProvider: TimelineProvider {
             }
             snap.charging = true
             entries.append(
-                WidgetEntry(date: start.addingTimeInterval(Double(minute) * 60), snap: snap)
+                WidgetEntry(date: start.addingTimeInterval(Double(minute) * 60), snap: snap, prefs: prefs)
             )
         }
         return entries
@@ -880,10 +883,11 @@ private extension Color {
 @main
 struct JiheDriveWidgetBundle: WidgetBundle {
     var body: some Widget {
-        // 只保留锁屏 / 灵动岛实时活动。桌面小组件依赖 App Group，
-        // 而免费证书与共享证书普遍没有该权限，会导致整个扩展装不上，
-        // 所以这里不再注册桌面小组件，锁定用实时活动展示充电信息。
-        ChargeLiveActivity()
+        // 几何面板同款：小/中/大桌面小组件 + 车况/充电锁屏与灵动岛实时活动。
+        JiheDriveHomeWidget()
+        if #available(iOS 16.2, *) {
+            SystemLiveActivityWidget()
+        }
     }
 }
 
@@ -892,10 +896,10 @@ struct JiheDriveHomeWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
-            JiheDriveWidgetEntryView(entry: entry)
+            GeometryVehicleWidgetView(entry: entry)
         }
-        .configurationDisplayName("极核 CarPlay")
-        .description("充电实时看板：电量、功率、剩余充满时间、本次电量与电费")
+        .configurationDisplayName("车辆状态")
+        .description("几何面板同款小组件：电量、充电、胎压与 19 项自定义统计；在 ZEENO「我的 → 系统展示」里配置。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

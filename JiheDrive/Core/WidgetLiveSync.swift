@@ -201,6 +201,11 @@ enum WidgetLiveSync {
 
         applyVehicle(&snap, vehicle: vehicle, tire: tire, ride: ride)
         if let battery {
+            if let info = battery.info {
+                if info.voltage > 0 { snap.voltage = info.voltage }
+                if let amps = info.current { snap.current = amps }
+                if let watts = info.power, watts > 0 { snap.powerW = watts }
+            }
             if battery.soc > 0 { snap.soc = battery.soc }
             if battery.range > 0 { snap.rangeKm = battery.range }
             snap.charging = battery.charging
@@ -394,6 +399,10 @@ enum WidgetLiveSync {
         } else if vehicle.hasTirePressure, let kpa = vehicle.tireRearKpa ?? vehicle.tireFrontKpa {
             snap.tireText = String(format: "%.1fbar", kpa / 100)
             snap.tireBound = true
+        }
+        if let tire {
+            if let bar = tire.frontBar { snap.tireFrontBar = bar; snap.tireFrontTemp = tire.frontTemp ?? snap.tireFrontTemp }
+            if let bar = tire.rearBar { snap.tireRearBar = bar; snap.tireRearTemp = tire.rearTemp ?? snap.tireRearTemp }
         }
     }
 

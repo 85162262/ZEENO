@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var showDiagnostics = false
     @State private var showOTA = false
     @State private var showFirmwareDownload = false
+    @State private var showSystemSurfaces = false
     @ObservedObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
@@ -118,6 +119,10 @@ struct SettingsView: View {
             })
             .sheetChrome()
         }
+        .sheet(isPresented: $showSystemSurfaces) {
+            SystemSurfacesView()
+                .sheetChrome()
+        }
     }
 
     // MARK: - 系统诊断
@@ -156,9 +161,20 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         AppleCard(padding: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)) {
-            HStack(spacing: 8) {
-                ForEach(AppAppearance.allCases) { mode in
-                    appearanceChip(mode)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    ForEach(AppAppearance.allCases) { mode in
+                        appearanceChip(mode)
+                    }
+                }
+                HairLine()
+                    .padding(.vertical, 10)
+                row(
+                    icon: "rectangle.3.group",
+                    title: "系统展示",
+                    detail: "小组件 · 锁屏 · 灵动岛"
+                ) {
+                    showSystemSurfaces = true
                 }
             }
         }
