@@ -113,13 +113,13 @@ struct WidgetPreferences: Codable, Equatable {
                 if size == .medium {
                     return resolvedStats(size: .medium, charging: false)
                 }
-                fallback = Self.defaultChargingLarge
+                fallback = WidgetStatField.defaultChargingLarge
             } else {
-                fallback = Self.defaultChargingLarge
+                fallback = WidgetStatField.defaultChargingLarge
             }
         } else {
             configured = size == .medium ? mediumStats : stats
-            fallback = size == .medium ? Self.defaultMedium : Self.defaultLarge
+            fallback = size == .medium ? WidgetStatField.defaultMedium : WidgetStatField.defaultLarge
         }
         var result: [WidgetStatField] = []
         for field in configured where !result.contains(field) { result.append(field) }
@@ -152,9 +152,9 @@ struct WidgetPreferences: Codable, Equatable {
     func activityStats(charging: Bool) -> [WidgetStatField] {
         if charging {
             let configured = chargingStats.filter { WidgetStatField.allCases.contains($0) }
-            let base = configured.isEmpty ? Self.defaultChargingLarge : configured
+            let base = configured.isEmpty ? WidgetStatField.defaultChargingLarge : configured
             var result: [WidgetStatField] = []
-            for field in base + Self.defaultChargingLarge where !result.contains(field) && result.count < 6 {
+            for field in base + WidgetStatField.defaultChargingLarge where !result.contains(field) && result.count < 6 {
                 result.append(field)
             }
             return result

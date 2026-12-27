@@ -459,23 +459,25 @@ struct GeometryVehicleWidgetView: View {
 
     @ViewBuilder
     private func controlButton<I: AppIntent>(title: String, symbol: String, intent: I, height: CGFloat, fontSize: CGFloat) -> some View {
-        Button(intent: intent) {
-            HStack(spacing: 3) {
-                Image(systemName: symbol)
-                    .font(.system(size: fontSize))
-                Text(title)
-                    .font(.system(size: fontSize, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+        if #available(iOS 17.0, *) {
+            Button(intent: intent) {
+                HStack(spacing: 3) {
+                    Image(systemName: symbol)
+                        .font(.system(size: fontSize))
+                    Text(title)
+                        .font(.system(size: fontSize, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .foregroundStyle(palette.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: min(14, height / 3), style: .continuous)
+                        .fill(palette.softBg)
+                )
             }
-            .foregroundStyle(palette.text)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: min(14, height / 3), style: .continuous)
-                    .fill(palette.softBg)
-            )
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }
 
