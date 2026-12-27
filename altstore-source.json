@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.52",
+          "buildVersion": "61",
+          "date": "2026-12-27T02:43:05Z",
+          "localizedDescription": "- 修复消息中心只显示车辆消息，补齐官方四类消息： - 按官方 ZEEHO 3.1.3 SCMessageCenterVC 的接口口径，消息中心改为同时拉取 Message/list_v2 的四个 messageKind： - 车辆消息：messageKind=3 - 系统消息：messageKind=1 - 互动消息：messageKind=2 - 交易消息：messageKind=4 - 顶部…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.52/ZEENO-1.0.52-unsigned.ipa",
+          "size": 28982511,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.51",
           "buildVersion": "60",
           "date": "2026-12-26T20:57:35Z",
