@@ -37,7 +37,6 @@ struct OpenThemeDashboardIntent: AppIntent {
 @available(iOS 16.0, *)
 struct ZeenoAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        [
         AppShortcut(
             intent: StartCarPlayCastIntent(),
             phrases: [
@@ -46,7 +45,7 @@ struct ZeenoAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "开始投屏",
             systemImageName: "carplay"
-        ),
+        )
         AppShortcut(
             intent: OpenThemeDashboardIntent(),
             phrases: [
@@ -56,6 +55,5 @@ struct ZeenoAppShortcuts: AppShortcutsProvider {
             shortTitle: "主题仪表",
             systemImageName: "speedometer"
         )
-        ]
     }
 }
