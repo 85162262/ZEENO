@@ -111,7 +111,7 @@ struct ThemeExtensionHubView: View {
                 Button {
                     showImporter = true
                 } label: {
-                    Label("从本地导入主题包（ZIP / JSON）", systemImage: "folder.badge.plus")
+                    Label("从本地导入主题包（ZIP）", systemImage: "folder.badge.plus")
                 }
 
                 ForEach(store.installedThemes) { item in
@@ -171,7 +171,7 @@ struct ThemeExtensionHubView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: [.zip, .json],
+            allowedContentTypes: [.zip],
             allowsMultipleSelection: false
         ) { result in
             handleImport(result)

@@ -125,8 +125,9 @@ enum ThemePackageExtractor {
                 let parts = firstPath.split(separator: "/")
                 if parts.count >= 2 {
                     let prefix = parts[0] + "/"
-                    let allUnderPrefix = normalized.allSatisfy { path in
-                        path.isEmpty || path.hasPrefix(prefix) || path.hasPrefix("__MACOSX/") || path.hasSuffix(".DS_Store")
+                    let allUnderPrefix = normalized.allSatisfy { item in
+                        let path = item.1
+                        return path.isEmpty || path.hasPrefix(prefix) || path.hasPrefix("__MACOSX/") || path.hasSuffix(".DS_Store")
                     }
                     if allUnderPrefix {
                         stripPrefix = String(prefix)
@@ -318,7 +319,6 @@ final class ExternalThemeRegistry {
 
     private let lock = NSLock()
     private var cache: [String: ExternalThemePackage] = [:]
-    private var records: [String: InstalledExternalTheme]?
     private let installedKey = "zeeno.themeExt.installed"
 
     private init() {}
@@ -326,7 +326,6 @@ final class ExternalThemeRegistry {
     func reload() {
         lock.lock()
         cache.removeAll()
-        records = nil
         lock.unlock()
     }
 
@@ -370,21 +369,11 @@ final class ExternalThemeRegistry {
     }
 
     private func installedRecord(rawID: String) -> InstalledExternalTheme? {
-        lock.lock()
-        var list = records
-        lock.unlock()
-        if list == nil {
-            if let data = UserDefaults.standard.data(forKey: installedKey),
-               let decoded = try? JSONDecoder().decode([InstalledExternalTheme].self, from: data) {
-                list = Dictionary(decoded.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
-            } else {
-                list = [:]
-            }
-            lock.lock()
-            records = list
-            lock.unlock()
+        guard let data = UserDefaults.standard.data(forKey: installedKey),
+              let decoded = try? JSONDecoder().decode([InstalledExternalTheme].self, from: data) else {
+            return nil
         }
-        return list?[rawID]
+        return decoded.first(where: { $0.id == rawID })
     }
 
     private func ensurePackageDirectory(for record: InstalledExternalTheme) -> URL? {

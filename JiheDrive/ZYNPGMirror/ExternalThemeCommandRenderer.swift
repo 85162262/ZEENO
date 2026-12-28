@@ -50,8 +50,8 @@ final class ExternalThemeCommandRenderer {
             i += 1
             let code = codeNumber.intValue
             switch code {
-            case 0: state.cg.saveGState()
-            case 1: state.cg.restoreGState()
+            case 0: state.saveState()
+            case 1: state.restoreState()
             case 2:
                 guard let dx = num(array, &i), let dy = num(array, &i) else { break }
                 state.cg.translateBy(x: dx, y: dy)
@@ -63,7 +63,7 @@ final class ExternalThemeCommandRenderer {
                 state.cg.rotate(by: deg * .pi / 180.0)
             case 5:
                 guard let alpha = num(array, &i) else { break }
-                state.cg.setAlpha(max(0, min(1, alpha)))
+                state.setAlpha(alpha)
             case 6:
                 guard let blur = num(array, &i), let color = str(array, &i),
                       let ox = num(array, &i), let oy = num(array, &i) else { break }
@@ -118,8 +118,8 @@ final class ExternalThemeCommandRenderer {
                       let w = num(array, &i), let h = num(array, &i),
                       let x1 = num(array, &i), let y1 = num(array, &i),
                       let x2 = num(array, &i), let y2 = num(array, &i),
-                      let colors = array(at: &i) as? [Any],
-                      let locations = array(at: &i) as? [Any],
+                      let colors = value(array, at: &i) as? [Any],
+                      let locations = value(array, at: &i) as? [Any],
                       let radius = num(array, &i) else { break }
                 state.fillLinearGradient(x: x, y: y, w: w, h: h,
                                          x1: x1, y1: y1, x2: x2, y2: y2,
@@ -147,8 +147,8 @@ final class ExternalThemeCommandRenderer {
             case 22:
                 guard let cx = num(array, &i), let cy = num(array, &i),
                       let r = num(array, &i), let start = num(array, &i),
-                      let end = num(array, &i), let anti = num(array, &i) != 0 else { break }
-                state.pathArc(cx: cx, cy: cy, r: r, startDeg: start, endDeg: end, anticlockwise: anti)
+                      let end = num(array, &i), let antiNum = num(array, &i) else { break }
+                state.pathArc(cx: cx, cy: cy, r: r, startDeg: start, endDeg: end, anticlockwise: antiNum != 0)
             case 23:
                 guard let x = num(array, &i), let y = num(array, &i),
                       let w = num(array, &i), let h = num(array, &i),
@@ -162,7 +162,7 @@ final class ExternalThemeCommandRenderer {
             case 26:
                 guard let color = str(array, &i), let lw = num(array, &i),
                       let cap = str(array, &i), let join = str(array, &i),
-                      let dashArray = array(at: &i) as? [Any] else { break }
+                      let dashArray = value(array, at: &i) as? [Any] else { break }
                 state.strokePath(color: ThemeColor.parse(color), lineWidth: lw, cap: cap, join: join,
                                  dash: dashArray.compactMap { ($0 as? NSNumber)?.doubleValue })
             case 27:
@@ -170,32 +170,32 @@ final class ExternalThemeCommandRenderer {
                 state.clipPath(evenOdd: evenOdd != 0)
             case 28:
                 guard let text = str(array, &i), let x = num(array, &i),
-                      let y = num(array, &i), let style = array(at: &i) as? [String: Any] else { break }
+                      let y = num(array, &i), let style = value(array, at: &i) as? [String: Any] else { break }
                 state.drawText(text: text, x: x, y: y, style: style)
             case 29:
                 guard let text = str(array, &i), let x = num(array, &i),
-                      let y = num(array, &i), let colors = array(at: &i) as? [Any],
-                      let style = array(at: &i) as? [String: Any] else { break }
+                      let y = num(array, &i), let colors = value(array, at: &i) as? [Any],
+                      let style = value(array, at: &i) as? [String: Any] else { break }
                 state.drawGradientText(text: text, x: x, y: y,
                                        colors: colors.compactMap { $0 as? String }, style: style)
             case 30:
                 guard let path = str(array, &i), let x = num(array, &i), let y = num(array, &i),
                       let w = num(array, &i), let h = num(array, &i) else { break }
-                let opts = array(at: &i) as? [String: Any] ?? [:]
+                let opts = value(array, at: &i) as? [String: Any] ?? [:]
                 state.drawImage(path: path, x: x, y: y, w: w, h: h, opts: opts)
             case 31:
                 guard let path = str(array, &i), let x = num(array, &i), let y = num(array, &i),
                       let w = num(array, &i), let h = num(array, &i) else { break }
-                let opts = array(at: &i) as? [String: Any] ?? [:]
+                let opts = value(array, at: &i) as? [String: Any] ?? [:]
                 state.drawMedia(path: path, x: x, y: y, w: w, h: h, opts: opts)
             case 32:
                 guard let x = num(array, &i), let y = num(array, &i),
                       let w = num(array, &i), let h = num(array, &i) else { break }
-                let opts = array(at: &i) as? [String: Any] ?? [:]
+                let opts = value(array, at: &i) as? [String: Any] ?? [:]
                 state.drawNavPlaceholder(x: x, y: y, w: w, h: h, opts: opts)
             case 33:
                 _ = str(array, &i)
-                _ = array(at: &i)
+                _ = value(array, at: &i)
             default:
                 break
             }
@@ -218,7 +218,7 @@ final class ExternalThemeCommandRenderer {
         return value as? String
     }
 
-    private func array(at index: inout Int) -> Any? {
+    private func value(_ array: [Any], at index: inout Int) -> Any? {
         guard index < array.count else { return nil }
         let value = array[index]
         index += 1
@@ -234,6 +234,26 @@ private final class DrawingState {
     let package: ExternalThemePackage
     private var path = UIBezierPath()
     private let fontCache = NSCache<NSString, UIFont>()
+    private var currentAlpha: CGFloat = 1
+    private var alphaStack: [CGFloat] = []
+
+    func saveState() {
+        cg.saveGState()
+        alphaStack.append(currentAlpha)
+    }
+
+    func restoreState() {
+        cg.restoreGState()
+        if let previous = alphaStack.popLast() {
+            currentAlpha = previous
+        }
+    }
+
+    func setAlpha(_ alpha: CGFloat) {
+        let clamped = max(0, min(1, alpha))
+        currentAlpha = clamped
+        cg.setAlpha(clamped)
+    }
 
     init(cg: CGContext, canvasSize: CGSize, package: ExternalThemePackage) {
         self.cg = cg
@@ -482,7 +502,7 @@ private final class DrawingState {
         }
 
         cg.saveGState()
-        cg.setAlpha(cg.alpha * max(0, min(1, textAlpha)))
+        cg.setAlpha(max(0, min(1, currentAlpha * textAlpha)))
         if abs(skew) > 0.001 {
             cg.translateBy(x: x, y: y)
             cg.concatenate(CGAffineTransform(a: 1, b: 0, c: CGFloat(skew), d: 1, tx: 0, ty: 0))
@@ -495,7 +515,7 @@ private final class DrawingState {
             solidAttrs[.foregroundColor] = UIColor.white
             solidAttrs[.shadow] = nil
             let ns = text as NSString
-            if let fill = fillColor, fill.cgColor.alpha > 0.001, strokeWidth > 0, let strokeColor {
+            if fillColor.cgColor.alpha > 0.001, strokeWidth > 0, let strokeColor {
                 var strokeAttrs = solidAttrs
                 strokeAttrs[.strokeColor] = strokeColor
                 strokeAttrs[.strokeWidth] = strokeWidth / max(1, fontSize) * 100.0
@@ -516,7 +536,7 @@ private final class DrawingState {
             cg.endTransparencyLayer()
         } else {
             let ns = text as NSString
-            if let fillColor, fillColor.cgColor.alpha > 0.001 {
+            if fillColor.cgColor.alpha > 0.001 {
                 var fillAttrs = attrs
                 fillAttrs[.foregroundColor] = fillColor
                 ns.draw(at: CGPoint(x: originX, y: originY), withAttributes: fillAttrs)
