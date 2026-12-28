@@ -8,9 +8,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | **1.0.53（Build 62）** |
-| 安装包 | [Releases · v1.0.53](https://github.com/85162262/ZEENO/releases/tag/v1.0.53) → `ZEENO-1.0.53-unsigned.ipa` |
-| 大小 / SHA‑256 | 29,397,481 B / `d794a6fbc4c7fa5d0bc77deca961015152db059c47fc5fb70ada15fb018eaa85` |
+| 版本 | **1.0.54（Build 63）** |
+| 安装包 | [Releases · v1.0.54](https://github.com/85162262/ZEENO/releases/tag/v1.0.54) → `ZEENO-1.0.54-unsigned.ipa` |
+| 大小 / SHA‑256 | 29,398,175 B / `f145230fd8f02a0b683926e49d97d65ab57c620e002a6ec9e673c8fab5005a62` |
 | 系统要求 | iOS 16.0 起（小组件 16.2 起），仅 iPhone，arm64 |
 | Bundle ID | `local.zynpj.jihe` / 小组件 `local.zynpj.jihe.widget` |
 | 安装方式 | 无签名 IPA，支持 TrollStore / AltStore Classic / SideStore / Sideloadly |
@@ -87,7 +87,12 @@ https://raw.githubusercontent.com/85162262/ZEENO/main/altstore-source.json
 
 ## 更新介绍
 
-### 1.0.53（最新）
+### 1.0.54（最新）
+
+- 车机顶栏功率优先显示外接控制器实时功率（控制器已连接且数据新鲜时）；未连接或过期自动回退车辆总线功率。
+- 完整更新说明见 [`RELEASE_NOTES_1.0.54.md`](RELEASE_NOTES_1.0.54.md)。
+
+### 1.0.53
 
 - 复刻几何面板小组件 / 实时活动：重新启用小/中/大桌面小组件（19 项可配置统计、主题、车名/更新时间、车控与刷新按钮）；锁屏 / 灵动岛实时活动升级为车况 + 充电双模式，支持自定义统计与紧凑态左右指标；「我的 → 外观 → 系统展示」新增配置页。
 - 完整更新说明与使用方法见 [`RELEASE_NOTES_1.0.53.md`](RELEASE_NOTES_1.0.53.md)。
