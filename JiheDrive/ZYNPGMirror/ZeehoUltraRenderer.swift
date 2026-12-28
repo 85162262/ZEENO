@@ -599,9 +599,14 @@ final class ZeehoUltraRenderer {
         let tireWarning = tireSnap.warning
         let themeSnap = DashboardThemeStore.shared.renderSnapshot
         let themeVersion = themeSnap.version
+        let isExternalTheme = ExternalThemeID.isExternal(themeSnap.clusterThemeID)
         let activeSpec = DashboardThemeCatalog.spec(for: themeSnap.clusterThemeID)
-        let shouldAnimate = (activeSpec.archetype == .warpTunnel && displaySpeed > 0.5) || activeSpec.archetype == .auroraWave
-        let animTick = shouldAnimate ? Int(now * 10.0) % 60 : 0
+        let shouldAnimate = isExternalTheme
+            || (activeSpec.archetype == .warpTunnel && displaySpeed > 0.5)
+            || activeSpec.archetype == .auroraWave
+        let animTick = isExternalTheme
+            ? Int(now * 12.0) % 1_000_000
+            : (shouldAnimate ? Int(now * 10.0) % 60 : 0)
         return DashboardCacheKey(
             hasMapBackground: hasMapBackground,
             connected: connected,
@@ -1144,7 +1149,21 @@ final class ZeehoUltraRenderer {
             auraColor = themeSnap.theme.accentUIColor
         }
 
-        let clusterSpec = DashboardThemeCatalog.spec(for: overrideClusterThemeID ?? themeSnap.clusterThemeID)
+        let requestedThemeID = overrideClusterThemeID ?? themeSnap.clusterThemeID
+        if let package = ExternalThemeRegistry.shared.package(for: requestedThemeID),
+           let frameImage = ExternalThemeRuntime.shared.frame(
+               for: package,
+               telemetry: telemetry,
+               connected: connected,
+               now: now,
+               displaySpeed: displaySpeed,
+               displayPowerKw: displayPowerKw
+           ) {
+            UIImage(cgImage: frameImage).draw(in: rect)
+            return
+        }
+
+        let clusterSpec = DashboardThemeCatalog.spec(for: requestedThemeID)
         if clusterSpec.archetype != .classic {
             drawThemedCluster(rect: rect, spec: clusterSpec, telemetry: telemetry, connected: connected,
                               boundName: boundName, now: now, displaySpeed: displaySpeed,

@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // MARK: - 主题扩展与库源管理中心
 
 struct ThemeExtensionHubView: View {
     @ObservedObject private var store = ThemeFeedStore.shared
+    @ObservedObject private var dashStore = DashboardThemeStore.shared
     @State private var showAddSource = false
     @State private var showImporter = false
     @State private var alertMessage: String?
@@ -113,7 +115,25 @@ struct ThemeExtensionHubView: View {
                 }
 
                 ForEach(store.installedThemes) { item in
-                    HStack {
+                    let fullID = ExternalThemeID.full(item.id)
+                    let active = dashStore.selectedClusterThemeID == fullID
+                    HStack(spacing: 10) {
+                        if let preview = ExternalThemeRegistry.shared.previewImage(for: item) {
+                            Image(uiImage: preview)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 64, height: 38)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(active ? Color.accentColor : Color.secondary.opacity(0.2), lineWidth: active ? 1.5 : 0.6)
+                                )
+                        } else {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.black.opacity(0.7))
+                                .frame(width: 64, height: 38)
+                                .overlay(Image(systemName: "tv").font(.caption).foregroundColor(.secondary))
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name).font(.subheadline)
                             Text("\(item.author) · v\(item.version)")
@@ -121,13 +141,13 @@ struct ThemeExtensionHubView: View {
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
-                        if store.activeExternalThemeID == item.id {
-                            Text("启用中")
+                        if active {
+                            Text("使用中")
                                 .font(.caption2)
                                 .foregroundColor(.accentColor)
                         } else {
                             Button("启用") {
-                                store.activeExternalThemeID = item.id
+                                store.activate(id: item.id)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
@@ -170,7 +190,7 @@ struct ThemeExtensionHubView: View {
                 let installed = try await store.downloadAndInstall(entry)
                 await MainActor.run {
                     installingID = nil
-                    alertMessage = "已安装「\(installed.name)」"
+                    alertMessage = "已安装「\(installed.name)」并已切换到该主题"
                 }
             } catch {
                 await MainActor.run {
@@ -191,7 +211,7 @@ struct ThemeExtensionHubView: View {
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             do {
                 let installed = try store.importLocalFile(from: url)
-                alertMessage = "已导入「\(installed.name)」"
+                alertMessage = "已导入「\(installed.name)」并已切换到该主题"
             } catch {
                 alertMessage = "导入失败：\(error.localizedDescription)"
             }

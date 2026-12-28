@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import Network
@@ -156,7 +157,9 @@ final class DashboardThemeStore: ObservableObject {
         let defaults = UserDefaults.standard
         let styleRaw = defaults.string(forKey: Keys.clusterStyleID) ?? DashboardClusterStyle.classic.rawValue
         let savedClusterID = defaults.string(forKey: Keys.clusterThemeID) ?? styleRaw
-        self.selectedClusterThemeID = DashboardThemeCatalog.all.contains(where: { $0.id == savedClusterID }) ? savedClusterID : "classic"
+        let savedClusterValid = DashboardThemeCatalog.all.contains(where: { $0.id == savedClusterID })
+            || ExternalThemeID.isExternal(savedClusterID)
+        self.selectedClusterThemeID = savedClusterValid ? savedClusterID : "classic"
         self.selectedClusterStyle = DashboardClusterStyle(rawValue: styleRaw) ?? .classic
         let themeRaw = defaults.string(forKey: Keys.themeID) ?? DashboardThemePreset.iceCyan.rawValue
         self.selectedTheme = DashboardThemePreset(rawValue: themeRaw) ?? .iceCyan
@@ -191,6 +194,10 @@ final class DashboardThemeStore: ObservableObject {
     }
 
     var summaryLabel: String {
+        if let rawID = ExternalThemeID.raw(from: selectedClusterThemeID) {
+            let name = ExternalThemeRegistry.shared.package(rawID: rawID)?.name ?? "扩展主题"
+            return "\(name) · 扩展主题"
+        }
         let spec = DashboardThemeCatalog.spec(for: selectedClusterThemeID)
         let wpText = (wallpaperEnabled && previewUIImage != nil) ? "壁纸" : (spec.isDark ? "深色" : "高亮")
         return "\(spec.name) · \(wpText)"
@@ -210,6 +217,11 @@ final class DashboardThemeStore: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(id, forKey: Keys.clusterThemeID)
         defaults.set(nextVer, forKey: Keys.wallpaperVersion)
+        if let rawExternalID = ExternalThemeID.raw(from: id) {
+            ThemeFeedStore.shared.activeExternalThemeID = rawExternalID
+        } else if ThemeFeedStore.shared.activeExternalThemeID != nil {
+            ThemeFeedStore.shared.activeExternalThemeID = nil
+        }
         NotificationCenter.default.post(name: .zeenoDashboardThemeDidChange, object: nil)
     }
 
@@ -861,7 +873,9 @@ private struct WallpaperPhotoPicker: UIViewControllerRepresentable {
 
 struct DashboardThemeWallpaperView: View {
     @ObservedObject private var store = DashboardThemeStore.shared
+    @ObservedObject private var extensionStore = ThemeFeedStore.shared
     @StateObject private var pusher = LinkPhoneWallpaperPusher()
+    private let previewTimer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     @State private var showPrimaryPicker = false
     @State private var showSpeedCardPicker = false
@@ -942,6 +956,91 @@ struct DashboardThemeWallpaperView: View {
                 Text("主题仪表主题库（\(DashboardThemeCatalog.all.count) 套）")
             } footer: {
                 Text("内置极核经典 + 31 套 NinebotDash 风格主题（均已还原为 1:1 原生直绘），点击卡片立即切换并实时预览。")
+            }
+
+            Section {
+                if extensionStore.installedThemes.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("尚未安装扩展主题")
+                            .font(.subheadline.weight(.semibold))
+                        Text("在「主题扩展与库源」里从 ZEEWHO 官方主题源安装，或直接导入主题 ZIP 包。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        NavigationLink {
+                            ThemeExtensionHubView()
+                        } label: {
+                            Label("前往主题扩展与库源", systemImage: "square.stack.3d.up")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    let columns = [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10)
+                    ]
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(extensionStore.installedThemes) { item in
+                            let fullID = ExternalThemeID.full(item.id)
+                            let active = store.selectedClusterThemeID == fullID
+                            Button {
+                                extensionStore.activate(id: item.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ZStack(alignment: .topTrailing) {
+                                        externalThemeThumbnailView(for: item)
+                                            .aspectRatio(1024.0 / 600.0, contentMode: .fill)
+                                            .frame(maxWidth: .infinity)
+                                            .clipped()
+                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        if active {
+                                            Text("使用中")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 3)
+                                                .background(Color.accentColor)
+                                                .foregroundColor(.white)
+                                                .clipShape(Capsule())
+                                                .padding(6)
+                                        }
+                                    }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name)
+                                            .font(.subheadline.weight(active ? .bold : .semibold))
+                                            .foregroundColor(.primary)
+                                            .lineLimit(1)
+                                        Text("\(item.author) · v\(item.version) · 扩展主题")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 2)
+                                }
+                                .padding(8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(active ? Color.accentColor.opacity(0.10) : Color(.secondarySystemGroupedBackground))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(active ? Color.accentColor : Color.secondary.opacity(0.16), lineWidth: active ? 2 : 0.8)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    NavigationLink {
+                        ThemeExtensionHubView()
+                    } label: {
+                        Label("管理扩展主题与主题源", systemImage: "square.stack.3d.up")
+                    }
+                }
+            } header: {
+                Text("扩展主题（\(extensionStore.installedThemes.count) 套）")
+            } footer: {
+                Text("扩展主题点击后立即生效，投屏与预览均由内置 JS 主题运行时实时绘制；预览图取自主题包自带 preview.png。")
             }
 
             Section {
@@ -1148,10 +1247,54 @@ struct DashboardThemeWallpaperView: View {
         .onChange(of: store.version) { _ in
             refreshThemePreview()
         }
+        .onChange(of: extensionStore.installedThemes) { _ in
+            if ExternalThemeID.isExternal(store.selectedClusterThemeID) {
+                refreshThemePreview()
+            }
+        }
+        .onReceive(previewTimer) { _ in
+            if ExternalThemeID.isExternal(store.selectedClusterThemeID) {
+                refreshThemePreview()
+            }
+        }
     }
 
     private func refreshThemePreview() {
         renderedThemePreview = previewRenderer.renderThemePreviewImage(clusterThemeID: store.selectedClusterThemeID)
+    }
+
+    @ViewBuilder
+    private func externalThemeThumbnailView(for item: InstalledExternalTheme) -> some View {
+        if let uiImg = ExternalThemeRegistry.shared.previewImage(for: item) {
+            Image(uiImage: uiImg)
+                .resizable()
+                .scaledToFill()
+        } else if let urlString = item.remotePreviewURL, let url = URL(string: urlString) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    externalThemePlaceholder
+                }
+            }
+        } else {
+            externalThemePlaceholder
+        }
+    }
+
+    private var externalThemePlaceholder: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.05, green: 0.10, blue: 0.13),
+                                    Color(red: 0.02, green: 0.03, blue: 0.05)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(spacing: 4) {
+                Image(systemName: "tv")
+                    .font(.title3)
+                Text("扩展主题")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundColor(.white.opacity(0.7))
+        }
     }
 
     @ViewBuilder

@@ -50,6 +50,40 @@ struct InstalledExternalTheme: Codable, Identifiable, Equatable {
     let localPath: String
     let installedAt: Date
     let originURL: String?
+    let packageDirectory: String?
+    let remotePreviewURL: String?
+
+    init(id: String, name: String, author: String, version: String,
+         localPath: String, installedAt: Date, originURL: String?,
+         packageDirectory: String? = nil, remotePreviewURL: String? = nil) {
+        self.id = id
+        self.name = name
+        self.author = author
+        self.version = version
+        self.localPath = localPath
+        self.installedAt = installedAt
+        self.originURL = originURL
+        self.packageDirectory = packageDirectory
+        self.remotePreviewURL = remotePreviewURL
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, author, version, localPath, installedAt, originURL
+        case packageDirectory, remotePreviewURL
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        author = try c.decode(String.self, forKey: .author)
+        version = try c.decode(String.self, forKey: .version)
+        localPath = try c.decode(String.self, forKey: .localPath)
+        installedAt = try c.decode(Date.self, forKey: .installedAt)
+        originURL = try c.decodeIfPresent(String.self, forKey: .originURL)
+        packageDirectory = try c.decodeIfPresent(String.self, forKey: .packageDirectory)
+        remotePreviewURL = try c.decodeIfPresent(String.self, forKey: .remotePreviewURL)
+    }
 }
 
 final class ThemeFeedStore: ObservableObject {
@@ -185,19 +219,37 @@ final class ThemeFeedStore: ObservableObject {
         }
         try fm.moveItem(at: tmpURL, to: destURL)
 
+        let pkgDir = themesDirectory.appendingPathComponent("\(safeID)_pkg", isDirectory: true)
+        var extractedRoot: URL?
+        if ext.lowercased() == "zip" {
+            extractedRoot = try ThemePackageExtractor.extract(zipURL: destURL, to: pkgDir)
+        }
+        var manifestName: String?
+        var manifestVersion: String?
+        var manifestAuthor: String?
+        if let root = extractedRoot,
+           let loaded = ThemeManifestLoader.load(from: root, fallbackID: entry.id, fallbackName: entry.name) {
+            manifestName = loaded.name
+            manifestVersion = loaded.version
+            manifestAuthor = loaded.author
+        }
+        ExternalThemeRegistry.shared.reload()
         let installed = InstalledExternalTheme(
             id: entry.id,
-            name: entry.name,
-            author: entry.author,
-            version: entry.version,
+            name: manifestName ?? entry.name,
+            author: manifestAuthor ?? entry.author,
+            version: manifestVersion ?? entry.version,
             localPath: destURL.path,
             installedAt: Date(),
-            originURL: rawStr
+            originURL: rawStr,
+            packageDirectory: extractedRoot?.path,
+            remotePreviewURL: entry.previewURL
         )
         await MainActor.run {
             self.installedThemes.removeAll { $0.id == installed.id }
             self.installedThemes.insert(installed, at: 0)
             self.activeExternalThemeID = installed.id
+            DashboardThemeStore.shared.setClusterThemeID(ExternalThemeID.full(installed.id))
         }
         return installed
     }
@@ -210,29 +262,63 @@ final class ThemeFeedStore: ObservableObject {
         let destURL = themesDirectory.appendingPathComponent("\(id).\(ext)")
         try fm.copyItem(at: url, to: destURL)
 
+        guard ext == "zip" else {
+            try? fm.removeItem(at: destURL)
+            throw NSError(domain: "ThemeFeedStore", code: -2, userInfo: [NSLocalizedDescriptionKey: "请导入包含 manifest.json 与 theme.js 的主题 ZIP 包"])
+        }
+        let pkgDir = themesDirectory.appendingPathComponent("\(id)_pkg", isDirectory: true)
+        let root = try ThemePackageExtractor.extract(zipURL: destURL, to: pkgDir)
+        let loaded = ThemeManifestLoader.load(from: root, fallbackID: id, fallbackName: baseName)
+        ExternalThemeRegistry.shared.reload()
         let installed = InstalledExternalTheme(
-            id: id,
-            name: baseName,
-            author: "本地导入",
-            version: "1.0",
+            id: loaded?.id ?? id,
+            name: loaded?.name ?? baseName,
+            author: loaded?.author ?? "本地导入",
+            version: loaded?.version ?? "1.0",
             localPath: destURL.path,
             installedAt: Date(),
-            originURL: nil
+            originURL: nil,
+            packageDirectory: root.path,
+            remotePreviewURL: nil
         )
         installedThemes.insert(installed, at: 0)
         activeExternalThemeID = installed.id
+        let fullID = ExternalThemeID.full(installed.id)
+        Task { @MainActor in
+            DashboardThemeStore.shared.setClusterThemeID(fullID)
+        }
         return installed
     }
 
     func uninstall(id: String) {
+        let fullID = ExternalThemeID.full(id)
         if let idx = installedThemes.firstIndex(where: { $0.id == id }) {
-            let path = installedThemes[idx].localPath
-            try? FileManager.default.removeItem(atPath: path)
+            let record = installedThemes[idx]
+            try? FileManager.default.removeItem(atPath: record.localPath)
+            if let pkgDir = record.packageDirectory {
+                try? FileManager.default.removeItem(atPath: pkgDir)
+            }
+            let safeID = id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+            let legacyDir = themesDirectory.appendingPathComponent("\(safeID)_pkg", isDirectory: true)
+            try? FileManager.default.removeItem(at: legacyDir)
             installedThemes.remove(at: idx)
         }
+        ExternalThemeRegistry.shared.reload()
         if activeExternalThemeID == id {
             activeExternalThemeID = nil
         }
+        if DashboardThemeStore.shared.selectedClusterThemeID == fullID {
+            Task { @MainActor in
+                DashboardThemeStore.shared.setClusterThemeID("classic")
+            }
+        }
+    }
+
+    @MainActor
+    func activate(id: String) {
+        guard installedThemes.contains(where: { $0.id == id }) else { return }
+        activeExternalThemeID = id
+        DashboardThemeStore.shared.setClusterThemeID(ExternalThemeID.full(id))
     }
 
     /// 容错解析不同结构的主题 feed.json（支持顶层数组或 themes / items / packages / list 键）。
