@@ -319,6 +319,7 @@ final class ExternalThemeRegistry {
 
     private let lock = NSLock()
     private var cache: [String: ExternalThemePackage] = [:]
+    private let previewCache = NSCache<NSString, UIImage>()
     private let installedKey = "zeeno.themeExt.installed"
 
     private init() {}
@@ -327,6 +328,7 @@ final class ExternalThemeRegistry {
         lock.lock()
         cache.removeAll()
         lock.unlock()
+        previewCache.removeAllObjects()
     }
 
     func package(for themeID: String) -> ExternalThemePackage? {
@@ -354,18 +356,27 @@ final class ExternalThemeRegistry {
     }
 
     func previewImage(for record: InstalledExternalTheme) -> UIImage? {
+        let key = record.id as NSString
+        if let cached = previewCache.object(forKey: key) {
+            return cached
+        }
+        var loaded: UIImage?
         if let pkg = package(rawID: record.id), let image = pkg.previewImage {
-            return image
+            loaded = image
+        } else if let dir = record.packageDirectory,
+                  let image = UIImage(contentsOfFile: URL(fileURLWithPath: dir).appendingPathComponent("preview.png").path) {
+            loaded = image
+        } else {
+            let local = URL(fileURLWithPath: record.localPath)
+            if local.hasDirectoryPath,
+               let image = UIImage(contentsOfFile: local.appendingPathComponent("preview.png").path) {
+                loaded = image
+            }
         }
-        if let dir = record.packageDirectory,
-           let image = UIImage(contentsOfFile: URL(fileURLWithPath: dir).appendingPathComponent("preview.png").path) {
-            return image
+        if let loaded {
+            previewCache.setObject(loaded, forKey: key)
         }
-        let local = URL(fileURLWithPath: record.localPath)
-        if local.hasDirectoryPath, let image = UIImage(contentsOfFile: local.appendingPathComponent("preview.png").path) {
-            return image
-        }
-        return nil
+        return loaded
     }
 
     private func installedRecord(rawID: String) -> InstalledExternalTheme? {
