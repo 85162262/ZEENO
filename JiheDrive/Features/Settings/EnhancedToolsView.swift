@@ -29,6 +29,7 @@ struct EnhancedToolsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                advancedModulesSection
                 castPerformanceSection
                 backupAndLogsSection
                 rangeSection
@@ -59,6 +60,38 @@ struct EnhancedToolsView: View {
             }
             .alert(item: $statusAlert) { item in
                 Alert(title: Text(item.title), message: Text(item.message), dismissButton: .default(Text("好")))
+            }
+        }
+    }
+
+    // MARK: - 进阶扩展模块（v1.0.56）
+
+    private var advancedModulesSection: some View {
+        Section("进阶扩展（v1.0.56 新增）") {
+            NavigationLink {
+                TelemetryFusionSettingsView()
+            } label: {
+                Label("多源遥测融合与总线标定", systemImage: "point.3.connected.trianglepath.dotted")
+            }
+            NavigationLink {
+                AutomationRulesView()
+            } label: {
+                Label("自动化规则与 IMU 监测", systemImage: "bolt.badge.a")
+            }
+            NavigationLink {
+                GitHubProxySettingsView()
+            } label: {
+                Label("GitHub 代理与并发下载", systemImage: "arrow.down.circle.dotted")
+            }
+            NavigationLink {
+                HudBubbleAndNavView()
+            } label: {
+                Label("仪表通知气泡与直发导航", systemImage: "bubble.left.and.exclamationmark.bubble.right")
+            }
+            NavigationLink {
+                RideToolsAndCrashView()
+            } label: {
+                Label("骑行导出 / 备注与崩溃面板", systemImage: "doc.text.magnifyingglass")
             }
         }
     }

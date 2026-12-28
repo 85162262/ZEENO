@@ -102,7 +102,7 @@ enum AppUpdateChecker {
 
     private static func fetch(channel: Channel) async -> Result<AppUpdateInfo, AppUpdateError> {
         do {
-            var request = URLRequest(url: channel.url)
+            var request = URLRequest(url: GitHubProxyManager.shared.rewrittenURL(from: channel.url))
             request.timeoutInterval = 8
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
