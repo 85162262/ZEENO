@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.57",
+          "buildVersion": "66",
+          "date": "2026-12-28T12:07:50Z",
+          "localizedDescription": "本版本发布无签名 IPA：ZEENO-1.0.57-unsigned.ipa（Build 66，arm64，iOS 16.0 起）。 修复「主题扩展与库源」安装的 ZEEWHO 扩展主题在「仪表自定义壁纸与主题」里看不到预览图、也无法选择切换的问题。 - 安装或导入扩展主题后，主题选择页新增「扩展主题」分组，直接显示主题包自带的 preview.png 预览图，并标注作者、版本与「使用中」状态。 …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.57/ZEENO-1.0.57-unsigned.ipa",
+          "size": 29886244,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.56",
           "buildVersion": "65",
           "date": "2026-12-28T10:43:07Z",
