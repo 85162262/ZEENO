@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.58",
+          "buildVersion": "67",
+          "date": "2026-12-28T15:52:27Z",
+          "localizedDescription": "本版本发布无签名 IPA：ZEENO-1.0.58-unsigned.ipa（Build 67，arm64，iOS 16.0 起）。 优化「仪表自定义壁纸与主题」页面滚动/拖动卡顿。 - 将顶部「投屏仪表实时预览」拆分为独立子视图刷新：扩展主题预览仍按 0.5 秒刷新，但不再触发整页主题列表重绘。 - 为内置 32 套主题预览图和扩展主题缩略图增加内存缓存，滚动列表时不再反复从磁盘读取并解码图片。…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.58/ZEENO-1.0.58-unsigned.ipa",
+          "size": 29887502,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.57",
           "buildVersion": "66",
           "date": "2026-12-28T12:07:50Z",
