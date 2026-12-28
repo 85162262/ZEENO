@@ -1612,6 +1612,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
         )
         let nav = UINavigationController(rootViewController: vc)
+        vc.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "扩展/HUD",
+            primaryAction: UIAction { [weak nav] _ in
+                let hub = UIHostingController(rootView: ThemeExtensionHubView())
+                hub.title = "主题扩展与自定义 HUD"
+                nav?.pushViewController(hub, animated: true)
+            }
+        )
         nav.modalPresentationStyle = .pageSheet
         present(nav, animated: true)
     }

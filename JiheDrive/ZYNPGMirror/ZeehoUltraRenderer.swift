@@ -244,6 +244,13 @@ final class ZeehoUltraRenderer {
             height: Self.pillHeight
         )
         ctx.draw(pillImage, in: drawRect)
+        drawCustomOverlays(
+            in: ctx,
+            telemetry: telemetry,
+            now: now,
+            displaySpeed: telemetry.speedKmh ?? 0,
+            displayPowerKw: (telemetry.powerW ?? 0) / 1000.0
+        )
         return dest
     }
 
@@ -281,7 +288,57 @@ final class ZeehoUltraRenderer {
             return nil
         }
         ctx.draw(clusterImage, in: CGRect(x: 0, y: 0, width: Self.width, height: Self.height))
+        drawCustomOverlays(
+            in: ctx,
+            telemetry: telemetry,
+            now: now,
+            displaySpeed: speedVal,
+            displayPowerKw: powerVal
+        )
         return dest
+    }
+
+    /// 在车机投屏画面顶层叠加自定义 HUD 组件与通知气泡（未开启时零开销跳过）。
+    private func drawCustomOverlays(in ctx: CGContext,
+                                    telemetry: ZeehoVehicleTelemetry,
+                                    now: TimeInterval,
+                                    displaySpeed: Double,
+                                    displayPowerKw: Double) {
+        let hudStore = CustomHUDLayoutStore.shared
+        let bubble = DashboardNotificationBubble.shared
+        guard hudStore.overlayEnabled || (bubble.enabled && bubble.current != nil) else { return }
+
+        let canvasSize = CGSize(width: CGFloat(Self.width), height: CGFloat(Self.height))
+        ctx.saveGState()
+        // 翻转到 UIKit 左上角原点坐标系，确保 NSString.draw 与拖拽编辑器坐标一致。
+        ctx.translateBy(x: 0, y: canvasSize.height)
+        ctx.scaleBy(x: 1, y: -1)
+
+        if hudStore.overlayEnabled {
+            let df = DateFormatter()
+            df.dateFormat = "HH:mm"
+            let socText = telemetry.soc.map { String(format: "%.0f%%", $0) } ?? "--%"
+            let voltText = telemetry.voltageV.map { String(format: "%.1f V", $0) } ?? "-- V"
+            let rangeText = telemetry.effectiveRange(at: now).map { String(format: "%.0f km", $0.km) } ?? "-- km"
+            let tempVal = telemetry.batteryTempC ?? telemetry.controllerTempC
+            let tempText = tempVal.map { String(format: "%.0f°C", $0) } ?? "--°C"
+            let frontTire = TireTrend.shared.frontStats.latest.map { String(format: "%.1f", $0) } ?? "-"
+            let rearTire = TireTrend.shared.rearStats.latest.map { String(format: "%.1f", $0) } ?? "-"
+            let values: [CustomHUDWidgetKind: String] = [
+                .speed: String(format: "%.0f km/h", max(0, displaySpeed)),
+                .soc: socText,
+                .power: String(format: "%.1f kW", displayPowerKw),
+                .voltage: voltText,
+                .range: rangeText,
+                .clock: df.string(from: Date()),
+                .temp: tempText,
+                .tire: "\(frontTire) / \(rearTire)",
+            ]
+            hudStore.drawOverlay(in: ctx, canvasSize: canvasSize, values: values)
+        }
+
+        bubble.drawIfNeeded(in: ctx, canvasSize: canvasSize)
+        ctx.restoreGState()
     }
 
     /// 手机端主题库实时预览（1024×600）：直接复用投屏渲染管线，使用样例车辆数据，

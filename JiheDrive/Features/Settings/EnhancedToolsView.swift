@@ -93,6 +93,11 @@ struct EnhancedToolsView: View {
             } label: {
                 Label("骑行导出 / 备注与崩溃面板", systemImage: "doc.text.magnifyingglass")
             }
+            NavigationLink {
+                ThemeExtensionHubView()
+            } label: {
+                Label("主题扩展与可视化编辑", systemImage: "paintbrush.pointed")
+            }
         }
     }
 
