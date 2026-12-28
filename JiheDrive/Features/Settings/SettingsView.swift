@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var showOTA = false
     @State private var showFirmwareDownload = false
     @State private var showSystemSurfaces = false
+    @State private var showEnhancedTools = false
     @ObservedObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
@@ -123,6 +124,10 @@ struct SettingsView: View {
             SystemSurfacesView()
                 .sheetChrome()
         }
+        .sheet(isPresented: $showEnhancedTools) {
+            EnhancedToolsView()
+                .sheetChrome()
+        }
     }
 
     // MARK: - 系统诊断
@@ -152,6 +157,14 @@ struct SettingsView: View {
                     detail: "AE5i V299 · \(FirmwareCatalog.ae5iV299.sizeText)"
                 ) {
                     showFirmwareDownload = true
+                }
+                HairLine()
+                row(
+                    icon: "slider.horizontal.3",
+                    title: "实用工具与优化",
+                    detail: "备份 · 日志 · 性能"
+                ) {
+                    showEnhancedTools = true
                 }
             }
         }
