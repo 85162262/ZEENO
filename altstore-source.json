@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.59",
+          "buildVersion": "68",
+          "date": "2026-12-28T16:50:15Z",
+          "localizedDescription": "本版本发布无签名 IPA：ZEENO-1.0.59-unsigned.ipa（Build 68，arm64，iOS 16.0 起）。 修复 1.0.58 更新后选择扩展主题时，顶部「投屏仪表实时预览」退回内置「极核经典」的问题。 - 应用更新或重装后，iOS 数据容器路径可能发生变化，而 1.0.57 保存的扩展主题记录里使用的是旧容器的绝对路径，导致主题包目录和 ZIP 全部找不到，预览渲染回退…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.59/ZEENO-1.0.59-unsigned.ipa",
+          "size": 29890672,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.58",
           "buildVersion": "67",
           "date": "2026-12-28T15:52:27Z",
