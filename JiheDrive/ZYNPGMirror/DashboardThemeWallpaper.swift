@@ -1341,6 +1341,9 @@ private struct DashboardThemeLivePreview: View {
         .onChange(of: store.wallpaperEnabled) { _ in refresh() }
         .onChange(of: store.wallpaperDim) { _ in refresh() }
         .onChange(of: store.version) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .zeenoDashboardThemeDidChange)) { _ in
+            refresh()
+        }
         .onReceive(timer) { _ in
             guard ExternalThemeID.isExternal(store.selectedClusterThemeID) else { return }
             refresh()

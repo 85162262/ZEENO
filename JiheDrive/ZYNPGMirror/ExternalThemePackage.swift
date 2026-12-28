@@ -318,6 +318,7 @@ final class ExternalThemeRegistry {
     static let shared = ExternalThemeRegistry()
 
     private let lock = NSLock()
+    private let loadLock = NSLock()
     private var cache: [String: ExternalThemePackage] = [:]
     private let previewCache = NSCache<NSString, UIImage>()
     private let installedKey = "zeeno.themeExt.installed"
@@ -325,10 +326,12 @@ final class ExternalThemeRegistry {
     private init() {}
 
     func reload() {
+        loadLock.lock()
         lock.lock()
         cache.removeAll()
         lock.unlock()
         previewCache.removeAllObjects()
+        loadLock.unlock()
     }
 
     func package(for themeID: String) -> ExternalThemePackage? {
@@ -337,6 +340,18 @@ final class ExternalThemeRegistry {
     }
 
     func package(rawID: String) -> ExternalThemePackage? {
+        lock.lock()
+        if let cached = cache[rawID] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        // 单飞加载：避免主线程缩略图加载与后台投屏渲染同时解压同一主题包，
+        // 互相删除/重建同一个 _pkg 目录导致 manifest 读取失败。
+        loadLock.lock()
+        defer { loadLock.unlock() }
+
         lock.lock()
         if let cached = cache[rawID] {
             lock.unlock()
@@ -355,6 +370,12 @@ final class ExternalThemeRegistry {
         return pkg
     }
 
+    func previewImage(forThemeID themeID: String) -> UIImage? {
+        guard let rawID = ExternalThemeID.raw(from: themeID),
+              let record = installedRecord(rawID: rawID) else { return nil }
+        return previewImage(for: record)
+    }
+
     func previewImage(for record: InstalledExternalTheme) -> UIImage? {
         let key = record.id as NSString
         if let cached = previewCache.object(forKey: key) {
@@ -363,15 +384,9 @@ final class ExternalThemeRegistry {
         var loaded: UIImage?
         if let pkg = package(rawID: record.id), let image = pkg.previewImage {
             loaded = image
-        } else if let dir = record.packageDirectory,
-                  let image = UIImage(contentsOfFile: URL(fileURLWithPath: dir).appendingPathComponent("preview.png").path) {
-            loaded = image
-        } else {
-            let local = URL(fileURLWithPath: record.localPath)
-            if local.hasDirectoryPath,
-               let image = UIImage(contentsOfFile: local.appendingPathComponent("preview.png").path) {
-                loaded = image
-            }
+        } else if let root = ensurePackageDirectory(for: record) {
+            loaded = UIImage(contentsOfFile: root.appendingPathComponent("preview.png").path)
+                ?? UIImage(contentsOfFile: root.appendingPathComponent("preview.jpg").path)
         }
         if let loaded {
             previewCache.setObject(loaded, forKey: key)
@@ -387,29 +402,65 @@ final class ExternalThemeRegistry {
         return decoded.first(where: { $0.id == rawID })
     }
 
+    private var themesRootDirectory: URL {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let dir = base.appendingPathComponent("ZEENOThemes", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func safeThemeID(_ rawID: String) -> String {
+        rawID.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+    }
+
+    /// 解析主题包目录：优先使用当前容器内的 `ZEENOThemes/<id>_pkg`，并兼容旧版本记录里的绝对路径。
+    /// 若应用升级/重装后容器路径变化，旧记录里的绝对路径会失效；此时用当前容器根目录按主题 ID 重新定位。
     private func ensurePackageDirectory(for record: InstalledExternalTheme) -> URL? {
         let fm = FileManager.default
-        if let dir = record.packageDirectory,
-           fm.fileExists(atPath: URL(fileURLWithPath: dir).appendingPathComponent("manifest.json").path) {
-            return URL(fileURLWithPath: dir)
-        }
-        let localURL = URL(fileURLWithPath: record.localPath)
-        if localURL.hasDirectoryPath,
-           fm.fileExists(atPath: localURL.appendingPathComponent("manifest.json").path) {
-            return localURL
-        }
-        guard fm.fileExists(atPath: localURL.path) else { return nil }
+        let safeID = safeThemeID(record.id)
+        let root = themesRootDirectory
+        let currentPkgDir = root.appendingPathComponent("\(safeID)_pkg", isDirectory: true)
 
-        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        let themeRoot = base.appendingPathComponent("ZEENOThemes", isDirectory: true)
-        try? fm.createDirectory(at: themeRoot, withIntermediateDirectories: true)
-        let safeID = record.id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
-        let cacheDir = themeRoot.appendingPathComponent("\(safeID)_pkg", isDirectory: true)
-        do {
-            let root = try ThemePackageExtractor.extract(zipURL: localURL, to: cacheDir)
-            return root
-        } catch {
-            return nil
+        func hasManifest(_ dir: URL) -> Bool {
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: dir.path, isDirectory: &isDir)
+                && isDir.boolValue
+                && fm.fileExists(atPath: dir.appendingPathComponent("manifest.json").path)
         }
+
+        var directoryCandidates: [URL] = []
+        if let dir = record.packageDirectory {
+            directoryCandidates.append(URL(fileURLWithPath: dir, isDirectory: true))
+        }
+        directoryCandidates.append(currentPkgDir)
+        let localURL = URL(fileURLWithPath: record.localPath)
+        directoryCandidates.append(localURL)
+        for dir in directoryCandidates where hasManifest(dir) {
+            return dir
+        }
+
+        var zipCandidates: [URL] = [
+            root.appendingPathComponent("\(safeID).zip"),
+            localURL
+        ]
+        // 兼容旧记录曾以不同扩展名或原名保存的 ZIP。
+        if let files = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            for file in files where file.pathExtension.lowercased() == "zip" {
+                let stem = file.deletingPathExtension().lastPathComponent
+                if stem == safeID || stem == record.id {
+                    zipCandidates.append(file)
+                }
+            }
+        }
+        var seen = Set<String>()
+        for zip in zipCandidates where seen.insert(zip.path).inserted {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: zip.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+            if let extracted = try? ThemePackageExtractor.extract(zipURL: zip, to: currentPkgDir) {
+                return extracted
+            }
+        }
+        return nil
     }
 }

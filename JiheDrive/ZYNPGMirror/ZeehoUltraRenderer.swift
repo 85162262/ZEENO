@@ -1162,6 +1162,11 @@ final class ZeehoUltraRenderer {
             UIImage(cgImage: frameImage).draw(in: rect)
             return
         }
+        if ExternalThemeID.isExternal(requestedThemeID),
+           let preview = ExternalThemeRegistry.shared.previewImage(forThemeID: requestedThemeID) {
+            preview.draw(in: rect)
+            return
+        }
 
         let clusterSpec = DashboardThemeCatalog.spec(for: requestedThemeID)
         if clusterSpec.archetype != .classic {

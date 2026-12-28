@@ -301,6 +301,16 @@ final class ThemeFeedStore: ObservableObject {
             let safeID = id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
             let legacyDir = themesDirectory.appendingPathComponent("\(safeID)_pkg", isDirectory: true)
             try? FileManager.default.removeItem(at: legacyDir)
+            let legacyZip = themesDirectory.appendingPathComponent("\(safeID).zip")
+            try? FileManager.default.removeItem(at: legacyZip)
+            if let files = try? FileManager.default.contentsOfDirectory(at: themesDirectory, includingPropertiesForKeys: nil) {
+                for file in files where file.pathExtension.lowercased() == "zip" {
+                    let stem = file.deletingPathExtension().lastPathComponent
+                    if stem == safeID || stem == id {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                }
+            }
             installedThemes.remove(at: idx)
         }
         ExternalThemeRegistry.shared.reload()
@@ -387,9 +397,64 @@ final class ThemeFeedStore: ObservableObject {
         }
         if let data = UserDefaults.standard.data(forKey: Keys.installed),
            let decoded = try? JSONDecoder().decode([InstalledExternalTheme].self, from: data) {
-            installedThemes = decoded
+            let normalized = decoded.map { normalizeInstalledRecord($0) }
+            installedThemes = normalized
+            if normalized != decoded {
+                saveInstalled()
+            }
         }
         activeExternalThemeID = UserDefaults.standard.string(forKey: Keys.activeThemeID)
+    }
+
+    /// iOS 更新/重装后数据容器 UUID 可能变化，旧记录里的绝对路径会失效。
+    /// 这里按主题 ID 在当前容器 ZEENOThemes 目录重新定位已解压目录和 ZIP，避免升级后扩展主题全部加载失败。
+    private func normalizeInstalledRecord(_ record: InstalledExternalTheme) -> InstalledExternalTheme {
+        let fm = FileManager.default
+        let dir = themesDirectory
+        let safeID = record.id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        let currentPkg = dir.appendingPathComponent("\(safeID)_pkg", isDirectory: true)
+        let currentZip = dir.appendingPathComponent("\(safeID).zip")
+
+        func hasManifest(_ path: String) -> Bool {
+            fm.fileExists(atPath: URL(fileURLWithPath: path).appendingPathComponent("manifest.json").path)
+        }
+
+        var localPath = record.localPath
+        if !fm.fileExists(atPath: localPath) {
+            if fm.fileExists(atPath: currentZip.path) {
+                localPath = currentZip.path
+            } else if let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil),
+                      let match = files.first(where: {
+                          $0.pathExtension.lowercased() == "zip"
+                              && ($0.deletingPathExtension().lastPathComponent == safeID
+                                  || $0.deletingPathExtension().lastPathComponent == record.id)
+                      }) {
+                localPath = match.path
+            }
+        }
+
+        var packageDirectory = record.packageDirectory
+        if let dirPath = packageDirectory, !hasManifest(dirPath) {
+            packageDirectory = hasManifest(currentPkg.path) ? currentPkg.path : nil
+        }
+        if packageDirectory == nil, hasManifest(currentPkg.path) {
+            packageDirectory = currentPkg.path
+        }
+
+        if localPath == record.localPath, packageDirectory == record.packageDirectory {
+            return record
+        }
+        return InstalledExternalTheme(
+            id: record.id,
+            name: record.name,
+            author: record.author,
+            version: record.version,
+            localPath: localPath,
+            installedAt: record.installedAt,
+            originURL: record.originURL,
+            packageDirectory: packageDirectory,
+            remotePreviewURL: record.remotePreviewURL
+        )
     }
 
     private func saveSources() {
