@@ -34,26 +34,3 @@ struct OpenThemeDashboardIntent: AppIntent {
     }
 }
 
-@available(iOS 16.0, *)
-struct ZeenoAppShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: StartCarPlayCastIntent(),
-            phrases: [
-                "用 \(.applicationName) 开始投屏",
-                "打开 \(.applicationName) CarPlay",
-            ],
-            shortTitle: "开始投屏",
-            systemImageName: "carplay"
-        )
-        AppShortcut(
-            intent: OpenThemeDashboardIntent(),
-            phrases: [
-                "用 \(.applicationName) 打开主题仪表",
-                "切换 \(.applicationName) 主题仪表",
-            ],
-            shortTitle: "主题仪表",
-            systemImageName: "speedometer"
-        )
-    }
-}
