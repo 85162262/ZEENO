@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.56",
+          "buildVersion": "65",
+          "date": "2026-12-28T10:43:07Z",
+          "localizedDescription": "本版本发布无签名 IPA：ZEENO-1.0.56-unsigned.ipa（Build 65，arm64，iOS 16.0 起）。本重打包版在 1.0.55 基础上整合 1.0.56 进阶扩展 5 个模块、ZEEWHO 主题库源订阅与可视化自定义 HUD 编辑器，并接通 CarPlay 投屏仪表实时叠加（自定义 HUD + 通知气泡）；完整保留 1.0.55 的「实用工具与优化」7 项功能与使用…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.56/ZEENO-1.0.56-unsigned.ipa",
+          "size": 29781972,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.54",
           "buildVersion": "63",
           "date": "2026-12-28T01:57:42Z",
