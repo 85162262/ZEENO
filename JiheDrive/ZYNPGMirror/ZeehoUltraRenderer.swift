@@ -68,6 +68,7 @@ final class ZeehoUltraRenderer {
         let speedRounded: Int?
         let socRounded: Int?
         let powerDeciKw: Int?
+        let powerFromController: Bool
         let voltageDeci: Int?
         let controllerTempRounded: Int?
         let motorTempDeci: Int?
@@ -721,6 +722,10 @@ final class ZeehoUltraRenderer {
         let tireRearDeci = tireSnap.rearBar.map { Int(($0 * 10.0).rounded()) }
         let tireWarning = tireSnap.warning
         let clockMinute = Int(now / 60.0)
+        // 顶栏功率优先取外接控制器实时功率（控制器已连接且帧新鲜），否则回退车辆总线功率。
+        let controllerPowerW = ExternalControllerManager.shared.liveRendererPowerWatts()
+        let busPowerW = (motorFresh || batteryFresh) ? telemetry.powerW : nil
+        let effectivePowerW = controllerPowerW ?? busPowerW
 
         let key = PillCacheKey(
             connected: connected,
@@ -729,7 +734,8 @@ final class ZeehoUltraRenderer {
             fresh: fresh,
             speedRounded: (motorFresh || dashFresh) ? telemetry.speedKmh.map { Int($0.rounded()) } : nil,
             socRounded: batteryFresh ? telemetry.soc.map { Int($0.rounded()) } : nil,
-            powerDeciKw: (motorFresh || batteryFresh) ? telemetry.powerW.map { Int(($0 / 100.0).rounded()) } : nil,
+            powerDeciKw: effectivePowerW.map { Int(($0 / 100.0).rounded()) },
+            powerFromController: controllerPowerW != nil,
             voltageDeci: (batteryFresh || motorFresh) ? telemetry.voltageV.map { Int(($0 * 10.0).rounded()) } : nil,
             controllerTempRounded: motorFresh ? telemetry.controllerTempC.map { Int($0.rounded()) } : nil,
             motorTempDeci: motorFresh ? telemetry.motorTempC.map { Int(($0 * 10.0).rounded()) } : nil,
@@ -779,7 +785,8 @@ final class ZeehoUltraRenderer {
                 connected: connected,
                 boundName: boundName,
                 now: now,
-                blinkOn: blinkOn
+                blinkOn: blinkOn,
+                controllerPowerW: controllerPowerW
             )
             UIGraphicsPopContext()
             ctx.restoreGState()
@@ -816,7 +823,8 @@ final class ZeehoUltraRenderer {
     }
 
     private func drawOverlayPill(rect: CGRect, telemetry: ZeehoVehicleTelemetry, connected: Bool,
-                                 boundName: String?, now: TimeInterval, blinkOn: Bool) {
+                                 boundName: String?, now: TimeInterval, blinkOn: Bool,
+                                 controllerPowerW: Double? = nil) {
         // 直角全宽矩形背景（保持 1024×84 比例不变，放大字体提升骑行可视性）
         Self.obsidian.withAlphaComponent(0.97).setFill()
         UIRectFill(rect)
@@ -825,8 +833,9 @@ final class ZeehoUltraRenderer {
         let batteryFresh = telemetry.isBatteryFresh(at: now)
         let dashFresh = telemetry.isDashFresh(at: now)
         let rangeFresh = telemetry.isRangeFresh(at: now)
-        let anyFresh = motorFresh || batteryFresh || dashFresh || rangeFresh
-        let regen = telemetry.isRegen(at: now)
+        let hasControllerPower = controllerPowerW != nil
+        let anyFresh = motorFresh || batteryFresh || dashFresh || rangeFresh || hasControllerPower
+        let regen = hasControllerPower ? ((controllerPowerW ?? 0) < -10) : telemetry.isRegen(at: now)
 
         let borderColor: UIColor
         if telemetry.hasFault || AppTireSnapshotStore.shared.snapshot.isAlert {
@@ -992,7 +1001,12 @@ final class ZeehoUltraRenderer {
         drawText(modeTitle, x: modeRect.midX, yCenter: modeRect.midY,
                  font: Self.labelFont(17, weight: .bold), color: modeColor, anchor: .center)
 
-        let powerKw = (motorFresh || batteryFresh) ? telemetry.powerW.map { $0 / 1000.0 } : nil
+        let powerKw: Double?
+        if let controllerPowerW {
+            powerKw = controllerPowerW / 1000.0
+        } else {
+            powerKw = (motorFresh || batteryFresh) ? telemetry.powerW.map { $0 / 1000.0 } : nil
+        }
         let powerStr = powerKw.map { String(format: "%.1f", $0) } ?? "--"
         let powerColor = regen ? Self.kelp : ((powerKw ?? 0) >= 6.0 ? Self.amber : Self.bone)
         drawMetricPair(value: powerStr, unit: regen ? "kW 回充" : "kW", x: rect.minX + 284, yCenter: rect.minY + 28,

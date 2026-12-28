@@ -20,6 +20,11 @@ final class ExternalControllerManager: ObservableObject {
     private let transport: ExternalControllerBLETransport
     private let client: ExternalControllerBLEClient
     private let defaults: UserDefaults
+    /// 供 CarPlay 仪表渲染线程读取的控制器实时功率（加锁，避免跨线程访问 @Published）。
+    private let rendererPowerLock = NSLock()
+    private var rendererPowerWatts: Double?
+    private var rendererPowerAt: Date?
+    private var rendererPowerConnected = false
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -74,6 +79,9 @@ final class ExternalControllerManager: ObservableObject {
         client.onStateChanged = { [weak self] newState in
             DispatchQueue.main.async {
                 self?.state = newState
+                if !newState.isConnected {
+                    self?.clearRendererPower()
+                }
             }
         }
 
@@ -82,6 +90,7 @@ final class ExternalControllerManager: ObservableObject {
                 guard let self else { return }
                 self.telemetry = newTelemetry
                 self.validFrames = self.client.frameStats.valid
+                self.updateRendererPower(from: newTelemetry, connected: true)
             }
         }
 
@@ -132,6 +141,42 @@ final class ExternalControllerManager: ObservableObject {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
+
+    // MARK: - 仪表顶栏功率快照（线程安全）
+
+    private func updateRendererPower(from telemetry: ExternalControllerTelemetry, connected: Bool) {
+        rendererPowerLock.lock()
+        rendererPowerConnected = connected
+        if let watts = telemetry.powerWatts, watts.isFinite {
+            rendererPowerWatts = watts
+            rendererPowerAt = Date()
+        } else {
+            rendererPowerWatts = nil
+            rendererPowerAt = nil
+        }
+        rendererPowerLock.unlock()
+    }
+
+    private func clearRendererPower() {
+        rendererPowerLock.lock()
+        rendererPowerConnected = false
+        rendererPowerWatts = nil
+        rendererPowerAt = nil
+        rendererPowerLock.unlock()
+    }
+
+    /// 控制器已连接且功率帧足够新时返回实时功率（W），否则返回 nil 让仪表回退车辆总线功率。
+    func liveRendererPowerWatts(now: Date = Date(), maxAge: TimeInterval = 5.0) -> Double? {
+        rendererPowerLock.lock()
+        defer { rendererPowerLock.unlock() }
+        guard rendererPowerConnected,
+              let watts = rendererPowerWatts,
+              let at = rendererPowerAt,
+              now.timeIntervalSince(at) <= maxAge else {
+            return nil
+        }
+        return watts
+    }
 
     var isActive: Bool {
         switch state {
