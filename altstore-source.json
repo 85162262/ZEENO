@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.56",
+          "buildVersion": "65",
+          "date": "2026-12-28T09:48:14Z",
+          "localizedDescription": "本版本发布无签名 IPA：ZEENO-1.0.56-unsigned.ipa（Build 65，arm64，iOS 16.0 起）。 本版本在 1.0.55 基础上新增「实用工具与优化 → 进阶扩展」5 个模块，并完整保留 1.0.55 的「实用工具与优化」7 项功能；以下同时列出 1.0.56 与 1.0.55 的功能和说明。部分 1.0.56 进阶模块为预置配置与核心 API，实时业务挂钩范围…",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.56/ZEENO-1.0.56-unsigned.ipa",
+          "size": 29673854,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.54",
           "buildVersion": "63",
           "date": "2026-12-28T01:57:42Z",
