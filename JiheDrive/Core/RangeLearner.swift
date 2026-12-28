@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// 续航自学习器：记录每次骑行段的里程增量与 SOC 消耗，
 /// 用指数滑动平均（EMA）动态修正每 1% 电量对应的真实续航。

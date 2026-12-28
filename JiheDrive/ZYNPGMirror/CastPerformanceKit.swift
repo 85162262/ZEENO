@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import QuartzCore
 
 /// 投屏缓冲画像：在「低延迟 / 均衡 / 稳帧」三档之间管理目标帧率、码率与缓冲深度。

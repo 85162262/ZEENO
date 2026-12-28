@@ -45,7 +45,7 @@ struct ZeenoAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "开始投屏",
             systemImageName: "carplay"
-        )
+        ),
         AppShortcut(
             intent: OpenThemeDashboardIntent(),
             phrases: [

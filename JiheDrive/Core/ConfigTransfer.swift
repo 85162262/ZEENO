@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// 配置备份与迁移工具：导出/导入非敏感用户偏好（主题、投屏参数、胎压趋势、续航学习记录等）。
 /// 出于安全考虑，自动跳过 Keychain 凭证、Cookie、Token 与 API Key。

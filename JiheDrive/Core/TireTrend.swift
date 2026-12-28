@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// 胎压趋势跟踪：记录前后轮历史胎压读数（bar），计算均值、波动与低压/异常漏气提示。
 final class TireTrend: ObservableObject {
