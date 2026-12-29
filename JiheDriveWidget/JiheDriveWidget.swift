@@ -13,30 +13,29 @@ struct WidgetEntry: TimelineEntry {
     }
 }
 
-struct SnapshotProvider: IntentTimelineProvider {
-    typealias Intent = VehicleWidgetConfigIntent
+struct SnapshotProvider: TimelineProvider {
     typealias Entry = WidgetEntry
 
     func placeholder(in context: Context) -> WidgetEntry {
         .from(sample, prefs: WidgetPreferencesStore.load())
     }
 
-    func getSnapshot(for configuration: VehicleWidgetConfigIntent, in context: Context, completion: @escaping (WidgetEntry) -> Void) {
+    func getSnapshot(in context: Context, completion: @escaping (WidgetEntry) -> Void) {
         let prefs = WidgetPreferencesStore.load()
         if context.isPreview {
             completion(.from(sample, prefs: prefs))
             return
         }
-        completion(.from(matchingSelected(WidgetSnapshot.read() ?? WidgetSnap(), vin: configuration.vehicle?.id), prefs: prefs))
+        completion(.from(matchingSelected(WidgetSnapshot.read() ?? WidgetSnap(), vin: nil), prefs: prefs))
     }
 
-    func getTimeline(for configuration: VehicleWidgetConfigIntent, in context: Context, completion: @escaping (Timeline<WidgetEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<WidgetEntry>) -> Void) {
         Task {
             let disk = WidgetSnapshot.read() ?? WidgetSnap()
             let live = await WidgetLiveSync.refresh()
             var snap = Self.mergeVehicle(primary: live, fallback: disk)
             snap.pointsToday = max(snap.pointsToday, live.pointsToday, live.todaySignScore)
-            let selected = matchingSelected(snap, vin: configuration.vehicle?.id)
+            let selected = matchingSelected(snap, vin: nil)
             let prefs = WidgetPreferencesStore.load()
             if selected.charging, selected.powerW > 30 {
                 // 充电中：预生成每分钟一条时间线，电量/剩余时间/电量/电费逐分钟走，
@@ -916,7 +915,7 @@ struct JiheDriveHomeWidget: Widget {
     let kind = "JiheDriveWidget"
 
     var body: some WidgetConfiguration {
-        IntentConfiguration(kind: kind, intent: VehicleWidgetConfigIntent.self, provider: SnapshotProvider()) { entry in
+        StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
             GeometryVehicleWidgetView(entry: entry)
         }
         .configurationDisplayName("车辆状态")

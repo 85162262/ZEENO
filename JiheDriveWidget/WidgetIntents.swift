@@ -2,58 +2,6 @@ import AppIntents
 import Foundation
 import WidgetKit
 
-// MARK: - 每实例选车（iOS 16 AppIntentConfiguration）
-
-struct WidgetVehicleEntity: AppEntity, Identifiable, Hashable {
-    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "车辆")
-    static var defaultQuery = WidgetVehicleQuery()
-
-    let id: String
-    let name: String
-
-    var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(name.isEmpty ? id : name)", subtitle: "\(id)")
-    }
-
-    init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-}
-
-struct WidgetVehicleQuery: EntityQuery {
-    func entities(for identifiers: [String]) async throws -> [WidgetVehicleEntity] {
-        let all = Self.all()
-        return identifiers.compactMap { id in all.first { $0.id == id } }
-    }
-
-    func suggestedEntities() async throws -> [WidgetVehicleEntity] {
-        Self.all()
-    }
-
-    func defaultResult() async -> WidgetVehicleEntity? {
-        Self.all().first
-    }
-
-    private static func all() -> [WidgetVehicleEntity] {
-        var list = WidgetSnapshot.vehicleIndex().map { WidgetVehicleEntity(id: $0.vin, name: $0.name) }
-        if list.isEmpty, let snap = WidgetSnapshot.read(), !snap.vin.isEmpty {
-            list = [WidgetVehicleEntity(id: snap.vin, name: snap.name.isEmpty ? snap.vin : snap.name)]
-        }
-        return list
-    }
-}
-
-struct VehicleWidgetConfigIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "选择车辆"
-    static var description = IntentDescription("为这个桌面小组件单独指定要显示的车辆；留空则跟随 App 当前选中的车辆。")
-
-    @Parameter(title: "车辆")
-    var vehicle: WidgetVehicleEntity?
-
-    init() {}
-}
-
 /// 小组件远程指令：锁车 / 解锁 / 坐垫 / 寻车 / 鸣笛（不打开 App）。
 /// 所有写操作都带显式目标状态，绝不按过期快照做“反向 toggle”。
 enum WidgetVehicleActions {
