@@ -30,6 +30,7 @@ struct SettingsView: View {
     @State private var showDemo = false
     @State private var showScreenMirror = false
     @State private var showNFC = false
+    @State private var showManual = false
     @ObservedObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
@@ -163,6 +164,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showNFC) {
             NFCUnlockView().environmentObject(model)
+        }
+        .sheet(isPresented: $showManual) {
+            UserManualView()
         }
     }
 
@@ -401,7 +405,7 @@ struct SettingsView: View {
                 row(
                     icon: "car.side.fill",
                     title: "自定义车图",
-                    detail: CarPhotoStore.hasPhoto ? "已设置透明车图" : "自动抠图"
+                    detail: CarPhotoStore.hasPhoto() ? "已设置透明车图" : "自动抠图"
                 ) {
                     showCarPhoto = true
                 }
@@ -441,6 +445,16 @@ struct SettingsView: View {
     private var coffeeSection: some View {
         AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
             VStack(spacing: 0) {
+                row(
+                    icon: "book.closed.fill",
+                    title: "使用说明书",
+                    detail: "全功能指南 · 随版本更新"
+                ) {
+                    showManual = true
+                }
+
+                HairLine().padding(.leading, 44)
+
                 row(
                     icon: "cup.and.saucer.fill",
                     title: "请我喝杯咖啡",

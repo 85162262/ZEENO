@@ -19,8 +19,8 @@ struct NavigationCastView: View {
     @State private var activeSince: Date?
 
     private var sourceCoordinate: CLLocationCoordinate2D? {
-        if let c = vehicle.coordinate { return c }
-        return nil
+        guard let c = vehicle.coordinate else { return nil }
+        return CLLocationCoordinate2D(latitude: c.latitude, longitude: c.longitude)
     }
 
     var body: some View {
@@ -101,7 +101,7 @@ struct NavigationCastView: View {
             }
             HStack(spacing: 7) {
                 quickChip("车辆位置") {
-                    if let coord = vehicle.coordinate {
+                    if let coord = sourceCoordinate {
                         destination = vehicle.address ?? vehicle.name
                         destinationTitle = vehicle.name
                         destinationCoordinate = coord
@@ -211,7 +211,7 @@ struct NavigationCastView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.up.right.circle.fill")
                         .foregroundStyle(Theme.brand)
-                    Text(step.instruction.isEmpty ? "沿路线继续行驶" : step.instruction)
+                    Text(step.instructions.isEmpty ? "沿路线继续行驶" : step.instructions)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(2)

@@ -14,7 +14,7 @@ enum CarPhotoStore {
 
     static var fileURL: URL { directory.appendingPathComponent("car-photo.png") }
 
-    static func hasPhoto: Bool {
+    static var hasPhoto: Bool {
         FileManager.default.fileExists(atPath: fileURL.path)
     }
 
@@ -65,10 +65,7 @@ enum CarPhotoStore {
                     }
                     let maskBuffer = try observation.generateScaledMaskForImage(forInstances: observation.allInstances, from: handler)
                     let maskCI = CIImage(cvPixelBuffer: maskBuffer)
-                    var original = CIImage(cgImage: cgImage)
-                    if let oriented = original.oriented(orientation, options: [.applyOrientationProperty: false]) as CIImage? {
-                        original = oriented
-                    }
+                    let original = CIImage(cgImage: cgImage).oriented(orientation)
                     // 统一按原始图 extent 对齐
                     let extent = original.extent
                     let clear = CIImage(color: .clear).cropped(to: extent)

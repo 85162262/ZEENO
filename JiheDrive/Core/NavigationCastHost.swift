@@ -77,7 +77,7 @@ final class NavigationCastHost {
         let coords = route.polyline.coordinates
         guard !coords.isEmpty else { return }
         let rect = route.polyline.boundingMapRect
-        let region = MKCoordinateRegion(rect: rect)
+        let region = MKCoordinateRegionForMapRect(rect)
         let expanded = MKCoordinateRegion(
             center: region.center,
             span: MKCoordinateSpan(latitudeDelta: max(region.span.latitudeDelta * 1.45, 0.006),
@@ -93,13 +93,12 @@ final class NavigationCastHost {
         snapshotter?.cancel()
         let snap = MKMapSnapshotter(options: options)
         snapshotter = snap
-        let stepText = Self.instructions(first.instruction)
+        let stepText = Self.instructions(first.instructions)
         let distText = Self.distanceText(route.distance)
         let etaText = Self.durationText(route.expectedTravelTime)
         let destination = name
-        snap.start { [weak self] result in
-            guard let self else { return }
-            guard case .success(let snapshot) = result else { return }
+        snap.start(with: .main) { [weak self] snapshot, _ in
+            guard let self, let snapshot else { return }
             let image = Self.compose(
                 snapshot: snapshot,
                 route: route,

@@ -930,7 +930,7 @@ struct BatterySheet: View {
             voltage: live?.voltage,
             current: live?.current,
             power: p,
-            temperature: live?.temperature ?? (vehicle.temperature > 0 ? vehicle.temperature : nil)
+            temperature: live?.temperature ?? ((vehicle.temperature ?? 0) > 0 ? vehicle.temperature : nil)
         )
     }
 }

@@ -89,7 +89,7 @@ struct TireLocalTrendChart: View {
                     tick.addLine(to: CGPoint(x: left, y: y))
                     context.stroke(tick, with: .color(Theme.separator.opacity(0.6)), lineWidth: 0.6)
                     let text = mode == "pressure" ? String(format: "%.1f", value) : String(format: "%.0f°", value)
-                    context.draw(Text(text).font(.system(size: 9, design: .rounded)).foregroundStyle(Theme.tertiary),
+                    context.draw(Text(text).font(.system(size: 9, design: .rounded)).foregroundColor(Theme.tertiary),
                                  at: CGPoint(x: left - 16, y: y), anchor: .center)
                 }
 

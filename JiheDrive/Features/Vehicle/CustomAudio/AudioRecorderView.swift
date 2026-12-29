@@ -166,9 +166,8 @@ struct AudioRecorderView: View {
             rec.isMeteringEnabled = true
             rec.prepareToRecord()
             let box = RecorderDelegateBox()
-            box.onFinish = { [weak self] in
-                guard let self, self.recording else { return }
-                self.stopRecording()
+            box.onFinish = {
+                if recording { stopRecording() }
             }
             rec.delegate = box
             delegateBox = box
