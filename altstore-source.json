@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.0.60",
+          "buildVersion": "69",
+          "date": "2026-12-29T05:12:53Z",
+          "localizedDescription": "本版本发布无签名 IPA：ZEENO-1.0.60-unsigned.ipa（Build 69，arm64，iOS 16.0 起）。包内含主程序、Widget 扩展与 ReplayKit 录屏扩展，均已校验 Info.plist 关键键与版本号一致。 - 应用内使用说明书：「我的 → 请我喝杯咖啡」上方新增「使用说明书」，内置搜索、分组和分步操作说明，覆盖全部功能；后续每版新增功能同步更新。 - …",
+          "downloadURL": "https://github.com/85162262/ZEENO/releases/download/v1.0.60/ZEENO-1.0.60-unsigned.ipa",
+          "size": 30875081,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.0.59",
           "buildVersion": "68",
           "date": "2026-12-28T16:50:15Z",
