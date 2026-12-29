@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import plistlib
 import re
 import subprocess
 import sys
@@ -94,10 +95,23 @@ def build_number(tag: str) -> str | None:
         print(f"  ! {tag}: 取 Info.plist 失败 {error}", file=sys.stderr)
         return None
     match = re.search(r"<key>CFBundleVersion</key>\s*<string>([0-9]+)</string>", text)
-    if not match:
+    value = match.group(1) if match else None
+    if value is None:
+        # Xcode 工程可能把 Info.plist 转成二进制 plist，正则读不到时用 plistlib 兜底。
+        try:
+            raw = plistlib.loads(text.encode("utf-8", "surrogateescape")) if text.startswith("bplist") else None
+        except Exception:
+            raw = None
+        if raw is None:
+            try:
+                raw = plistlib.loads(http_get(url))
+            except Exception:
+                raw = None
+        if isinstance(raw, dict) and raw.get("CFBundleVersion") is not None:
+            value = str(raw.get("CFBundleVersion"))
+    if not value:
         print(f"  ! {tag}: Info.plist 里没有 CFBundleVersion", file=sys.stderr)
         return None
-    value = match.group(1)
     _BUILD_CACHE[tag] = value
     return value
 
