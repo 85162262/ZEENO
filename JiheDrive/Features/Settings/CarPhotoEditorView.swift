@@ -57,7 +57,7 @@ struct CarPhotoEditorView: View {
                         .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
                     }
 
-                    if CarPhotoStore.hasPhoto() {
+                    if CarPhotoStore.hasPhoto {
                         Button(role: .destructive) {
                             CarPhotoStore.clear()
                             resultImage = nil

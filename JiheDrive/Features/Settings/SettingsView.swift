@@ -405,7 +405,7 @@ struct SettingsView: View {
                 row(
                     icon: "car.side.fill",
                     title: "自定义车图",
-                    detail: CarPhotoStore.hasPhoto() ? "已设置透明车图" : "自动抠图"
+                    detail: CarPhotoStore.hasPhoto ? "已设置透明车图" : "自动抠图"
                 ) {
                     showCarPhoto = true
                 }

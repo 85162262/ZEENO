@@ -77,7 +77,7 @@ final class NavigationCastHost {
         let coords = route.polyline.coordinates
         guard !coords.isEmpty else { return }
         let rect = route.polyline.boundingMapRect
-        let region = MKCoordinateRegionForMapRect(rect)
+        let region = MKCoordinateRegion(rect)
         let expanded = MKCoordinateRegion(
             center: region.center,
             span: MKCoordinateSpan(latitudeDelta: max(region.span.latitudeDelta * 1.45, 0.006),
