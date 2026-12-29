@@ -164,6 +164,12 @@ public final class BMSReadOnlyProtocol {
         case .lanbao:
             command = step % 5 == 4 ? 2 : 1
             bytes = Self.withCRC([0xfa,0x50,0x28,0xa0,0x15,0,9] + lanbaoMatch + [UInt8(command),0,UInt8(command == 1 ? 111 : 134)], polynomial: 0xc328, bigEndian: true) + [0xe5]
+        case .mingtang:
+            command = 1
+            bytes = [0xaa, 0x55, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        case .yadi:
+            command = 0x30
+            bytes = Self.yadiReadFrame(address: 0x0000, count: 0x0030)
         }
         guard Self.permits(Data(bytes), family: family) else { halted = true; error = "只读命令校验失败"; return nil }
         pending = command; sentAt = now; nextAt = now + (family == .ant ? 1 : 0.3)
@@ -197,6 +203,10 @@ public final class BMSReadOnlyProtocol {
             return b.count == 19 && Array(b.prefix(7)) == [0xfa,0x50,0x28,0xa0,0x15,0,9]
                 && (b[13] == 1 && b[15] == 111 || b[13] == 2 && b[15] == 134) && b[14] == 0
                 && Self.withCRC(Array(b.prefix(16)),polynomial:0xc328,bigEndian:true)+[0xe5] == b
+        case .mingtang:
+            return data == Data([0xaa, 0x55, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        case .yadi:
+            return b == Self.yadiReadFrame(address: 0x0000, count: 0x0030)
         }
     }
     public func append(_ data: Data, now: TimeInterval) -> [ANTBMSReading] {
@@ -223,6 +233,25 @@ public final class BMSReadOnlyProtocol {
         }
         return result
     }
+    /// 亚迪 Modbus 只读帧：F4 03 addrHi addrLo count crcLo crcHi。
+    static func yadiReadFrame(address: Int, count: Int) -> [UInt8] {
+        let head: [UInt8] = [0xf4, 0x03, UInt8((address >> 8) & 0xff), UInt8(address & 0xff),
+                             UInt8((count >> 8) & 0xff), UInt8(count & 0xff)]
+        let crc = Self.crc(head)
+        return head + [UInt8(crc & 0xff), UInt8(crc >> 8)]
+    }
+    /// 实验协议：收到非空回包只确认链路，数据解析留待实车帧验证，绝不猜数值。
+    func drainExperimental(_ now: Double) -> [ANTBMSReading] {
+        guard pending != nil, !buffer.isEmpty else { return [] }
+        if buffer.count > 1024 { buffer.removeFirst(buffer.count - 1024) }
+        if buffer.count >= 8 {
+            pending = nil
+            error = nil
+            nextAt = now + 0.5
+            buffer.removeAll(keepingCapacity: true)
+        }
+        return []
+    }
     func complete(now: Double) { pending = nil; error = nil; nextAt = now + 0.3 }
     func drain(now: Double) -> [ANTBMSReading] {
         switch family {
@@ -231,6 +260,7 @@ public final class BMSReadOnlyProtocol {
         case .yanyang: return drainYY(now)
         case .lanbao: return drainLanbao(now)
         case .luxing: return drainLuXing(now)
+        case .mingtang, .yadi: return drainExperimental(now)
         default: return []
         }
     }

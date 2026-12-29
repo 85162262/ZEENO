@@ -23,14 +23,68 @@ final class TireTrend: ObservableObject {
         let deltaFromAverage: Double?
     }
 
+    struct Thresholds: Codable, Equatable {
+        var lowBar: Double = 1.9
+        var highBar: Double = 3.2
+        var tempWarnC: Double = 60
+    }
+
     private enum Keys {
         static let samples = "zeenoTireTrendSamples"
+        static let thresholds = "zeenoTireThresholds.v1"
     }
 
     @Published private(set) var samples: [Sample] = []
+    @Published var thresholds: Thresholds = Thresholds()
 
     private init() {
         load()
+        loadThresholds()
+    }
+
+    func updateThresholds(low: Double, high: Double, tempWarn: Double) {
+        let safeLow = min(max(0.8, low), 3.0)
+        let safeHigh = min(max(safeLow + 0.3, high), 5.0)
+        let safeTemp = min(max(30, tempWarn), 120)
+        thresholds = Thresholds(lowBar: (safeLow * 100).rounded() / 100, highBar: (safeHigh * 100).rounded() / 100, tempWarnC: (safeTemp).rounded())
+        saveThresholds()
+    }
+
+    /// 本地采样曲线：温度记录来自蓝牙/云端实时读数，5 分钟一个点。
+    func tempSeries(for side: String) -> [(Date, Double)] {
+        samples.compactMap { s in
+            let v = side == "front" ? s.frontTempC : s.rearTempC
+            guard let v, v > -40, v < 150 else { return nil }
+            return (s.date, v)
+        }
+    }
+
+    func pressureSeries(for side: String) -> [(Date, Double)] {
+        samples.compactMap { s in
+            let v = side == "front" ? s.frontBar : s.rearBar
+            guard let v else { return nil }
+            return (s.date, v)
+        }
+    }
+
+    func tempWarningText() -> String? {
+        let maxF = tempSeries(for: "front").map(\.1).max()
+        let maxR = tempSeries(for: "rear").map(\.1).max()
+        let limit = thresholds.tempWarnC
+        if let f = maxF, f >= limit { return String(format: "前轮胎温曾达到 %.0f℃，超过预警阈值 %.0f℃", f, limit) }
+        if let r = maxR, r >= limit { return String(format: "后轮胎温曾达到 %.0f℃，超过预警阈值 %.0f℃", r, limit) }
+        return nil
+    }
+
+    private func loadThresholds() {
+        guard let data = UserDefaults.standard.data(forKey: Keys.thresholds),
+              let decoded = try? JSONDecoder().decode(Thresholds.self, from: data) else { return }
+        thresholds = decoded
+    }
+
+    private func saveThresholds() {
+        guard let data = try? JSONEncoder().encode(thresholds) else { return }
+        UserDefaults.standard.set(data, forKey: Keys.thresholds)
     }
 
     func record(frontBar: Double?, rearBar: Double?, frontTempC: Double? = nil, rearTempC: Double? = nil) {

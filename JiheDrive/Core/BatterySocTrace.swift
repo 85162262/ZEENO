@@ -9,6 +9,7 @@ struct BatterySample: Identifiable, Codable, Hashable {
     var v: Double?
     var a: Double?
     var w: Double?
+    var temp: Double?
 
     var id: Double { t }
 
@@ -35,7 +36,8 @@ enum BatterySocTrace {
         charging: Bool,
         voltage: Double? = nil,
         current: Double? = nil,
-        power: Double? = nil
+        power: Double? = nil,
+        temperature: Double? = nil
     ) -> [BatterySample] {
         guard (1...100).contains(soc), !vin.isEmpty else { return load(vin: vin) }
         var list = load(vin: vin)
@@ -47,11 +49,12 @@ enum BatterySocTrace {
                 c: charging,
                 v: voltage ?? last.v,
                 a: current ?? last.a,
-                w: power ?? last.w
+                w: power ?? last.w,
+                temp: temperature ?? last.temp
             )
         } else {
             list.append(
-                BatterySample(t: now, soc: soc, c: charging, v: voltage, a: current, w: power)
+                BatterySample(t: now, soc: soc, c: charging, v: voltage, a: current, w: power, temp: temperature)
             )
             if list.count > maxCount {
                 list.removeFirst(list.count - maxCount)
@@ -91,7 +94,8 @@ enum BatterySocTrace {
                     c: slice.contains(where: \.c),
                     v: last.v,
                     a: last.a,
-                    w: last.w
+                    w: last.w,
+                    temp: last.temp
                 )
             )
         }

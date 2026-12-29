@@ -446,12 +446,19 @@ struct GeometryVehicleWidgetView: View {
     private func controlRow(height: CGFloat, fontSize: CGFloat) -> some View {
         if #available(iOS 17.0, *) {
             HStack(spacing: 4) {
-                controlButton(title: snap.locked ? "解锁" : "锁车", symbol: snap.locked ? "lock.open.fill" : "lock.fill",
-                              intent: WidgetLockIntent(), height: height, fontSize: fontSize)
+                if snap.locked {
+                    controlButton(title: "解锁", symbol: "lock.open.fill",
+                                  intent: WidgetUnlockIntent(vin: snap.vin), height: height, fontSize: fontSize)
+                } else {
+                    controlButton(title: "锁车", symbol: "lock.fill",
+                                  intent: WidgetLockIntent(vin: snap.vin), height: height, fontSize: fontSize)
+                }
                 controlButton(title: "坐垫", symbol: "carseat.right.fill",
-                              intent: WidgetCushionIntent(), height: height, fontSize: fontSize)
+                              intent: WidgetCushionIntent(vin: snap.vin), height: height, fontSize: fontSize)
                 controlButton(title: "寻车", symbol: "light.beacon.max.fill",
-                              intent: WidgetFindIntent(), height: height, fontSize: fontSize)
+                              intent: WidgetFindIntent(vin: snap.vin), height: height, fontSize: fontSize)
+                controlButton(title: "鸣笛", symbol: "speaker.wave.2.fill",
+                              intent: WidgetHornIntent(vin: snap.vin), height: height, fontSize: fontSize)
             }
             .frame(height: height)
         }

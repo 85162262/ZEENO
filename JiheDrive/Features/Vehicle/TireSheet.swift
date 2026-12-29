@@ -11,9 +11,14 @@ struct TireSheet: View {
     @State private var history: TireHistory?
     @State private var histPeriod = "1"
     @State private var histBusy = false
+    @State private var showThresholds = false
+    @State private var localMode = "pressure"
+    @State private var localSide = "front"
+    @ObservedObject private var trend = TireTrend.shared
 
-    private let lowBar: Double = 1.9
-    private let highBar: Double = 3.2
+    private var lowBar: Double { trend.thresholds.lowBar }
+    private var highBar: Double { trend.thresholds.highBar }
+    private var tempWarn: Double { trend.thresholds.tempWarnC }
 
     var body: some View {
         SheetShell(
@@ -32,8 +37,12 @@ struct TireSheet: View {
                         if let banner = bannerText {
                             SoftBanner(text: banner, icon: "exclamationmark.triangle.fill", tone: Theme.orange)
                         }
+                        if let tempBanner = trend.tempWarningText() {
+                            SoftBanner(text: tempBanner, icon: "thermometer.high", tone: Theme.red)
+                        }
                         duoCards
                         gaugeCard
+                        localTrendCard
                         historyCard
                         tipsCard
                         if let updated = reading?.updatedAt ?? model.tire?.updatedAt {
@@ -53,6 +62,9 @@ struct TireSheet: View {
             .refreshable { await reload() }
         }
         .sheetChrome(detents: [.medium, .large])
+        .sheet(isPresented: $showThresholds) {
+            TireThresholdEditorView()
+        }
         .task {
             reading = model.tire
             await reload()
@@ -231,9 +243,17 @@ struct TireSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.label)
                 Spacer()
-                Text("安全 1.9 至 3.2 bar")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.tertiary)
+                Button {
+                    showThresholds = true
+                } label: {
+                    Label(String(format: "%.1f–%.1f bar", lowBar, highBar), systemImage: "slider.horizontal.3")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Theme.brand.opacity(0.10)))
+                }
+                .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
             }
 
             VStack(spacing: 14) {
@@ -317,7 +337,7 @@ struct TireSheet: View {
                 Text("偏低")
                     .foregroundStyle(Theme.orange)
                 Spacer()
-                Text("1.9 安全区 3.2")
+                Text(String(format: "%.1f 安全区 %.1f", lowBar, highBar))
                     .foregroundStyle(Theme.green)
                 Spacer()
                 Text("偏高")
@@ -331,7 +351,7 @@ struct TireSheet: View {
 
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            tip("胎压低于 1.9 bar 判为偏低，能耗与磨损增大")
+            tip(String(format: "胎压低于 %.1f bar 判为偏低，能耗与磨损增大", lowBar))
             tip("胎压过高影响抓地与滤震，冷胎参考值以车架铭牌标注为准")
             tip("打开本页会重新拉取传感器读数；下拉或点刷新可立即更新")
         }
@@ -405,6 +425,104 @@ struct TireSheet: View {
         .disabled(refreshing)
     }
 
+    // MARK: - 本地胎压/胎温曲线
+
+    private var localTrendCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("本地趋势")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                    Text("每 5 分钟采样 · 可看胎压与胎温变化")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                Spacer()
+                Button {
+                    showThresholds = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.secondary)
+                        .padding(7)
+                        .background(Circle().fill(Theme.surfaceAlt))
+                }
+                .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+            }
+
+            HStack(spacing: 8) {
+                modeChip("胎压", id: "pressure")
+                modeChip("胎温", id: "temp")
+                Spacer()
+                sideChip("前轮", id: "front")
+                sideChip("后轮", id: "rear")
+            }
+
+            TireLocalTrendChart(
+                samples: trend.samples,
+                side: localSide,
+                mode: localMode,
+                lowBar: lowBar,
+                highBar: highBar,
+                tempWarn: tempWarn
+            )
+            HStack(spacing: 10) {
+                legendDot(localSide == "front" ? Theme.brand : Color(hex: 0xFF8A3D), localSide == "front" ? "前轮" : "后轮")
+                if localMode == "pressure" {
+                    legendDot(Theme.green.opacity(0.6), "安全区")
+                    legendDot(Theme.orange.opacity(0.7), "阈值线")
+                } else {
+                    legendDot(Theme.red.opacity(0.7), String(format: "预警 %.0f℃", tempWarn))
+                }
+                Spacer()
+                Text("共 \(trend.samples.count) 个采样")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.tertiary)
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.separator.opacity(0.4), lineWidth: 0.5))
+    }
+
+    private func modeChip(_ title: String, id: String) -> some View {
+        let on = localMode == id
+        return Button {
+            withAnimation(Motion.quick) { localMode = id }
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(on ? .white : Theme.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(on ? Theme.brand : Theme.surfaceAlt))
+        }
+        .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+    }
+
+    private func sideChip(_ title: String, id: String) -> some View {
+        let on = localSide == id
+        return Button {
+            withAnimation(Motion.quick) { localSide = id }
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(on ? Theme.label : Theme.tertiary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(on ? Theme.surfaceAlt : Color.clear))
+        }
+        .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+    }
+
+    private func legendDot(_ color: Color, _ title: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.tertiary)
+        }
+    }
+
     private var historyCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -412,7 +530,7 @@ struct TireSheet: View {
                     Text("胎压走势")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.label)
-                    Text("纵轴是气压（bar），绿带是安全区 1.9–3.2")
+                    Text(String(format: "纵轴是气压（bar），绿带是安全区 %.1f–%.1f", lowBar, highBar))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.tertiary)
                 }
@@ -530,6 +648,18 @@ struct TireSheet: View {
         await model.loadTire(vin: vehicle.vinNo)
         reading = model.tire
         refreshing = false
+        if let tire = reading {
+            trend.record(frontBar: tire.frontBar, rearBar: tire.rearBar, frontTempC: tire.frontTemp, rearTempC: tire.rearTemp)
+            if let f = tire.frontBar, f > 0.3, f < lowBar {
+                EventReminderService.shared.record(kind: .tireLow, title: "前轮胎压偏低", detail: String(format: "当前 %.2f bar，低于设定阈值 %.2f bar。", f, lowBar), level: 1, dedupeKey: "tire|front|\(vehicle.vinNo)")
+            }
+            if let r = tire.rearBar, r > 0.3, r < lowBar {
+                EventReminderService.shared.record(kind: .tireLow, title: "后轮胎压偏低", detail: String(format: "当前 %.2f bar，低于设定阈值 %.2f bar。", r, lowBar), level: 1, dedupeKey: "tire|rear|\(vehicle.vinNo)")
+            }
+        }
+        if let temp = trend.tempWarningText() {
+            EventReminderService.shared.record(kind: .tireTemp, title: "胎温超过预警线", detail: temp, level: 1, dedupeKey: "tire|temp|\(vehicle.vinNo)")
+        }
         await loadHistory()
     }
 

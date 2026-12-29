@@ -8,6 +8,7 @@ struct RootView: View {
     @StateObject private var videoStore = VideoBackdropStore()
     @StateObject private var appearance = AppearanceStore()
     @StateObject private var messages = MessageStore()
+    @StateObject private var accentStore = AccentStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -16,6 +17,7 @@ struct RootView: View {
 
             if model.isLoggedIn {
                 MainTabView()
+                    .id(accentStore.accent)
                     .transition(.opacity)
             } else {
                 LoginView()
@@ -29,6 +31,7 @@ struct RootView: View {
         .environmentObject(videoStore)
         .environmentObject(appearance)
         .environmentObject(messages)
+        .environmentObject(accentStore)
         .preferredColorScheme(appearance.resolvedScheme)
         .tint(Theme.brand)
         .animation(Motion.spring, value: model.isLoggedIn)

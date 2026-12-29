@@ -12,6 +12,7 @@ struct TrackMapView: View {
     @State private var recenterToken = 0
     @State private var showNavOptions = false
     @State private var resolvedAddress: String?
+    @State private var showNavigationCast = false
 
     private var coordinate: Coordinate? { vehicle.coordinate }
 
@@ -44,6 +45,17 @@ struct TrackMapView: View {
                         showNavOptions = true
                     }
                 }
+                Button {
+                    showNavigationCast = true
+                } label: {
+                    Label("导航投屏到车机", systemImage: "airplayvideo.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.brand.opacity(0.10)))
+                }
+                .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 10)
@@ -62,6 +74,9 @@ struct TrackMapView: View {
                 longitude: coordinate.longitude,
                 latitude: coordinate.latitude
             )
+        }
+        .sheet(isPresented: $showNavigationCast) {
+            NavigationCastView(vehicle: vehicle)
         }
         .confirmationDialog("选择导航应用", isPresented: $showNavOptions, titleVisibility: .visible) {
             if let coordinate {

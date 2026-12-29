@@ -26,6 +26,7 @@ struct CustomAudioView: View {
     @State private var showMarket = false
     @State private var showExperimental = false
     @State private var showFileImporter = false
+    @State private var showRecorder = false
     @State private var pickerAction: CustomAudioAction?
     @State private var editingSource: LocalAudioSource?
     @State private var editorApplySlot: CustomAudioAction?
@@ -124,6 +125,16 @@ struct CustomAudioView: View {
             AudioEditorView(store: store, source: source, applySlot: editorApplySlot)
                 .sheetChrome()
         }
+        .sheet(isPresented: $showRecorder) {
+            AudioRecorderView { source in
+                showRecorder = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    editorApplySlot = nil
+                    editingSource = source
+                }
+            }
+            .sheetChrome(detents: [.large])
+        }
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.audio],
@@ -196,19 +207,73 @@ struct CustomAudioView: View {
 
     private var uploadSection: some View {
         VStack(spacing: 0) {
-            SectionHeader("上传本地音频")
+            SectionHeader("制作自定义音效")
             AppleCard(padding: 0) {
-                Button {
-                    showFileImporter = true
-                } label: {
-                    Text("选择音频并上传")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.label)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
+                VStack(spacing: 0) {
+                    Button {
+                        showRecorder = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Theme.brand.opacity(0.12))
+                                    .frame(width: 38, height: 38)
+                                Image(systemName: "mic.fill")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Theme.brand)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("现场录音")
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundStyle(Theme.label)
+                                Text("录下你的专属提示音，最长 60 秒，可裁剪")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Theme.tertiary)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.tertiary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.99, brightness: 0))
+
+                    HairLine(inset: 14)
+
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(Theme.surfaceAlt)
+                                    .frame(width: 38, height: 38)
+                                Image(systemName: "folder.fill.badge.plus")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("选择音频文件")
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundStyle(Theme.label)
+                                Text("从文件 App 选择已有音频并上传")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Theme.tertiary)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.tertiary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.99, brightness: 0))
                 }
-                .buttonStyle(PressableStyle(scale: 0.99, brightness: 0))
             }
         }
     }

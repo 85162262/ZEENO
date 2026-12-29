@@ -40,6 +40,7 @@ targets:
         TDS_WIFI_NAME_DETECTION: "YES"
     dependencies:
       - target: JiheDriveWidget
+      - target: JiheDriveBroadcast
       - sdk: MapKit.framework
       - sdk: CoreLocation.framework
       - sdk: Security.framework
@@ -63,6 +64,7 @@ targets:
       - sdk: CoreImage.framework
       - sdk: Photos.framework
       - sdk: ImageIO.framework
+      - sdk: CoreNFC.framework
     entitlements:
       path: JiheDrive/JiheDrive.entitlements
 
@@ -113,12 +115,36 @@ targets:
     entitlements:
       path: JiheDriveWidget/JiheDriveWidget.entitlements
 
+  JiheDriveBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ReplayKitBroadcast
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.zynpj.jihe.replaykit
+        PRODUCT_NAME: JiheDriveBroadcast
+        INFOPLIST_FILE: ReplayKitBroadcast/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        SKIP_INSTALL: "YES"
+    dependencies:
+      - sdk: ReplayKit.framework
+      - sdk: VideoToolbox.framework
+      - sdk: CoreMedia.framework
+      - sdk: Network.framework
+      - sdk: CoreVideo.framework
+
 schemes:
   JiheDrive:
     build:
       targets:
         JiheDrive: all
         JiheDriveWidget: all
+        JiheDriveBroadcast: all
     run:
       config: Debug
     archive:

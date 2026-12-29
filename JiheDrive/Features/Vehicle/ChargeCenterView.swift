@@ -16,6 +16,7 @@ struct ChargeCenterView: View {
     @State private var loadError: String?
     @State private var keyDraft = ChargeCenterStore.amapKey()
     @State private var region: MKCoordinateRegion
+    @State private var showHistory = false
 
     init(vehicle: Vehicle) {
         self.vehicle = vehicle
@@ -36,6 +37,7 @@ struct ChargeCenterView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
                     statsCard
+                    historyEntryCard
                     settingsCard
                     nearbyCard
                 }
@@ -50,6 +52,10 @@ struct ChargeCenterView: View {
                     Button("完成") { dismiss() }
                 }
             }
+        }
+        .sheet(isPresented: $showHistory) {
+            ChargeHistoryView(store: store, vehicle: vehicle)
+                .sheetChrome(detents: [.large])
         }
         .onAppear {
             store.ingest(battery: battery, vin: vehicle.vinNo)
@@ -70,6 +76,54 @@ struct ChargeCenterView: View {
     }
 
     // MARK: - 统计
+
+    private var historyEntryCard: some View {
+        Button {
+            showHistory = true
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Theme.brand.opacity(0.12))
+                        .frame(width: 42, height: 42)
+                    Image(systemName: "chart.xyaxis.line")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("充电记录")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                    Text(historySubtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.separator.opacity(0.4), lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.99, brightness: 0))
+    }
+
+    private var historySubtitle: String {
+        let list = store.records.filter { $0.vin.isEmpty || WidgetSnapshot.sameVin($0.vin, vehicle.vinNo) }
+        guard let last = list.last else { return "暂无记录，完成一次充电后自动保存功率与电量曲线" }
+        return "共 \(list.count) 条 · 最近 \(Self.dayFormatter.string(from: last.date)) · \(String(format: "%.1f", last.kWh)) 度"
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
 
     private var statsCard: some View {
         VStack(alignment: .leading, spacing: 13) {

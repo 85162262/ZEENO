@@ -8,6 +8,19 @@ struct ChargeRecord: Codable, Identifiable {
     let startSOC: Int
     let endSOC: Int
     let kWh: Double
+    /// 以下为 1.0.60 新增：兼容旧记录的缺省字段（Codable 自动 decodeIfPresent）
+    var startAt: Double? = nil
+    var endAt: Double? = nil
+    var points: [ChargePoint]? = nil
+    var peakPowerW: Double? = nil
+    var avgPowerW: Double? = nil
+    var cost: Double? = nil
+    var source: String? = nil
+
+    var durationSeconds: Double {
+        guard let startAt, startAt > 0 else { return 0 }
+        return max(0, (endAt ?? startAt) - startAt)
+    }
 }
 
 /// 充电过程中的采样点，用于按真实 SOC 斜率推算充满时间

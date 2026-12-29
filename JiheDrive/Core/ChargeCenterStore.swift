@@ -99,6 +99,7 @@ final class ChargeCenterStore: ObservableObject {
             capacityAh: battery.capacity ?? 0,
             voltage: battery.voltage
         )
+        checkLowBattery(battery, vin: vin)
         let previous = session
         let updated = ChargeSession.ingest(battery, vin: vin)
         session = updated
@@ -108,13 +109,23 @@ final class ChargeCenterStore: ObservableObject {
         let delta = max(0, updated.lastSOC - updated.startSOC)
         let energy = ChargeSession.energy(of: updated)
         if delta >= 2 || energy > 0.05 {
+            let powers = updated.points.map(\.power).filter { $0.isFinite && $0 > 1 }
+            let peak = powers.max()
+            let avg = powers.isEmpty ? nil : powers.reduce(0, +) / Double(powers.count)
             append(record: ChargeRecord(
                 id: UUID().uuidString,
                 vin: updated.vin.isEmpty ? (vin ?? "") : updated.vin,
                 date: Date(),
                 startSOC: updated.startSOC,
                 endSOC: updated.lastSOC,
-                kWh: energy
+                kWh: energy,
+                startAt: updated.startAt,
+                endAt: updated.endAt > 0 ? updated.endAt : updated.lastAt,
+                points: updated.points,
+                peakPowerW: peak,
+                avgPowerW: avg,
+                cost: energy * pricePerKWh,
+                source: "App 实时采样"
             ))
         }
 
@@ -123,11 +134,40 @@ final class ChargeCenterStore: ObservableObject {
             || battery.stateText.contains("完成")
         if full {
             notifyCompletion(soc: updated.lastSOC, energy: energy)
+            EventReminderService.shared.record(
+                kind: .chargingComplete,
+                title: "充电完成",
+                detail: String(format: "电量已到 %.0f%%，本次充入约 %.2f kWh。", updated.lastSOC, energy),
+                level: 0,
+                dedupeKey: "charge|done|\(updated.vin)"
+            )
         }
+    }
+
+    /// 电量偏低提醒（非充电状态，每天最多一次）
+    func checkLowBattery(_ battery: BatteryInfo?, vin: String? = nil) {
+        guard let battery, !battery.isCharging, !battery.isLiveCharging, battery.level <= 15 else { return }
+        EventReminderService.shared.record(
+            kind: .lowBattery,
+            title: "电量偏低",
+            detail: String(format: "当前电量 %.0f%%，建议尽快充电，避免深度放电影响电池寿命。", battery.level),
+            level: 1,
+            dedupeKey: "battery|low|\(vin ?? "")"
+        )
     }
 
     func refreshSession() {
         session = ChargeSession.load()
+    }
+
+    func deleteRecord(id: String) {
+        records.removeAll { $0.id == id }
+        ChargeSession.saveRecords(records)
+    }
+
+    func clearRecords() {
+        records.removeAll()
+        ChargeSession.saveRecords(records)
     }
 
     private func append(record: ChargeRecord) {

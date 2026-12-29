@@ -13,27 +13,30 @@ struct WidgetEntry: TimelineEntry {
     }
 }
 
-struct SnapshotProvider: TimelineProvider {
+struct SnapshotProvider: IntentTimelineProvider {
+    typealias Intent = VehicleWidgetConfigIntent
+    typealias Entry = WidgetEntry
+
     func placeholder(in context: Context) -> WidgetEntry {
         .from(sample, prefs: WidgetPreferencesStore.load())
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (WidgetEntry) -> Void) {
+    func getSnapshot(for configuration: VehicleWidgetConfigIntent, in context: Context, completion: @escaping (WidgetEntry) -> Void) {
         let prefs = WidgetPreferencesStore.load()
         if context.isPreview {
             completion(.from(sample, prefs: prefs))
             return
         }
-        completion(.from(matchingSelected(WidgetSnapshot.read() ?? WidgetSnap()), prefs: prefs))
+        completion(.from(matchingSelected(WidgetSnapshot.read() ?? WidgetSnap(), vin: configuration.vehicle?.id), prefs: prefs))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<WidgetEntry>) -> Void) {
+    func getTimeline(for configuration: VehicleWidgetConfigIntent, in context: Context, completion: @escaping (Timeline<WidgetEntry>) -> Void) {
         Task {
             let disk = WidgetSnapshot.read() ?? WidgetSnap()
             let live = await WidgetLiveSync.refresh()
             var snap = Self.mergeVehicle(primary: live, fallback: disk)
             snap.pointsToday = max(snap.pointsToday, live.pointsToday, live.todaySignScore)
-            let selected = matchingSelected(snap)
+            let selected = matchingSelected(snap, vin: configuration.vehicle?.id)
             let prefs = WidgetPreferencesStore.load()
             if selected.charging, selected.powerW > 30 {
                 // 充电中：预生成每分钟一条时间线，电量/剩余时间/电量/电费逐分钟走，
@@ -78,8 +81,9 @@ struct SnapshotProvider: TimelineProvider {
         return entries
     }
 
-    private func matchingSelected(_ snap: WidgetSnap) -> WidgetSnap {
-        guard let wanted = WidgetSnapshot.selectedVin(), !wanted.isEmpty else { return snap }
+    private func matchingSelected(_ snap: WidgetSnap, vin configuredVin: String?) -> WidgetSnap {
+        let configured = configuredVin?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let wanted = configured.isEmpty ? WidgetSnapshot.selectedVin() : configured, !wanted.isEmpty else { return snap }
         if WidgetSnapshot.sameVin(snap.vin, wanted), Self.hasVehicle(snap) { return snap }
         if let per = WidgetSnapshot.readVin(wanted), Self.hasVehicle(per) {
             var next = per
@@ -750,15 +754,26 @@ struct JiheDriveWidgetEntryView: View {
     }
 
     private var controlBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
+            if snap.locked {
+                controlButton(
+                    intent: WidgetUnlockIntent(vin: snap.vin),
+                    symbol: "lock.open.fill",
+                    tint: Color(hex: 0x0F172A),
+                    label: "已锁车",
+                    badge: nil
+                )
+            } else {
+                controlButton(
+                    intent: WidgetLockIntent(vin: snap.vin),
+                    symbol: "lock.fill",
+                    tint: Color(hex: 0xEA580C),
+                    label: "已开锁",
+                    badge: nil
+                )
+            }
             controlButton(
-                intent: WidgetLockIntent(),
-                symbol: snap.locked ? "lock.fill" : "lock.open.fill",
-                tint: snap.locked ? Color(hex: 0x0F172A) : Color(hex: 0xEA580C),
-                label: snap.locked ? "已锁车" : "已开锁"
-            )
-            controlButton(
-                intent: WidgetCushionIntent(),
+                intent: WidgetCushionIntent(vin: snap.vin),
                 symbol: "carseat.right.fill",
                 tint: snap.seatOpen == true ? Color(hex: 0xEA580C) : Color(hex: 0x334155),
                 label: "\(seatStatusText)，点击解锁坐垫",
@@ -766,10 +781,16 @@ struct JiheDriveWidgetEntryView: View {
                     : (snap.seatOpen == false ? Color(hex: 0x166534) : nil)
             )
             controlButton(
-                intent: WidgetFindIntent(),
+                intent: WidgetFindIntent(vin: snap.vin),
                 symbol: "light.beacon.max.fill",
                 tint: Color(hex: 0x2563EB),
                 label: "寻车"
+            )
+            controlButton(
+                intent: WidgetHornIntent(vin: snap.vin),
+                symbol: "speaker.wave.2.fill",
+                tint: Color(hex: 0x7C3AED),
+                label: "鸣笛"
             )
         }
     }
@@ -895,7 +916,7 @@ struct JiheDriveHomeWidget: Widget {
     let kind = "JiheDriveWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
+        IntentConfiguration(kind: kind, intent: VehicleWidgetConfigIntent.self, provider: SnapshotProvider()) { entry in
             GeometryVehicleWidgetView(entry: entry)
         }
         .configurationDisplayName("车辆状态")

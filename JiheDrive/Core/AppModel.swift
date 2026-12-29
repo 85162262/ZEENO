@@ -57,7 +57,7 @@ final class AppModel: ObservableObject {
 
     init(client: ZeehoClient = .shared) {
         self.client = client
-        self.isLoggedIn = client.isLoggedIn
+        self.isLoggedIn = client.isLoggedIn || DemoMode.shared.isOn
         let saved = UserDefaults.standard.string(forKey: Self.vinKey)
         self.selectedVin = (saved?.isEmpty == false) ? saved : nil
         WidgetSnapshot.persistSelectedVin(self.selectedVin)
@@ -76,8 +76,48 @@ final class AppModel: ObservableObject {
     }
 
     func bootstrap() async {
+        if DemoMode.shared.isOn {
+            loadDemo()
+            return
+        }
         guard isLoggedIn else { return }
         await loadVehicles()
+    }
+
+    /// 切换演示模式：进入时填本地假数据，退出时恢复真实登录态并重新拉取。
+    func setDemoMode(_ on: Bool) async {
+        DemoMode.shared.set(on)
+        if on {
+            loadDemo()
+        } else {
+            vehicles = []
+            batteries = []
+            batteriesVin = nil
+            tire = nil
+            selectedVin = nil
+            detailVehicle = nil
+            errorMessage = nil
+            isLoggedIn = client.isLoggedIn
+            if isLoggedIn { await loadVehicles() }
+        }
+    }
+
+    private func loadDemo() {
+        let vehicle = DemoMode.vehicle()
+        vehicles = [vehicle]
+        // 先切 VIN：selectedVin.didSet 会清空 batteries/tire，随后再写入演示数据
+        if selectedVin != vehicle.vinNo {
+            selectedVin = vehicle.vinNo
+        }
+        batteries = [DemoMode.battery()]
+        batteriesVin = vehicle.vinNo
+        tire = DemoMode.tire()
+        isLoggedIn = true
+        loading = false
+        batteryLoading = false
+        errorMessage = nil
+        batteryError = nil
+        lastUpdatedAt = Date()
     }
 
     func loadVehicles() async {
@@ -149,6 +189,18 @@ final class AppModel: ObservableObject {
         errorMessage = nil
         batteryError = nil
         isLoggedIn = false
+    }
+
+    /// 切换已保存账号：替换凭证并重新拉取车辆列表。
+    func adoptSession(token: String, userId: String?) async {
+        client.token = token
+        client.userId = userId
+        isLoggedIn = true
+        vehicles = []
+        batteries = []
+        selectedVin = nil
+        errorMessage = nil
+        await loadVehicles()
     }
 
     /// 直接粘贴 token 登录：先用车辆列表验证一次，无效就不落库

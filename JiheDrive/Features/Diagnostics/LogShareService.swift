@@ -9,7 +9,7 @@ enum LogShareService {
         let data: Data
     }
 
-    static func makeCombinedLogZip() throws -> URL {
+    static func makeCombinedLogZip(extraEntries: [ArchiveEntry] = []) throws -> URL {
         var entries: [ArchiveEntry] = []
 
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
@@ -69,10 +69,27 @@ enum LogShareService {
             }
         }
 
+        entries.append(contentsOf: extraEntries)
+
         let zipData = buildStoredZip(entries: entries)
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd-HHmmss"
         let outURL = fm.temporaryDirectory.appendingPathComponent("ZEENO-Logs-\(fmt.string(from: Date())).zip")
+        try zipData.write(to: outURL, options: .atomic)
+        return outURL
+    }
+
+    /// 仅车机 18080 固件日志压缩包（firmware/…）。
+    static func makeCarLogZip(files: [(name: String, data: Data)]) throws -> URL {
+        var entries: [ArchiveEntry] = []
+        for (index, file) in files.enumerated() {
+            let safe = file.name.replacingOccurrences(of: "/", with: "_")
+            entries.append(ArchiveEntry(name: "firmware/\(String(format: "%02d", index + 1))_\(safe)", data: file.data))
+        }
+        let zipData = buildStoredZip(entries: entries)
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyyMMdd-HHmmss"
+        let outURL = FileManager.default.temporaryDirectory.appendingPathComponent("ZEENO-CarLog-\(fmt.string(from: Date())).zip")
         try zipData.write(to: outURL, options: .atomic)
         return outURL
     }

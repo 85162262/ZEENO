@@ -288,7 +288,8 @@ private struct PortsStatusView: View {
         DiagServiceItem(id: 10086, name: "OTA升级", note: "0x5A48 帧头 / Gemini 刷写入口"),
         DiagServiceItem(id: 8080, name: "车机后台", note: "后门页与调试接口"),
         DiagServiceItem(id: 5555, name: "ADB", note: "cf_emctl 等命令通道"),
-        DiagServiceItem(id: 8022, name: "SSH", note: "root 调试（需车机放行）")
+        DiagServiceItem(id: 8022, name: "SSH", note: "root 调试（需车机放行）"),
+        DiagServiceItem(id: 18080, name: "车机日志", note: "zlink-logd 兼容 · 固件日志列表与下载")
     ]
 
     var body: some View {

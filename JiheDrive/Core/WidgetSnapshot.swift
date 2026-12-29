@@ -358,11 +358,47 @@ enum WidgetSnapshot {
             }
         }
         snap.updatedAt = Date().timeIntervalSince1970
+        writeVehicleIndex(model.vehicles)
         write(snap)
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
         WidgetCenter.shared.reloadAllTimelines()
     }
 #endif
+
+    /// 每台车的选择索引：供桌面小组件「按实例选车」的 AppEntity 查询。
+    static func vehicleIndex() -> [(vin: String, name: String)] {
+        if let url = sharedDir()?.appendingPathComponent("widget_vehicles.json"),
+           let data = try? Data(contentsOf: url),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            return list.compactMap { row in
+                let vin = (row["vin"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !vin.isEmpty else { return nil }
+                let name = (row["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return (vin, name.isEmpty ? vin : name)
+            }
+        }
+        if let defaults = suiteDefaults(),
+           let list = defaults.array(forKey: "widget_vehicle_index") as? [[String: Any]] {
+            return list.compactMap { row in
+                let vin = (row["vin"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !vin.isEmpty else { return nil }
+                let name = (row["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                return (vin, name.isEmpty ? vin : name)
+            }
+        }
+        return []
+    }
+
+    static func writeVehicleIndex(_ vehicles: [Vehicle]) {
+        let rows: [[String: Any]] = vehicles.map {
+            ["vin": $0.vinNo, "name": $0.name.isEmpty ? $0.vinNo : $0.name]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: rows) else { return }
+        if let url = sharedDir()?.appendingPathComponent("widget_vehicles.json") {
+            try? data.write(to: url, options: [.atomic])
+        }
+        suiteDefaults()?.set(rows, forKey: "widget_vehicle_index")
+    }
 
     static func write(_ snap: WidgetSnap) {
         var snap = snap

@@ -15,6 +15,7 @@ struct BatterySheet: View {
     @State private var selectedBar: Int = -1
     @State private var fetchedAt: Date?
     @State private var confirmClear = false
+    @State private var traceMetric: BatteryTraceMetric = .soc
 
     var body: some View {
         SheetShell(
@@ -178,6 +179,9 @@ struct BatterySheet: View {
         let watts = ChargeSession.power(battery)
         if let minutes = ChargeSession.remainingMinutes(soc: soc, powerW: watts, state: chargeStore.session) {
             return "约 " + ChargeSession.longText(minutes)
+        }
+        if let minutes = BatterySocTrace.estimateFullMinutes(samples: samples, currentSoc: soc) {
+            return "约 " + BatterySocTrace.minutesText(minutes)
         }
         return "计算中"
     }
@@ -661,7 +665,7 @@ struct BatterySheet: View {
         AppleCard {
             VStack(alignment: .leading, spacing: 11) {
                 HStack(spacing: 8) {
-                    Text("电量曲线")
+                    Text("电池历史")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(Theme.label)
                     Text("本地采样" + (spanText.isEmpty ? "" : " · \(spanText)"))
@@ -680,11 +684,9 @@ struct BatterySheet: View {
                     HStack(spacing: 0) {
                         seg("近 48 点", on: !rangeAll) {
                             rangeAll = false
-                            selectedBar = -1
                         }
                         seg("全部", on: rangeAll) {
                             rangeAll = true
-                            selectedBar = -1
                         }
                     }
                     .padding(2)
@@ -693,21 +695,40 @@ struct BatterySheet: View {
                             .fill(Theme.surfaceAlt)
                     )
                     Spacer(minLength: 0)
-                    if let sel = selectedInfo {
-                        Text(sel)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(chargingBarColor(selectedBar))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    } else if bars.count >= 2 {
-                        Text("点柱子看单点")
+                    if bars.count >= 2 {
+                        Text("点曲线看单点")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.tertiary)
                     }
                 }
 
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(BatteryTraceMetric.allCases) { metric in
+                            Button {
+                                withAnimation(Motion.quick) { traceMetric = metric }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(metric.color)
+                                        .frame(width: 6, height: 6)
+                                    Text(metric.title)
+                                        .font(.system(size: 12, weight: traceMetric == metric ? .bold : .medium))
+                                }
+                                .foregroundStyle(traceMetric == metric ? Color.white : Theme.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule().fill(traceMetric == metric ? metric.color : Theme.surfaceAlt)
+                                )
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+                        }
+                    }
+                }
+
                 if bars.count >= 2 {
-                    chart
+                    BatteryTraceChart(samples: viewSamples, metric: traceMetric)
                     HStack {
                         Text("\(BatterySocTrace.clock(bars.first!.sample)) → \(BatterySocTrace.clock(bars.last!.sample))")
                             .font(.system(size: 12))
@@ -908,7 +929,8 @@ struct BatterySheet: View {
             charging: live?.isCharging ?? vehicle.isCharging,
             voltage: live?.voltage,
             current: live?.current,
-            power: p
+            power: p,
+            temperature: live?.temperature ?? (vehicle.temperature > 0 ? vehicle.temperature : nil)
         )
     }
 }

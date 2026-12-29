@@ -2,7 +2,7 @@ import Foundation
 
 /// Selected support levels follow maibms 6bbb5d6 (2026-11-20); identification is not protocol validation.
 public enum BMSFamily: String, CaseIterable, Codable {
-    case ant, yanyang, jikong, lanbao, jbd, luxing
+    case ant, yanyang, jikong, lanbao, jbd, luxing, mingtang, yadi
     public var title: String {
         switch self {
         case .ant: return CWL("蚂蚁保护板")
@@ -11,6 +11,8 @@ public enum BMSFamily: String, CaseIterable, Codable {
         case .lanbao: return CWL("蓝宝电量计")
         case .luxing: return CWL("陆行电量计")
         case .jbd: return CWL("嘉佰达保护板")
+        case .mingtang: return CWL("明唐保护板")
+        case .yadi: return CWL("亚迪保护板")
         }
     }
     public var shortName: String {
@@ -21,6 +23,8 @@ public enum BMSFamily: String, CaseIterable, Codable {
         case .lanbao: CWL("蓝宝")
         case .luxing: CWL("陆行")
         case .jbd: CWL("嘉佰达")
+        case .mingtang: CWL("明唐")
+        case .yadi: CWL("亚迪")
         }
     }
     public var protocolDescription: String {
@@ -31,6 +35,8 @@ public enum BMSFamily: String, CaseIterable, Codable {
         case .lanbao: "FA50 双表"
         case .luxing: "EM2APP / EM02 · FC03"
         case .jbd: "JBD 经典 BLE / DD"
+        case .mingtang: "明唐 TLV · FFE0/FFE2/FFE1"
+        case .yadi: "亚迪 Modbus · F4 03"
         }
     }
     public var supportsGATT: Bool { true }
@@ -42,6 +48,8 @@ public enum BMSFamily: String, CaseIterable, Codable {
         case .lanbao: return CWL("FA50 双表及中继信息；没有逐串网格、MOS 或 SOH。匹配码可在本机配置。")
         case .luxing: return CWL("EM2APP / EM02 只读：自测总压、电流、功率、SOC、最多 30 串、有效温度和中继信息。剩余容量按 SOC × 额定容量计算；不提供保护控制或 SOH。待真机验证。")
         case .jbd: return CWL("经典 DD 只读；需要登录的模块可填写自己的密码与真实 MAC，不修改设备密码。")
+        case .mingtang: return CWL("实验性只读：按 Z-Link 的明唐 TLV 特征接入，实车帧格式待验证，未解析到有效数据时不填充数值。")
+        case .yadi: return CWL("实验性只读：使用 Modbus 0xF4 0x03 读取帧，设备地址表待实车验证，不显示未确认数值。")
         }
     }
     public struct Channel: Equatable {
@@ -58,7 +66,7 @@ public enum BMSFamily: String, CaseIterable, Codable {
         case .yanyang: return [.init("FFE0", "FFE2", "FFE1"), .init("FFE0", "FFE1", "FFE1"),
             .init("FEE9", "D44BC439-ABFD-45A2-B575-925416129600", "FEE1"),
             .init("FEE9", "8EC90001-F315-4F60-9FB8-838830DAEA50", "8EC90002-F315-4F60-9FB8-838830DAEA50")]
-        case .lanbao, .luxing: return [.init("FFE0", "FFE2", "FFE1")]
+        case .lanbao, .luxing, .mingtang, .yadi: return [.init("FFE0", "FFE2", "FFE1")]
         case .jbd: return [.init("FF00", "FF02", "FF01"), .init("FFE0", "FFE1", "FFE1")]
         }
     }
@@ -68,7 +76,8 @@ public enum BMSFamily: String, CaseIterable, Codable {
         if n.range(of: "^BT[0-9]+$", options: .regularExpression) != nil { return .yanyang }
         let prefixes: [(Self, [String])] = [(.ant,["ANT"]),(.yanyang,["YYBMS","YY-","彦阳"]),
             (.jikong,["JK-","JK_","极空"]),(.jbd,["JBD","SP","DB","嘉佰达","XIAOXIANG","DP04S","GJ-"]),
-            (.luxing,["EM2APP"]),(.lanbao,["BLUEBABE","BLUE","LB"]) ]
+            (.luxing,["EM2APP"]),(.lanbao,["BLUEBABE","BLUE","LB"]),
+            (.mingtang,["MINGTANG","MT-","MT_"]),(.yadi,["YADI","YD-","YD_"]) ]
         if let match = prefixes.first(where: { $0.1.contains { n.hasPrefix($0) } }) { return match.0 }
         if n.range(of: "^AP2[0-9]S", options: .regularExpression) != nil { return .jbd }
         let services = services.map { $0.uppercased().replacingOccurrences(of: "0000-1000-8000-00805F9B34FB", with: "") }

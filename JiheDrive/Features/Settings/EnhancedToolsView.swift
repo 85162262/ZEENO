@@ -12,6 +12,7 @@ struct EnhancedToolsView: View {
 
     @State private var shareURL: URL?
     @State private var showShareSheet = false
+    @State private var showCarLog = false
     @State private var showImportPicker = false
     @State private var statusAlert: AlertItem?
 
@@ -50,6 +51,9 @@ struct EnhancedToolsView: View {
                 if let url = shareURL {
                     EnhancedActivityView(activityItems: [url])
                 }
+            }
+            .sheet(isPresented: $showCarLog) {
+                CarLogView()
             }
             .fileImporter(
                 isPresented: $showImportPicker,
@@ -164,6 +168,12 @@ struct EnhancedToolsView: View {
                 }
             } label: {
                 Label("打包联合诊断日志（ZIP）", systemImage: "archivebox")
+            }
+
+            Button {
+                showCarLog = true
+            } label: {
+                Label("车机固件日志（18080）", systemImage: "terminal.fill")
             }
         } header: {
             Text("配置迁移与诊断日志")

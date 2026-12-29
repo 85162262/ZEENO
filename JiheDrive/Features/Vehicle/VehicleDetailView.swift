@@ -9,6 +9,7 @@ struct VehicleDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showSettings = false
+    @State private var showArchive = false
     @State private var showNavOptions = false
 
     private var battery: BatteryInfo? { model.batteriesBelongToSelected ? model.batteries.first : nil }
@@ -29,6 +30,9 @@ struct VehicleDetailView: View {
             }
         }
         .sheetChrome()
+        .sheet(isPresented: $showArchive) {
+            VehicleArchiveView(vehicle: vehicle)
+        }
         .sheet(isPresented: $showSettings) {
             VehicleSettingsView(vehicle: vehicle)
         }
@@ -249,6 +253,10 @@ struct VehicleDetailView: View {
             VStack(spacing: 0) {
                 row(icon: "slider.horizontal.3", title: "车辆设置", detail: "限速与骑行辅助") {
                     showSettings = true
+                }
+                HairLine(inset: 52)
+                row(icon: "doc.text.magnifyingglass", title: "车辆档案", detail: "查看并复制全部云端参数") {
+                    showArchive = true
                 }
                 HairLine(inset: 52)
                 row(icon: "arrow.clockwise", title: "刷新数据", detail: "重新读取云端状态") {

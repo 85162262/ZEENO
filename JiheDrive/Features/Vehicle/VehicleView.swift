@@ -11,6 +11,7 @@ struct VehicleView: View {
     @Environment(\.activeMainTab) private var activeMainTab
 
     @StateObject private var model3D = VehicleModelLoader()
+    @State private var customCarPhoto: UIImage?
     @State private var heroGLB: URL?
     @State private var loadedModelVin: String?
     @State private var readyGLBVins: Set<String> = []
@@ -26,6 +27,7 @@ struct VehicleView: View {
     @ObservedObject private var bmsLive = BMSLiveStore.shared
     @ObservedObject private var rangeStore = RangeEstimateStore.shared
     @ObservedObject private var modelLibrary = VehicleModelLibrary.shared
+    @ObservedObject private var homeLayout = HomeLayoutStore.shared
 
     @State private var showMap = false
     @State private var showPicker = false
@@ -388,11 +390,27 @@ struct VehicleView: View {
             canSwitchVehicle: model.vehicles.count > 1,
             cameraReset: cameraReset
         )
+        .overlay(alignment: .bottom) {
+            if let customCarPhoto {
+                Image(uiImage: customCarPhoto)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: min(300, proxy.size.width - 96), maxHeight: 172)
+                    .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
+                    .padding(.bottom, 92)
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
         .overlay(alignment: .topTrailing) {
             cushionButton
                 .padding(.top, bar + 148)
                 // 右侧翻页热区已从顶部 260pt 以下才开始，按钮保持在原位置即可点击。
                 .padding(.trailing, 16)
+        }
+        .onAppear { customCarPhoto = CarPhotoStore.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .zeenoCarPhotoChanged)) { _ in
+            withAnimation(Motion.spring) { customCarPhoto = CarPhotoStore.load() }
         }
     }
 
@@ -589,22 +607,13 @@ struct VehicleView: View {
 
     private func content(_ vehicle: Vehicle) -> some View {
         VStack(spacing: 8) {
-            VehicleStatusCard(
-                vehicle: vehicle,
-                battery: model.liveBatteryOfSelected,
-                tire: model.tire,
-                address: locationLabel(vehicle),
-                photo: mapMarkerImage(vehicle),
-                onOpenCharge: { showChargeCenter = true }
-            )
-            actionDock(vehicle)
-            VehicleDataEntryCard { showVehicleData = true }
+            ForEach(homeLayout.visibleRows) { row in
+                card(for: row, vehicle: vehicle)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if vehicle.isShared {
                 sharedHint
             }
-            duoCards(vehicle)
-            ridingCard(vehicle)
-            realRangeCard()
 
             if let error = model.errorMessage {
                 SoftBanner(text: error, icon: "wifi.exclamationmark", tone: Theme.orange)
@@ -615,6 +624,32 @@ struct VehicleView: View {
         .padding(.top, themeStore.selection.blendsIntoPage ? 8 : 4)
         .padding(.bottom, 8)
         .background(alignment: .top) { contentBackdrop }
+        .animation(Motion.spring, value: homeLayout.visibleRows)
+    }
+
+    @ViewBuilder
+    private func card(for row: HomeLayoutStore.Row, vehicle: Vehicle) -> some View {
+        switch row {
+        case .status:
+            VehicleStatusCard(
+                vehicle: vehicle,
+                battery: model.liveBatteryOfSelected,
+                tire: model.tire,
+                address: locationLabel(vehicle),
+                photo: mapMarkerImage(vehicle),
+                onOpenCharge: { showChargeCenter = true }
+            )
+        case .actions:
+            actionDock(vehicle)
+        case .data:
+            VehicleDataEntryCard { showVehicleData = true }
+        case .duo:
+            duoCards(vehicle)
+        case .riding:
+            ridingCard(vehicle)
+        case .range:
+            realRangeCard()
+        }
     }
 
     /// 数据最近一次成功刷新的时间

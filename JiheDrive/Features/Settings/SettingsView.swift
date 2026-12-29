@@ -21,6 +21,15 @@ struct SettingsView: View {
     @State private var showFirmwareDownload = false
     @State private var showSystemSurfaces = false
     @State private var showEnhancedTools = false
+    @State private var showAccountCenter = false
+    @State private var showHomeLayout = false
+    @State private var showCache = false
+    @State private var showEvents = false
+    @State private var showAccent = false
+    @State private var showCarPhoto = false
+    @State private var showDemo = false
+    @State private var showScreenMirror = false
+    @State private var showNFC = false
     @ObservedObject private var signin = SigninStore.shared
     @StateObject private var profileStore = UserProfileStore()
 
@@ -128,6 +137,33 @@ struct SettingsView: View {
             EnhancedToolsView()
                 .sheetChrome()
         }
+        .sheet(isPresented: $showAccountCenter) {
+            AccountCenterView().environmentObject(model)
+        }
+        .sheet(isPresented: $showHomeLayout) {
+            HomeLayoutView()
+        }
+        .sheet(isPresented: $showCache) {
+            CacheManagementView()
+        }
+        .sheet(isPresented: $showEvents) {
+            EventCenterView()
+        }
+        .sheet(isPresented: $showAccent) {
+            AccentPickerView()
+        }
+        .sheet(isPresented: $showCarPhoto) {
+            CarPhotoEditorView()
+        }
+        .sheet(isPresented: $showDemo) {
+            DemoModeView().environmentObject(model)
+        }
+        .sheet(isPresented: $showScreenMirror) {
+            ScreenMirrorView()
+        }
+        .sheet(isPresented: $showNFC) {
+            NFCUnlockView().environmentObject(model)
+        }
     }
 
     // MARK: - 系统诊断
@@ -166,6 +202,36 @@ struct SettingsView: View {
                 ) {
                     showEnhancedTools = true
                 }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "internaldrive.fill",
+                    title: "存储与缓存",
+                    detail: StorageManager.format(StorageManager.totalBytes())
+                ) {
+                    showCache = true
+                }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "rectangle.inset.filled.and.person.filled",
+                    title: "整屏镜像",
+                    detail: ReplayKitMirrorHost.shared.isReceiving ? "接收中" : "系统屏幕投到车机"
+                ) {
+                    showScreenMirror = true
+                }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "bell.badge.fill",
+                    title: "事件提醒",
+                    detail: EventReminderService.shared.unreadCount > 0 ? "\(EventReminderService.shared.unreadCount) 条今日提醒" : "胎压 · 充电 · 电量"
+                ) {
+                    showEvents = true
+                }
             }
         }
     }
@@ -179,6 +245,15 @@ struct SettingsView: View {
                     ForEach(AppAppearance.allCases) { mode in
                         appearanceChip(mode)
                     }
+                }
+                HairLine()
+                    .padding(.vertical, 10)
+                row(
+                    icon: "paintbrush.fill",
+                    title: "主题色",
+                    detail: AccentStore.shared.accent.title
+                ) {
+                    showAccent = true
                 }
                 HairLine()
                     .padding(.vertical, 10)
@@ -248,6 +323,26 @@ struct SettingsView: View {
         AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
             VStack(spacing: 0) {
                 row(
+                    icon: "person.crop.circle.fill",
+                    title: "账号与凭证",
+                    detail: AccountVault.shared.accounts.isEmpty ? "多账号 · 加密备份" : "\(AccountVault.shared.accounts.count) 个账号"
+                ) {
+                    showAccountCenter = true
+                }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "wave.3.right.circle.fill",
+                    title: "NFC 感应解锁",
+                    detail: NFCCardStore.shared.cards.isEmpty ? "绑定卡片 UID" : "\(NFCCardStore.shared.cards.count) 张卡"
+                ) {
+                    showNFC = true
+                }
+
+                HairLine().padding(.leading, 44)
+
+                row(
                     icon: "car.2",
                     title: "车辆管理",
                     detail: model.vehicles.count > 1 ? "\(model.vehicles.count) 台" : (model.selectedVehicle?.name ?? "暂无")
@@ -300,6 +395,26 @@ struct SettingsView: View {
                         showDashboardWallpaper = true
                     }
                 }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "car.side.fill",
+                    title: "自定义车图",
+                    detail: CarPhotoStore.hasPhoto ? "已设置透明车图" : "自动抠图"
+                ) {
+                    showCarPhoto = true
+                }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "rectangle.3.group.bubble.left.fill",
+                    title: "首页卡片布局",
+                    detail: "排序 · 隐藏"
+                ) {
+                    showHomeLayout = true
+                }
             }
         }
     }
@@ -332,6 +447,16 @@ struct SettingsView: View {
                     detail: ""
                 ) {
                     showCoffee = true
+                }
+
+                HairLine().padding(.leading, 44)
+
+                row(
+                    icon: "play.rectangle.fill",
+                    title: "演示模式",
+                    detail: DemoMode.shared.isOn ? "已开启" : "不联网看界面"
+                ) {
+                    showDemo = true
                 }
 
                 HairLine().padding(.leading, 44)

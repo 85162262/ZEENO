@@ -18,6 +18,7 @@ final class KeychainStore {
         case douyinUserAgent = "douyin_web_ua"
         case douyinAccountName = "douyin_account_name"
         case douyinAccountUID = "douyin_account_uid"
+        case accountVault = "zeeno_account_vault_v1"
     }
 
     private let service = "com.liruixin.jihedrive"

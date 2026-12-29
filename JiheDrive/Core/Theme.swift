@@ -50,7 +50,7 @@ enum Theme {
 
     // MARK: - 强调色（语义，系统会随深浅微调）
 
-    static let brand = Color(uiColor: .systemBlue)
+    static var brand: Color { AccentStore.shared.color }
     static let green = Color(uiColor: .systemGreen)
     static let orange = Color(uiColor: .systemOrange)
     static let red = Color(uiColor: .systemRed)

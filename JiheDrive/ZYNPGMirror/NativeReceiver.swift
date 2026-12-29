@@ -172,7 +172,14 @@ final class NativeReceiver {
             width: configuration.width, height: configuration.height, rotation: 1)
         zeeho.setUltraDisplayMode(configuration.ultraDisplayMode)
         // 应用市场占前台时整屏接管；应用不在前台时返回 nil，推流继续走仪表模式。
+        ReplayKitMirrorHost.shared.start()
         zeeho.setAppScreenProvider {
+            if let mirror = ReplayKitMirrorHost.shared.currentFrame() {
+                return mirror
+            }
+            if NavigationCastHost.shared.isActive {
+                return NavigationCastHost.shared.currentFrame()
+            }
             let host = AppScreenHost.shared
             return host.isActive ? host.currentFrame() : nil
         }
